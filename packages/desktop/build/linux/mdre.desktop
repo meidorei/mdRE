@@ -1,0 +1,17 @@
+[Desktop Entry]
+Name=mdRE
+Comment=Markdown editor with live preview
+Exec=mdre %F
+Terminal=false
+Type=Application
+Icon=mdre
+Categories=Office;TextEditor;Utility;
+MimeType=text/markdown;
+Keywords=mdre;markdown;
+StartupWMClass=mdre
+Actions=NewWindow;
+
+[Desktop Action NewWindow]
+Name=New Window
+Exec=mdre --new-window %F
+Icon=mdre
