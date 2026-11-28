@@ -43,6 +43,8 @@ interface IFakeRow {
 }
 
 interface IFakeTableInner {
+    nextContentInContext: () => TNeighbourReturn;
+    previousContentInContext: () => TNeighbourReturn;
     rows: IFakeRow[];
     firstChild: IFakeRow;
     find: (offset: number) => Nullable<IFakeRow>;
@@ -95,6 +97,8 @@ function makeTableInner(rowCount: number, cellCount: number): IFakeTableInner {
     }
     return {
         rows,
+        nextContentInContext: vi.fn(() => null),
+        previousContentInContext: vi.fn(() => null),
         firstChild: rows[0],
         find: (offset: number) => rows[offset],
         length: () => rows.length,
@@ -114,13 +118,6 @@ function makeFakeTable(rowCount: number, cellCount: number) {
         firstChild: inner,
         columnCount: cellCount,
         remove: vi.fn(),
-        // The whole-table-removed branch (marktext 6293d408 cover-the-edge
-        // case) calls `nextContentInContext()` / `previousContentInContext()`
-        // on `this` before `this.remove()`. Stub both to return null in the
-        // base fixture; specific tests override to assert the outside-
-        // content fallback.
-        nextContentInContext: vi.fn((): TNeighbourReturn => null),
-        previousContentInContext: vi.fn((): TNeighbourReturn => null),
         inner,
     };
 }
@@ -170,7 +167,7 @@ describe('table.removeRow — returns surviving cell content for cursor placemen
         // production code, which only calls setCursor on the returned
         // value. Cast to the real production return type rather than `null`
         // so the stub stays honest about what it's pretending to be.
-        fake.nextContentInContext = vi.fn(() => outsideContent as unknown as TNeighbourReturn);
+        fake.inner.nextContentInContext = vi.fn(() => outsideContent as unknown as TNeighbourReturn);
 
         const result = Table.prototype.removeRow.call(
             fake as unknown as Table,
@@ -179,13 +176,13 @@ describe('table.removeRow — returns surviving cell content for cursor placemen
 
         expect(result).toBe(outsideContent);
         expect(fake.remove).toHaveBeenCalledTimes(1);
-        expect(fake.nextContentInContext).toHaveBeenCalled();
+        expect(fake.inner.nextContentInContext).toHaveBeenCalled();
     });
 
     it('falls back to previousContentInContext when there is no next content outside the table', () => {
         const fake = makeFakeTable(1, 3);
         const prevOutside = { setCursor: vi.fn() };
-        fake.previousContentInContext = vi.fn(() => prevOutside as unknown as TNeighbourReturn);
+        fake.inner.previousContentInContext = vi.fn(() => prevOutside as unknown as TNeighbourReturn);
 
         const result = Table.prototype.removeRow.call(
             fake as unknown as Table,
@@ -257,7 +254,7 @@ describe('table.removeColumn — returns surviving cell content for cursor place
         // production code, which only calls setCursor on the returned
         // value. Cast to the real production return type rather than `null`
         // so the stub stays honest about what it's pretending to be.
-        fake.nextContentInContext = vi.fn(() => outsideContent as unknown as TNeighbourReturn);
+        fake.inner.nextContentInContext = vi.fn(() => outsideContent as unknown as TNeighbourReturn);
 
         const result = Table.prototype.removeColumn.call(
             fake as unknown as Table,

@@ -47,6 +47,7 @@ export class ParagraphFrontMenu extends BaseFloat {
     public override capturesContentKeydown = true;
     private _oldVNode: VNode | null = null;
     private _block: Parent | null = null;
+    private _tableCell: TableBodyCell | null = null;
     private _frontMenuContainer: HTMLDivElement = document.createElement('div');
     declare protected options: IBaseOptions & IShortcutHintOptions;
 
@@ -61,6 +62,7 @@ export class ParagraphFrontMenu extends BaseFloat {
             });
         }
         this.container!.appendChild(this._frontMenuContainer);
+        this.container!.inert = true;
         this.listen();
     }
 
@@ -74,24 +76,42 @@ export class ParagraphFrontMenu extends BaseFloat {
         });
 
         eventCenter.subscribe('muya-front-menu', ({ reference, block }) => {
-            if (reference) {
+            if (reference && block?.parent) {
                 this._block = block;
+                // The opening click bubbles to document and clears an image selection.
+                const cell = block instanceof Table ? this._selectedCell(block) : null;
 
                 setTimeout(() => {
+                    if (!block.parent)
+                        return;
                     this.show(reference);
+                    if (!this.status)
+                        return;
+                    this._block = block;
+                    this._tableCell = cell;
+                    container!.inert = false;
                     this.render();
                 }, 0);
             }
         });
 
-        const enterLeaveHandler = () => {
-            this.hide();
-            this._block = null;
-        };
-
-        eventCenter.attachDOMEvent(container!, 'mouseleave', enterLeaveHandler);
+        eventCenter.attachDOMEvent(container!, 'mouseleave', () => this.hide());
+        eventCenter.attachDOMEvent(container!, 'keydown', (event) => {
+            if (event instanceof KeyboardEvent && event.key === 'Escape') {
+                event.preventDefault();
+                this.hide();
+                this.muya.domNode.focus({ preventScroll: true });
+            }
+        });
         // Keep the native selection available when the conversion records history.
         eventCenter.attachDOMEvent(container!, 'mousedown', event => event.preventDefault());
+    }
+
+    override hide() {
+        this.container!.inert = true;
+        this._block = null;
+        this._tableCell = null;
+        super.hide();
     }
 
     private _renderSubMenu(subMenu: IQuickInsertMenuItem['children']) {
@@ -160,13 +180,28 @@ export class ParagraphFrontMenu extends BaseFloat {
         ]);
     }
 
-    private _tableTools(table: Table) {
+    private _selectedCell(table: Table) {
         const selection = this.muya.getSelection();
-        const focus = selection?.kind === 'table'
-            ? selection.context.focusCell
-            : this.muya.editor.selection.focusBlock?.parent;
-        const cell = focus instanceof TableBodyCell && focus.outMostBlock === table ? focus : table.cellAt(0, 0);
-        if (!cell)
+        let focus;
+        switch (selection?.kind) {
+            case 'table':
+                focus = selection.context.focusCell;
+                break;
+            case 'image':
+                focus = selection.context.block.parent;
+                break;
+            case 'text':
+                focus = selection.context.focusBlock.parent;
+                break;
+        }
+        if (focus instanceof TableBodyCell && focus.outMostBlock === table)
+            return focus;
+        return table.cellAt(0, 0) ?? null;
+    }
+
+    private _tableTools(table: Table) {
+        const cell = this._tableCell;
+        if (!cell || cell.outMostBlock !== table)
             return [];
 
         const { rowOffset, columnOffset } = cell;
@@ -177,7 +212,7 @@ export class ParagraphFrontMenu extends BaseFloat {
                 click: (event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    if (this._block === table && table.parent && !this.muya.isReadOnly
+                    if (this.status && this._block === table && table.parent && !this.muya.isReadOnly
                         && table.cellAt(rowOffset, columnOffset) === cell) {
                         this._block = null;
                         run();

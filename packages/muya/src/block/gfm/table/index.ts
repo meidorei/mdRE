@@ -186,17 +186,14 @@ class Table extends Parent {
 
         // Capture an attached neighbouring row before detaching the deleted one.
         const survivor = (row.next as TableRow | null) ?? (row.prev as TableRow | null);
-        // Also capture a caret fallback outside the table in case the final row is removed.
-        const outsideContent
-            = this.nextContentInContext() ?? this.previousContentInContext();
-
-        row.remove();
-
         if (survivor == null) {
+            // Context navigation walks the parent's siblings. Start inside the table.
+            const outsideContent = inner.nextContentInContext(true) ?? inner.previousContentInContext(true);
             this.remove();
             return outsideContent ?? null;
         }
 
+        row.remove();
         return (survivor.firstChild as TableBodyCell).firstChild as TableCellContent;
     }
 
@@ -210,7 +207,7 @@ class Table extends Parent {
         const table = this.firstChild as TableInner;
         if (this.columnCount === 1) {
             const outsideContent
-                = this.nextContentInContext() ?? this.previousContentInContext();
+                = table.nextContentInContext(true) ?? table.previousContentInContext(true);
             this.remove();
             return outsideContent ?? null;
         }

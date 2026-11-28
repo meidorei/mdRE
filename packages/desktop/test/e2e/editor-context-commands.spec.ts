@@ -1,6 +1,65 @@
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { clickMenuById, getMarkdownContent, launchElectron, launchWithMarkdown } from './helpers'
+
+for (const side of ['before', 'after']) {
+  test('deleting the whole table keeps typing in the paragraph ' + side, async() => {
+    const markdown = '| head |\n| --- |\n| body |'
+    const { app, page } = await launchWithMarkdown(side === 'before' ? 'Text\n\n' + markdown : markdown + '\n\nText')
+    try {
+      const cell = page.locator('.mu-table td').last()
+      await cell.click()
+      await cell.hover()
+      await page.locator('.mu-front-button').click()
+      await page.getByRole('button', { name: 'Remove Column' }).click()
+      await expect(page.locator('.mu-table')).toHaveCount(0)
+      await expect.poll(() => page.evaluate(() => document.getSelection()?.anchorNode?.parentElement
+        ?.closest('.mu-paragraph-content')?.textContent)).toBe('Text')
+      await page.keyboard.type('!')
+      await expect(page.locator('.mu-paragraph-content')).toContainText('!')
+    } finally {
+      await app.close()
+    }
+  })
+}
+
+test('table menu targets the cell containing a selected image', async() => {
+  const imagePath = resolve('static/logo-small.png').replaceAll('\\', '/')
+  const { app, page } = await launchWithMarkdown('| Keep | Delete |\n| --- | --- |\n| first | ![logo](<' + imagePath + '>) |')
+  try {
+    const table = page.locator('.mu-table')
+    await table.locator('img').click()
+    await expect(page.locator('.mu-image-toolbar .item.edit')).toBeInViewport()
+    await page.locator('.mu-front-button').click()
+    await expect(page.locator('.table-position')).toHaveText('Row 2, Column 2')
+    await page.getByRole('button', { name: 'Remove Column' }).click()
+    await expect(table.locator('td')).toHaveText(['Keep', 'first'])
+  } finally {
+    await app.close()
+  }
+})
+
+test('dismissed table controls cannot receive focus or execute a stale command', async() => {
+  const { app, page } = await launchWithMarkdown('| Keep |\n| --- |\n| body |')
+  try {
+    const table = page.locator('.mu-table')
+    await table.locator('td').last().click()
+    await page.locator('.mu-front-button').click()
+    const menu = page.locator('.mu-front-menu')
+    const remove = menu.getByRole('button', { name: 'Remove Column', includeHidden: true })
+    await remove.focus()
+    await page.keyboard.press('Escape')
+    await expect(menu.locator('..')).toHaveCSS('opacity', '0')
+    await page.keyboard.press('Tab')
+    await remove.evaluate(button => (button as HTMLButtonElement).focus())
+    await expect(remove).not.toBeFocused()
+    await remove.evaluate(button => (button as HTMLButtonElement).click())
+    await expect(table.locator('td')).toHaveText(['Keep', 'body'])
+  } finally {
+    await app.close()
+  }
+})
 
 test('right-click commands use the current selection and window menu', async() => {
   const { app, page } = await launchWithMarkdown('word\n')
