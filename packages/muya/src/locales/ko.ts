@@ -1,6 +1,7 @@
 export const ko = {
     name: 'ko',
     resource: {
+        'Row {row}, Column {column}': '{row}행 {column}열',
         'Copied': '복사됨',
         'Copy failed': '복사하지 못했습니다. 다시 시도하세요.',
         'Read-only document': '읽기 전용 문서',

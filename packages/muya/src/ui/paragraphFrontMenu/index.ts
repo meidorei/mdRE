@@ -12,6 +12,8 @@ import type {
 import type { IQuickInsertMenuItem } from '../paragraphQuickInsertMenu/config';
 import type { IBaseOptions, IShortcutHintOptions } from '../types';
 import { replaceBlockByLabel } from '../../block/blockTransforms';
+import Table from '../../block/gfm/table';
+import TableBodyCell from '../../block/gfm/table/cell';
 import { canConvertGithubAlert, convertGithubAlert } from '../../block/githubAlerts';
 import { ScrollPage } from '../../block/scrollPage';
 import emptyStates from '../../config/emptyStates';
@@ -25,6 +27,8 @@ import { h, patch } from '../../utils/snabbdom';
 import BaseFloat from '../baseFloat';
 import { renderMenuIcon } from '../menuIcon';
 import { getShortcutHint } from '../shortcuts';
+import { toolList } from '../tableRowColumMenu/config';
+import { editRowOrColumn } from '../tableRowColumMenu/edit';
 import { canTurnIntoMenu, COPY_AS, COPY_AS_MENU, FRONT_MENU } from './config';
 import './index.css';
 
@@ -156,6 +160,58 @@ export class ParagraphFrontMenu extends BaseFloat {
         ]);
     }
 
+    private _tableTools(table: Table) {
+        const selection = this.muya.getSelection();
+        const focus = selection?.kind === 'table'
+            ? selection.context.focusCell
+            : this.muya.editor.selection.focusBlock?.parent;
+        const cell = focus instanceof TableBodyCell && focus.outMostBlock === table ? focus : table.cellAt(0, 0);
+        if (!cell)
+            return [];
+
+        const { rowOffset, columnOffset } = cell;
+        const { i18n } = this.muya;
+        const button = (label: string, run: () => void, pressed?: boolean) => h('button', {
+            attrs: pressed === undefined ? { type: 'button' } : { 'type': 'button', 'aria-pressed': String(pressed) },
+            on: {
+                click: (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (this._block === table && table.parent && !this.muya.isReadOnly
+                        && table.cellAt(rowOffset, columnOffset) === cell) {
+                        this._block = null;
+                        run();
+                    }
+                    this.hide();
+                },
+            },
+        }, i18n.t(label));
+        const edits = [...toolList.right, ...toolList.bottom];
+        const editButtons = (action: string) => edits.filter(item => item.action === action)
+            .map(item => button(item.label, () => editRowOrColumn(cell, item)));
+        const alignment = (['left', 'center', 'right'] as const).map((value) => {
+            const label = { left: 'Align Left', center: 'Align Center', right: 'Align Right' }[value];
+            return button(label, () => {
+                this.muya.transact(() => {
+                    if (cell.align !== value)
+                        table.alignColumn(columnOffset, value);
+                    if (this.muya.editor.selection.focusBlock?.parent !== cell)
+                        cell.firstContentInDescendant()?.setCursor(0, 0, true);
+                });
+            }, cell.align === value);
+        });
+        const position = i18n.t('Row {row}, Column {column}')
+            .replace('{row}', String(rowOffset + 1))
+            .replace('{column}', String(columnOffset + 1));
+        return [
+            h('li.table-position', position),
+            h('li.table-actions', editButtons('insert')),
+            h('li.table-actions', editButtons('remove')),
+            h('li.table-actions.alignment', alignment),
+            h('li.divider'),
+        ];
+    }
+
     render() {
         const { _oldVNode: oldVNode, _frontMenuContainer: frontMenuContainer, _block: block } = this;
         const { i18n } = this.muya;
@@ -194,6 +250,9 @@ export class ParagraphFrontMenu extends BaseFloat {
             children.unshift(line);
             children.unshift(this._renderSubMenu(subMenu));
         }
+
+        if (block instanceof Table)
+            children.unshift(...this._tableTools(block));
 
         const vnode = h('ul', children);
 

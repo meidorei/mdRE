@@ -1,6 +1,7 @@
 export const tr = {
     name: 'tr',
     resource: {
+        'Row {row}, Column {column}': 'Satır {row}, Sütun {column}',
         'Copied': 'Kopyalandı',
         'Copy failed': 'Kopyalama başarısız oldu. Lütfen tekrar deneyin.',
         'Read-only document': 'Salt okunur belge',

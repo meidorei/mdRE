@@ -1,6 +1,7 @@
 export const es = {
     name: 'es',
     resource: {
+        'Row {row}, Column {column}': 'Fila {row}, columna {column}',
         'Copied': 'Copiado',
         'Copy failed': 'Error al copiar. Inténtelo de nuevo.',
         'Read-only document': 'Documento de solo lectura',

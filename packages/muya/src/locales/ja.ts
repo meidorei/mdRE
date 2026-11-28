@@ -1,6 +1,7 @@
 export const ja = {
     name: 'ja',
     resource: {
+        'Row {row}, Column {column}': '{row} 行目、{column} 列目',
         'Copied': 'コピーしました',
         'Copy failed': 'コピーに失敗しました。もう一度お試しください。',
         'Read-only document': '読み取り専用ドキュメント',

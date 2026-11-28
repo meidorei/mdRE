@@ -1,6 +1,7 @@
 export const pl = {
     name: 'pl',
     resource: {
+        'Row {row}, Column {column}': 'Wiersz {row}, kolumna {column}',
         'Copied': 'Skopiowano',
         'Copy failed': 'Nie udało się skopiować. Spróbuj ponownie.',
         'Read-only document': 'Dokument tylko do odczytu',

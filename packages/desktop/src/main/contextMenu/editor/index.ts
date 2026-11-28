@@ -39,10 +39,37 @@ type ContextMenuEvent = {
   readonly defaultPrevented?: boolean
 }
 
-const getContextItems = (): MenuItemConstructorOptions[] => [
+function copyCommand(item: MenuItem, win: BrowserWindow): MenuItemConstructorOptions {
+  return {
+    id: item.id,
+    type: item.type,
+    label: item.label,
+    enabled: item.enabled,
+    visible: item.visible,
+    checked: item.checked,
+    accelerator: item.accelerator ?? undefined,
+    registerAccelerator: false,
+    submenu: item.submenu?.items.map(child => copyCommand(child, win)),
+    click: (_copy, _focusedWindow, event) => item.click(event, win, win.webContents)
+  }
+}
+
+function documentCommands(menu: Menu | null, win: BrowserWindow): MenuItemConstructorOptions[] {
+  if (!menu || menu.getMenuItemById('sourceCodeModeMenuItem')?.checked ||
+    menu.getMenuItemById('readOnlyModeMenuItem')?.checked) return []
+
+  const commands = ['paragraphMenuEntry', 'formatMenuItem']
+    .map(id => menu.getMenuItemById(id))
+    .filter((item): item is MenuItem => !!item)
+    .map(item => copyCommand(item, win))
+  return commands.length ? [...commands, SEPARATOR] : []
+}
+
+const getContextItems = (menu: Menu | null, win: BrowserWindow): MenuItemConstructorOptions[] => [
   getInsertBefore(),
   getInsertAfter(),
   SEPARATOR,
+  ...documentCommands(menu, win),
   getCUT(),
   getCOPY(),
   getPASTE(),
@@ -62,7 +89,8 @@ export const showEditorContextMenu = (
   win: BrowserWindow,
   event: ContextMenuEvent,
   params: ContextMenuParams,
-  isSpellcheckerEnabled: boolean
+  isSpellcheckerEnabled: boolean,
+  windowMenu: Menu | null
 ): void => {
   const {
     isEditable,
@@ -102,7 +130,7 @@ export const showEditorContextMenu = (
       menu.append(new MenuItem(SEPARATOR))
     }
 
-    const contextItems = getContextItems()
+    const contextItems = getContextItems(windowMenu, win)
     const copyItemIds = new Set([
       'cutMenuItem',
       'copyMenuItem',

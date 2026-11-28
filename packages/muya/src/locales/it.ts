@@ -1,6 +1,7 @@
 export const it = {
     name: 'it',
     resource: {
+        'Row {row}, Column {column}': 'Riga {row}, colonna {column}',
         'GitHub Alerts': 'Alert di GitHub',
         'GitHub Alert: NOTE': 'Alert di GitHub: NOTE',
         'GitHub Alert: TIP': 'Alert di GitHub: TIP',

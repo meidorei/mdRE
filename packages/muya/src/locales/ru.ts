@@ -1,6 +1,7 @@
 export const ru = {
     name: 'ru',
     resource: {
+        'Row {row}, Column {column}': 'Строка {row}, столбец {column}',
         'Copied': 'Скопировано',
         'Copy failed': 'Не удалось скопировать. Повторите попытку.',
         'Read-only document': 'Документ только для чтения',

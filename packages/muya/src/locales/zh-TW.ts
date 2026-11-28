@@ -1,6 +1,7 @@
 export const zhTW = {
     name: 'zh-TW',
     resource: {
+        'Row {row}, Column {column}': '第 {row} 列，第 {column} 欄',
         'Copied': '已複製',
         'Copy failed': '複製失敗，請重試。',
         'Read-only document': '唯讀文件',

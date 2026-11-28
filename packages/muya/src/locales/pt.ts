@@ -1,6 +1,7 @@
 export const pt = {
     name: 'pt',
     resource: {
+        'Row {row}, Column {column}': 'Linha {row}, coluna {column}',
         'Copied': 'Copiado',
         'Copy failed': 'Falha ao copiar. Tente novamente.',
         'Read-only document': 'Documento somente leitura',

@@ -1,6 +1,7 @@
 export const zhCN = {
     name: 'zh-CN',
     resource: {
+        'Row {row}, Column {column}': '第 {row} 行，第 {column} 列',
         'Copied': '已复制',
         'Copy failed': '复制失败，请重试。',
         'Read-only document': '只读文档',

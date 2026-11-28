@@ -1,6 +1,7 @@
 export const nl = {
     name: 'nl',
     resource: {
+        'Row {row}, Column {column}': 'Rij {row}, kolom {column}',
         'Copied': 'Gekopieerd',
         'Copy failed': 'Kopiëren mislukt. Probeer het opnieuw.',
         'Read-only document': 'Alleen-lezen document',
