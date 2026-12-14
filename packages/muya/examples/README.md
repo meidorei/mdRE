@@ -1,16 +1,21 @@
 # Muya browser demo
 
-A Vite + TypeScript demo that consumes the local `@muyajs/core` workspace package.
+This Vite and TypeScript example imports `@muyajs/core` through the mdRE workspace. Use it to try editing, plugin registration and live option changes in a browser. For Electron menus, file handling or session recovery, run the [desktop app](../../../docs/DEVELOPMENT.md#运行与构建).
 
-Run from the MarkText repository root:
+## Run the demo
+
+With [workspace dependencies](../../../docs/DEVELOPMENT.md#环境与依赖) available, run this command from the repository root.
 
 ```sh
-pnpm install
-pnpm --filter muya-examples dev:demo
+pnpm -C packages/muya/examples dev:demo
 ```
 
-Vite prints the development URL (port 5173 by default). The demo imports Muya
-source directly, so a library build is not required. Plugin registration and
-editor initialization live in [`src/main.ts`](src/main.ts).
+Open the local URL printed by Vite, normally on port 5173. The package resolves Muya source and CSS directly. Stop the server with `Ctrl+C`.
 
-See the [Muya README](../README.md) for the editor API and package checks.
+## Where to make changes
+
+- [index.html](index.html) contains the editor mount, controls and language selector.
+- [src/main.ts](src/main.ts) registers plugins before initialization, supplies demo image callbacks, selects locales and binds toolbar actions. Its demo callbacks return sample URLs. Use host-specific callbacks for real file selection or upload.
+- [src/data.ts](src/data.ts) supplies the initial Markdown. [src/style.css](src/style.css) styles the demo page.
+
+The [Playwright suite](../e2e/README.md) has its own host and fixtures. Reproduce a bug in the demo, then add the regression to the appropriate engine or browser suite. See the [Muya API](../README.md#api-at-a-glance) for document and selection snapshots.

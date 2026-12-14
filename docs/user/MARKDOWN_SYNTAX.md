@@ -1,8 +1,23 @@
 # Markdown 语法参考
 
-本指南介绍 mdRE 支持的 Markdown 语法，以及可在「偏好设置 → Markdown」中调整的语法扩展。
+在 mdRE 中，选择“视图 → 源码模式”可查看原始标记。想试用下面的示例，先新建标签页，在源码模式粘贴代码框里的内容，再切回正文。帮助页本身以阅读模式打开。
 
-[返回 mdRE 快速入门](README.md)
+[返回快速入门](README.md) · [常用快捷键](README.md#常用快捷键) · [图片与导出](README.md#图片与导出)
+
+## 扩展开关
+
+以下是桌面端新配置的默认值。打开“偏好设置 → Markdown”即可调整。编辑 Pandoc 风格的语法无需安装 Pandoc，使用格式转换菜单时才需要相应程序。
+
+| 想写的内容                                                                                   | 默认状态 | 设置位置 |
+| -------------------------------------------------------------------------------------------- | -------- | -------- |
+| [中文强调](#cjk-强调语法兼容)、[原始 HTML](#原始-html)                                       | 开启     | 兼容性   |
+| [将软换行符视为空格](#换行)                                                                  | 关闭     | 兼容性   |
+| [美元符号公式](#数学公式)                                                                    | 开启     | 扩展     |
+| [GitHub 公式和反斜杠分隔符](#数学公式)                                                       | 分别关闭 | 扩展     |
+| [脚注](#脚注)、[上标与下标](#上标与下标)、[字母和罗马数字列表](#字母和罗马数字列表)          | 分别关闭 | 扩展     |
+| [GitHub 提示块](#github-alerts)、[高亮](#高亮)、[行内差异](#行内差异)、[多行引用](#多行引用) | 分别关闭 | 扩展     |
+
+扩展的显示效果取决于阅读软件和开关。向他人发送 Markdown 前，建议在对方使用的环境检查一次。若要保留版式，可以导出 PDF。
 
 **目录**
 
@@ -13,6 +28,7 @@
   - [分隔线](#分隔线)
   - [强调](#强调)
   - [链接](#链接)
+    - [引用式链接](#引用式链接)
   - [图片](#图片)
   - [引用块](#引用块)
   - [列表](#列表)
@@ -38,368 +54,196 @@
   - [表情符号](#表情符号)
   - [前置元数据](#前置元数据)
   - [命名锚点](#命名锚点)
+  - [导出目录](#导出目录)
   - [语法高亮](#语法高亮)
   - [图表](#图表)
 - [致谢](#致谢)
 
 ## CommonMark
 
-以下基础语法由 [CommonMark](https://spec.commonmark.org/0.31.2/) 规范定义。
+本节以 [CommonMark](https://spec.commonmark.org/0.31.2/) 为基础。个别扩展需要单独开启，见[扩展开关](#扩展开关)。
 
 ### 标题
 
-ATX 标题在行首写一到六个 `#`，再加一个空格。`#` 的数量决定标题级别。
+行首写一到六个 `#`，再加一个空格。`#` 的数量决定标题级别。用“视图 → 显示目录”可以按标题跳转。
 
-```markdown
-# Heading 1
-
-## Heading 2
-
-### Heading 3
-
-#### Heading 4
-
-##### Heading 5
-
-###### Heading 6
+```text
+# 项目笔记
+## 本周计划
+### 待确认的问题
 ```
 
 Setext 标题用下一行的字符标记级别。一级标题用 `=`，二级标题用 `-`。
 
-<!-- prettier-ignore -->
-```markdown
-Heading 1
-=========
+```text
+项目笔记
+========
 
-Heading 2
----------
+本周计划
+--------
 ```
 
 ### 段落
 
-直接输入普通文本即可创建段落。
+两个段落之间留一行空白。段落内可以混用链接、强调和行内代码。
 
-```markdown
-Lorem ipsum dolor sit amet, graecis denique ei vel, at duo primis mandamus. Et legere ocurreret pri, animal tacimates complectitur ad cum. Cu eum inermis inimicus efficiendi. Labore officiis his ex, soluta officiis concludaturque ei qui, vide sensibus vim ad.
+```text
+第一段记录本周的目标。
+
+第二段列出需要**优先处理**的事项。
 ```
-
-<br>
 
 ### 换行
 
-空行用于分隔段落。连续输入空行，渲染后也不一定会增加段落间距。
+同一段内只换一次行属于软换行。默认显示为换行，开启“兼容性 → 将软换行符视为空格”后显示为空格。需要强制换行时，在行末输入两个空格或一个反斜杠。
 
-在行末输入两个空格或一个反斜杠，即可在同一段内强制换行。
-
-<!-- prettier-ignore -->
-```markdown
-First line with a backslash.\
-Second line.
+```text
+收件人姓名\
+街道和门牌号
 ```
-
-同一段落中只换一次行，属于软换行。mdRE 的「将软换行符视为空格」（`softNewlineAsSpace`）设置决定它显示为空格还是换行。
 
 ### 分隔线
 
-HTML 的 `<hr>` 元素用于分隔段落等块级内容。在 Markdown 中，下面三种写法都能生成分隔线。
-
-- `___`（三个连续的下划线）
-- `---`（三个连续的连字符）
-- `***`（三个连续的星号）
-
-渲染效果如下。
-
----
-
----
-
----
-
-<br>
+单独一行写 `---`、`***` 或 `___` 可生成分隔线。上下留空行，避免 `---` 紧跟一行文字时被识别成二级标题下划线。文档首行的 `---` 还可能开始一段 [YAML 前置元数据](#yaml)。
 
 ### 强调
 
 #### 粗体
 
-用粗体突出一小段文字。
-
-下例中的文字会显示为粗体。
-
-```markdown
-**rendered as bold text**
-```
-
-渲染效果如下。
-
-**rendered as bold text**
+`**重要内容**` 显示为 **重要内容**。
 
 #### 斜体
 
-用斜体突出一小段文字。
-
-下例中的文字会显示为斜体。
-
-```markdown
-_rendered as italicized text_
-```
-
-渲染效果如下。
-
-_rendered as italicized text_
+`*补充说明*` 显示为 _补充说明_。也可用下划线，如 `_note_`。
 
 #### CJK 强调语法兼容
 
-**偏好设置 → Markdown → 兼容性 → CJK 强调语法兼容**
-（`cjkEmphasis`）默认开启。它放宽中日韩文字附近的强调边界，
-支持 `中文**"加粗"**中文`、`中文__加粗__中文`，
-也支持 `**来源：**2013年` 这样的加粗标签。
+“偏好设置 → Markdown → 兼容性 → CJK 强调语法兼容”（`cjkEmphasis`）默认开启。它放宽中日韩文字附近的强调边界，支持 `中文**"加粗"**中文`、`中文__加粗__中文`，也支持 `**来源：**2013年` 这样的加粗标签。
 
-这是 CommonMark 之外的语法扩展。关闭后，编辑器、大纲、HTML 导出和富文本复制
-都会按 CommonMark 的规则判断强调范围。
-切换该设置时，Markdown 源文本会保留原样。
-两种模式都支持 `a**中文**b` 这样的标准混排写法。
+关闭后，正文、大纲、HTML 导出和富文本复制都会按标准规则判断强调范围。切换设置会保留 Markdown 源文本。无论是否开启，均可使用 `a**中文**b`。
 
 ### 链接
 
 #### 自动链接
 
-将绝对 URI 或电子邮件地址放在 `<` 和 `>` 之间，就会生成自动链接。链接显示的文字就是原始 URI 或邮件地址。
-
-```markdown
-<http://foo.bar.baz>
-```
-
-渲染效果如下。
-
-<http://foo.bar.baz>
-
-这种带尖括号的自动链接属于 CommonMark。GFM 还会识别部分没有尖括号的网址和邮件地址，详见[扩展自动链接](#扩展自动链接)。
+将网址或邮箱写在尖括号之间，如 `<https://example.com>` 和 `<reader@example.com>`。不带尖括号的写法见[扩展自动链接](#扩展自动链接)。
 
 #### 行内链接
 
-```markdown
-[Assemble](http://assemble.io)
+方括号内是显示文字，圆括号内是目标。可使用网址、相对文件路径或[标题锚点](#命名锚点)。
+
+```text
+[打开快速入门](README.md)
+[跳到本文的表格](#表格)
 ```
 
-将鼠标悬停在下方链接上，链接不会显示标题提示。
-
-[Assemble](http://assemble.io)
+示例效果为 [打开快速入门](README.md) 和 [跳到本文的表格](#表格)。
 
 #### 链接标题
 
-```markdown
-[Upstage](https://github.com/upstage/ 'Visit Upstage!')
+在目标后留一个空格，再加上带引号的提示文字。
+
+```text
+[快速入门](README.md "新建、保存与导出文档")
 ```
 
-将鼠标悬停在下方链接上，可以看到标题提示。
+普通粘贴网址时，mdRE 可能请求该网页以取得标题。只想保留网址原文时，使用“编辑 → 粘贴为纯文本”。
 
-[Upstage](https://github.com/upstage/ 'Visit Upstage!')
+#### 引用式链接
+
+多处链接指向同一地址时，可以给地址起一个标识符并集中定义。以后只需修改定义处。
+
+```text
+请阅读[快速入门][guide]，也可以把这份[指南][guide]分享给同事。
+
+[guide]: README.md "mdRE 用户指南"
+```
 
 ### 图片
 
-图片的语法与链接类似，在最前面加一个感叹号即可。
+在链接前加 `!`，用方括号提供替代文本。相对路径以文档所在目录为起点。下面两种写法引用同一张本地图片。
 
-```markdown
-![mdRE](assets/mdre-icon.png)
+```text
+![mdRE 图标](assets/mdre-icon.png "mdRE")
+![mdRE 图标][logo]
+
+[logo]: assets/mdre-icon.png "mdRE"
 ```
 
-![mdRE](assets/mdre-icon.png)
+![mdRE 图标][logo]
 
-也可以给图片指定替代文本和标题。
+[logo]: assets/mdre-icon.png 'mdRE'
 
-```markdown
-![Alt text](assets/mdre-icon.png 'mdRE logo')
-```
-
-![Alt text](assets/mdre-icon.png 'mdRE logo')
-
-与链接一样，图片也支持引用式写法。
-
-```markdown
-![Alt text][id]
-```
-
-![Alt text][id]
-
-在文档后面用相同的标识符定义图片地址。
-
-[id]: assets/mdre-icon.png 'mdRE logo'
-
-```markdown
-[id]: assets/mdre-icon.png 'mdRE logo'
-```
-
-<br>
+将示例复制到自己的文件时，请换成自己的图片路径。另见[相对图片目录](README.md#图片与导出)。
 
 ### 引用块
 
-引用块用来在文档中标记引自其他来源的内容。
+引用行以 `>` 开头，增加一层 `>` 可创建嵌套引用。引用中的空行也可以用 `>` 标记。
 
-在要引用的文字前加 `>`，即可创建引用块。
-
-```markdown
-> Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer posuere erat a ante
+```text
+> 会议记录
+>
+> > 先确认本周的交付日期。
 ```
 
-渲染效果如下。
-
-> Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer posuere erat a ante.
-
-引用块可以嵌套。
-
-```markdown
-> Donec massa lacus, ultricies a ullamcorper in, fermentum sed augue.
-> Nunc augue augue, aliquam non hendrerit ac, commodo vel nisi.
+> 会议记录
 >
-> > Sed adipiscing elit vitae augue consectetur a gravida nunc vehicula. Donec auctor
-> > odio non est accumsan facilisis. Aliquam id turpis in dolor tincidunt mollis ac eu diam.
-> >
-> > > Donec massa lacus, ultricies a ullamcorper in, fermentum sed augue.
-> > > Nunc augue augue, aliquam non hendrerit ac, commodo vel nisi.
-```
-
-渲染效果如下。
-
-> Donec massa lacus, ultricies a ullamcorper in, fermentum sed augue.
-> Nunc augue augue, aliquam non hendrerit ac, commodo vel nisi.
->
-> > Sed adipiscing elit vitae augue consectetur a gravida nunc vehicula. Donec auctor
-> > odio non est accumsan facilisis. Aliquam id turpis in dolor tincidunt mollis ac eu diam.
-> >
-> > > Donec massa lacus, ultricies a ullamcorper in, fermentum sed augue.
-> > > Nunc augue augue, aliquam non hendrerit ac, commodo vel nisi.
+> > 先确认本周的交付日期。
 
 ### 列表
 
 #### 无序列表
 
-无序列表适用于顺序无关紧要的条目。
+在 `-`、`*` 或 `+` 后加空格。子项缩进到父项文字的起始位置。
 
-可用下面的符号来标记列表项。
-
-```markdown
-- valid bullet
-
-* valid bullet
-
-- valid bullet
+```text
+- 资料
+  - 会议记录
+  - 参考图片
+- 初稿
 ```
-
-下面用一个嵌套列表示范。
-
-```markdown
-- Lorem ipsum dolor sit amet
-- Consectetur adipiscing elit
-- Integer molestie lorem at massa
-- Facilisis in pretium nisl aliquet
-- Nulla volutpat aliquam velit
-  - Phasellus iaculis neque
-  - Purus sodales ultricies
-  - Vestibulum laoreet porttitor sem
-  - Ac tristique libero volutpat at
-- Faucibus porta lacus fringilla vel
-- Aenean sit amet erat nunc
-- Eget porttitor lorem
-```
-
-渲染后可看到下面的列表。
-
-- Lorem ipsum dolor sit amet
-- Consectetur adipiscing elit
-- Integer molestie lorem at massa
-- Facilisis in pretium nisl aliquet
-- Nulla volutpat aliquam velit
-  - Phasellus iaculis neque
-  - Purus sodales ultricies
-  - Vestibulum laoreet porttitor sem
-  - Ac tristique libero volutpat at
-- Faucibus porta lacus fringilla vel
-- Aenean sit amet erat nunc
-- Eget porttitor lorem
 
 #### 有序列表
 
-有序列表适用于需要按顺序排列的条目。
+用数字加句点或右括号，再加一个空格。列表中各项使用相同的分隔符。
 
-```markdown
-1. Lorem ipsum dolor sit amet
-2. Consectetur adipiscing elit
-3. Integer molestie lorem at massa
-4. Facilisis in pretium nisl aliquet
-5. Nulla volutpat aliquam velit
-6. Faucibus porta lacus fringilla vel
-7. Aenean sit amet erat nunc
-8. Eget porttitor lorem
+```text
+1. 收集资料
+2. 编写初稿
+3. 导出文档
 ```
-
-渲染后可看到下面的列表。
-
-1. Lorem ipsum dolor sit amet
-2. Consectetur adipiscing elit
-3. Integer molestie lorem at massa
-4. Facilisis in pretium nisl aliquet
-5. Nulla volutpat aliquam velit
-6. Faucibus porta lacus fringilla vel
-7. Aenean sit amet erat nunc
-8. Eget porttitor lorem
 
 #### 自动编号
 
-增删或移动列表项时，逐一修改编号很费时。可以在每个列表项前都写 `1.`，让 Markdown 自动编号。
+各项都写 `1.` 也能依次编号。列表项之间留空行可形成宽松列表。可在“偏好设置 → Markdown → 列表”中选择标记、缩进和是否首选宽松列表项。
 
-下面的列表项都以 `1.` 开头。
-
-```markdown
-1. Lorem ipsum dolor sit amet
-1. Consectetur adipiscing elit
-1. Integer molestie lorem at massa
-1. Facilisis in pretium nisl aliquet
-1. Nulla volutpat aliquam velit
-1. Faucibus porta lacus fringilla vel
-1. Aenean sit amet erat nunc
-1. Eget porttitor lorem
+```text
+1. 收集资料
+1. 编写初稿
+1. 导出文档
 ```
-
-渲染时会自动为各项依次编号。
-
-1. Lorem ipsum dolor sit amet
-2. Consectetur adipiscing elit
-3. Integer molestie lorem at massa
-4. Facilisis in pretium nisl aliquet
-5. Nulla volutpat aliquam velit
-6. Faucibus porta lacus fringilla vel
-7. Aenean sit amet erat nunc
-8. Eget porttitor lorem
 
 ### 字母和罗马数字列表
 
-Pandoc 的 `fancy_lists` 扩展支持用数字、字母和罗马数字为有序列表编号。
-在 mdRE 中开启 **首选项 → Markdown →
-字母和罗马数字列表** 后即可识别这些标记。
-关闭该设置时，列表标记会按普通段落文字显示。
+在“偏好设置 → Markdown → 扩展”开启“字母和罗马数字列表”（`fancyLists`）后，还能使用以下有序列表标记。默认关闭。
 
-```markdown
-a. Lower-case letters
-b. continue the list
+```text
+a. 收集资料
+b. 核对来源
 
-IV) Upper-case Roman numerals with a parenthesis
-V) continue the list
+IV) 排版
+V) 导出
 
-(1) Digits in parentheses
-(2) continue the list
+(1) 草稿
+(2) 定稿
 
-#. A hash numbers the item
-#. without writing the number
+#. 自动编号
+#. 继续编号
 ```
 
-列表沿用首项的编号样式和分隔符。顶层列表从首项的编号开始，
-例如以 `C.` 开头的列表从第三项开始。Pandoc 只识别从第一项开始的嵌套列表，
-因此 mdRE 会用 `1.`、`a.` 或 `i.` 开始为新建的子列表编号。
-使用 `#` 作为标记的列表会显示数字。
-保存时，mdRE 会保留 `#.`、`#)` 或 `(#)` 这类标记。
-大写字母后跟句点时，mdRE 会在句点后写入两个空格，例如 `B.  Russell`。
-如果只写一个空格，例如 `B. Russell`，
-Pandoc 会将这一行识别为段落。
+列表沿用首项的编号样式和分隔符。顶层可以从指定序号开始。新建子列表从 `1.`、`a.` 或 `i.` 开始。使用 `#` 作为标记的列表会显示数字，保存时保留 `#.`、`#)` 或 `(#)` 标记。
+
+单个大写字母后跟句点时，句点后留两个空格，如 `B.  Russell`。这可以避免把人名缩写和列表混淆。
 
 #### 大纲列表
 
@@ -410,97 +254,57 @@ Pandoc 会将这一行识别为段落。
 
 `I.` → `A.` → `1.` → `a.` → `i.` → `(1)` → `(a)`
 
-<!-- prettier-ignore -->
-```markdown
-I.  Introduction
-    A.  Background
-        1. Early work
-            a. Sources
-II. Method
+```text
+I.  项目概况
+    A.  背景
+        1. 前期调研
+            a. 资料来源
+II. 实施方式
 ```
 
-两个样式相同的列表紧挨着时，mdRE 会在第一个列表末尾插入空 HTML 注释 `<!-- -->`，
-以便 Pandoc 在重新读取时将它们识别为两个列表。
-
-<br>
+两个样式相同的列表紧挨着时，mdRE 会在第一个列表末尾插入空 HTML 注释 `<!-- -->`，让 Pandoc 在重新读取时仍能区分两个列表。
 
 ### 代码
 
 #### 行内代码
 
-在一段代码的前后分别加一个反引号 <code>`</code>，即可在普通文字中显示行内代码。
+用一对反引号包住代码，如 `` `<div></div>` ``。如果内容本身含有反引号，可以用两个反引号包住它。
 
-例如，要在一段普通文字中显示 `<div></div>`，就把它放在一对反引号之间。
-
-```markdown
-例如，要在一段普通文字中显示 `<div></div>`，就把它放在一对反引号之间。
+```text
+用 `git status` 查看工作区状态。
+用 ``a`b`` 表示带反引号的内容。
 ```
 
 #### 围栏代码块
 
-要排版多行代码，可在代码前后各单独一行写三个连续的反引号 <code>```</code>。这一行标记称为代码围栏。
+在代码前后各单独一行写三个反引号，也可用三个波浪号。起始围栏后加语言标识可启用[语法高亮](#语法高亮)。演示围栏本身时，外层用更长的围栏。
 
-下面展示带语言标记的围栏写法。
-
-<pre>
+````text
 ```html
-Example text here...
+<p>这行 HTML 会原样展示。</p>
 ```
-</pre>
-
-在浏览器里会看到下面的代码块。
-
-```markdown
-Example text here...
-```
+````
 
 #### 缩进代码块
 
-也可以在每行代码前缩进至少四个空格。这种写法较难阅读和维护，且无法进行语法高亮，因此建议使用围栏代码块。
+在普通段落后留一空行，再把每行代码缩进四个空格。要指定代码语言或绘制[图表](#图表)，使用带语言标识的围栏。
 
-每行前面的四个空格构成了下面的代码块。
-
-```markdown
-    // Some comments
-    line 1 of code
-    line 2 of code
-    line 3 of code
+```text
+    const total = 3
+    console.log(total)
 ```
-
-    // Some comments
-    line 1 of code
-    line 2 of code
-    line 3 of code
 
 ### 原始 HTML
 
-Markdown 首选项中的 `isHtmlEnabled` 设置控制编辑器是否渲染 HTML。导出的 HTML 也会经过清理，以过滤不安全的标记。
+“偏好设置 → Markdown → 兼容性 → 启用 HTML 支持”（`isHtmlEnabled`）控制编辑器是否渲染 HTML。导出 HTML 时会过滤部分标记和属性。要原样展示标签，使用[行内代码或代码块](#代码)。
 
-下面的写法在加粗文字中嵌入了 HTML 链接。
-
-```markdown
-**Visit <a href="https://github.com">GitHub</a>.**
+```text
+请按 <kbd>Enter</kbd> 确认。
 ```
-
-渲染后可看到加粗的链接和文字。
-
-**Visit <a href="https://github.com">GitHub</a>.**
 
 ### 用反斜杠转义
 
-在任意 ASCII 标点符号前加一个反斜杠，即可将它转义。
-
-下面用反斜杠转义两端的星号。
-
-```markdown
-\*this is not italic\*
-```
-
-渲染时会显示星号本身。
-
-\*this is not italic\*
-
-<br>
+在 ASCII 标点符号前加一个反斜杠可以转义。例如 `\*这段文字保留星号\*` 显示为 \*这段文字保留星号\*。开启反斜杠数学公式后，部分括号组合会被当作[公式分隔符](#tex-分隔符)。
 
 ## GitHub Flavored Markdown
 
@@ -508,113 +312,47 @@ Markdown 首选项中的 `isHtmlEnabled` 设置控制编辑器是否渲染 HTML�
 
 ### 删除线
 
-在文字前后各写两个波浪号 `~~`，就能添加删除线。
-
-```markdown
-~~Strike through this text.~~
-```
-
-渲染结果
-
-~~Strike through this text.~~
+文字前后各写两个波浪号，`~~旧方案~~` 显示为 ~~旧方案~~。单个波浪号还可用于可选的[下标语法](#上标与下标)。
 
 ### 任务列表
 
-```markdown
-- [ ] Lorem ipsum dolor sit amet
-- [ ] Consectetur adipiscing elit
-- [ ] Integer molestie lorem at massa
+在列表标记后写 `[ ]` 或 `[x]`，再留一个空格。编辑时点击复选框可改变完成状态。需要让父子任务相互同步时，开启“偏好设置 → 编辑 → 联动勾选父子任务”。
+
+```text
+- [x] 写完初稿
+- [ ] 检查附件
+  - [ ] 确认[图片](#图片)路径
+  - [ ] 核对表格
 ```
 
-渲染结果
-
-- [ ] Lorem ipsum dolor sit amet
-- [ ] Consectetur adipiscing elit
-- [ ] Integer molestie lorem at massa
-
-**任务列表中的链接**
-
-```markdown
-- [ ] [标题](#标题)
-- [ ] [链接](#链接)
-- [ ] [图片](#图片)
-```
-
-渲染结果
-
-- [ ] [标题](#标题)
-- [ ] [链接](#链接)
-- [ ] [图片](#图片)
-
-<br>
+- [x] 写完初稿
+- [ ] 检查附件
+  - [ ] 确认[图片](#图片)路径
+  - [ ] 核对表格
 
 ### 表格
 
-用竖线 `|` 分隔单元格。在表头下方添加由连字符 `-` 组成的分隔行，并用竖线分隔各列。分隔行为必填。
+用竖线 `|` 分隔单元格。表头下一行是必需的分隔行，列数要与表头一致。每列建议至少写三个连字符。单元格内要显示竖线，可写成 `\|`。
 
-- 各行的竖线无需在源码中纵向对齐。
-- 视内容而定，表格两侧的竖线可以省略。
-- 为便于阅读，建议在分隔行的每个单元格中使用至少三个连字符。
-
-示例
-
-```markdown
-| Option | Description                                                               |
-| ------ | ------------------------------------------------------------------------- |
-| data   | path to data files to supply the data that will be passed into templates. |
-| engine | engine to be used for processing templates. Handlebars is the default.    |
-| ext    | extension to be used for dest files.                                      |
+```text
+| 事项 | 进度 | 页数 |
+| :--- | :---: | ---: |
+| 初稿 | 完成 | 12 |
+| 插图 | 校对中 | 3 |
 ```
 
-渲染结果
-
-| Option | Description                                                               |
-| ------ | ------------------------------------------------------------------------- |
-| data   | path to data files to supply the data that will be passed into templates. |
-| engine | engine to be used for processing templates. Handlebars is the default.    |
-| ext    | extension to be used for dest files.                                      |
+| 事项 |  进度  | 页数 |
+| :--- | :----: | ---: |
+| 初稿 |  完成  |   12 |
+| 插图 | 校对中 |    3 |
 
 #### 设置列对齐方式
 
-**列内文字居中**
+分隔行的 `:---` 表示左对齐，`:---:` 表示居中，`---:` 表示右对齐。上例的三列分别使用这三种写法。
 
-在表头下方的分隔行中，为要居中的列在连字符两端各加一个冒号 `:`。
+在正文编辑模式下，单击单元格并打开表格左侧的段落菜单。行号从表头的第 1 行算起，列号从左侧第 1 列算起。选择“居中对齐”等按钮可改变整列对齐方式。也可在当前行的上方或下方插行，在当前列的左侧或右侧插列。
 
-```markdown
-| Option |                                Description                                |
-| :----: | :-----------------------------------------------------------------------: |
-|  data  | path to data files to supply the data that will be passed into templates. |
-| engine |  engine to be used for processing templates. Handlebars is the default.   |
-|  ext   |                   extension to be used for dest files.                    |
-```
-
-| Option |                                Description                                |
-| :----: | :-----------------------------------------------------------------------: |
-|  data  | path to data files to supply the data that will be passed into templates. |
-| engine |  engine to be used for processing templates. Handlebars is the default.   |
-|  ext   |                   extension to be used for dest files.                    |
-
-**列内文字右对齐**
-
-在表头下方的分隔行中，为要右对齐的列在连字符右端加一个冒号 `:`。
-
-```markdown
-| Option |                                                               Description |
-| -----: | ------------------------------------------------------------------------: |
-|   data | path to data files to supply the data that will be passed into templates. |
-| engine |    engine to be used for processing templates. Handlebars is the default. |
-|    ext |                                      extension to be used for dest files. |
-```
-
-渲染结果
-
-| Option |                                                               Description |
-| -----: | ------------------------------------------------------------------------: |
-|   data | path to data files to supply the data that will be passed into templates. |
-| engine |    engine to be used for processing templates. Handlebars is the default. |
-|    ext |                                      extension to be used for dest files. |
-
-<br>
+删除仅剩的一行或一列会移除整张表。需要恢复时立即撤销。切回源码模式可以核对对齐标记。
 
 ### 扩展自动链接
 
@@ -635,9 +373,9 @@ mdRE 支持 Pandoc 风格的[脚注](https://pandoc.org/MANUAL.html#footnotes)�
 在“偏好设置 → Markdown → 扩展”中开启“脚注”（`footnote`，默认关闭）。用 `[^label]` 引用脚注，在文档的其他位置定义脚注内容。
 
 ```markdown
-A sentence with a note.[^note]
+这一段带有脚注。[^note]
 
-[^note]: The note text.
+[^note]: 这里写补充说明。
 ```
 
 ### 上标与下标
@@ -645,203 +383,113 @@ A sentence with a note.[^note]
 在“偏好设置 → Markdown → 扩展”中开启“上标/下标”（`superSubScript`，默认关闭）。用 `^` 包住上标文字，用单个 `~` 包住下标文字。
 
 ```markdown
-Water H~2~O and the value x^2^.
+水的化学式是 H~2~O，平方可写成 x^2^。
 ```
 
 ### 数学公式
 
 在“偏好设置 → Markdown → 扩展”中，可以分别开启以下数学公式语法。
 
-| 设置键 | 偏好设置中的名称 | 默认值 | 语法 |
-| --- | --- | --- | --- |
-| `texMathDollars` | `使用 $ 和 $$ 的 TeX 数学公式` | `true` | `$…$` 表示行内公式，`$$…$$` 表示独立公式块 |
-| `texMathGfm` | ````GitHub 的 TeX 数学公式（$`…`$ 和 ```math）```` | `false` | 兼容 GitHub 的行内公式 ``$`…`$`` 和语言标记为 `math` 的围栏代码块 |
-| `texMathSingleBackslash` | 使用单反斜杠分隔符的 TeX 数学公式 | `false` | `\(…\)` 表示行内公式，`\[…\]` 表示独立公式块 |
-| `texMathDoubleBackslash` | 使用双反斜杠分隔符的 TeX 数学公式 | `false` | `\\(…\\)` 表示行内公式，`\\[…\\]` 表示独立公式块 |
+| 设置键                   | 偏好设置中的名称                               | 默认值  | 语法                                                              |
+| ------------------------ | ---------------------------------------------- | ------- | ----------------------------------------------------------------- |
+| `texMathDollars`         | `使用 $ 和 $$ 的 TeX 数学公式`                 | `true`  | `$…$` 表示行内公式，`$$…$$` 表示独立公式块                        |
+| `texMathGfm`             | ``GitHub 的 TeX 数学公式（$`…`$ 和 ```math）`` | `false` | 兼容 GitHub 的行内公式 ``$`…`$`` 和语言标记为 `math` 的围栏代码块 |
+| `texMathSingleBackslash` | 使用单反斜杠分隔符的 TeX 数学公式              | `false` | `\(…\)` 表示行内公式，`\[…\]` 表示独立公式块                      |
+| `texMathDoubleBackslash` | 使用双反斜杠分隔符的 TeX 数学公式              | `false` | `\\(…\\)` 表示行内公式，`\\[…\\]` 表示独立公式块                  |
 
 #### 行内数学公式
 
-在行内 LaTeX 公式的两端各加一个美元符号 <code>$</code>。
+用一对美元符号包住公式。
 
-```markdown
-For example, to show $\alpha \beta \gamma$ inline with other text, just wrap it in dollar signs.
+```text
+圆的面积为 $A = \pi r^2$。
 ```
 
 #### 块级数学公式
 
-在独立公式块的两端各放一行 <code>$$</code>。公式内容可以跨多行。
+块级公式的两端各放一行 `$$`，中间可以有多行公式。
 
-示例
-
-```markdown
+```text
 $$
 R_x=\begin{pmatrix}
-1 & 0 & 0 & 0\\
-0 & cos(a) & -sin(a) & 0\\
-0 & sin(a) & cos(a) & 0\\
-0 & 0 & 0 & 1
+1 & 0 & 0\\
+0 & \cos(a) & -\sin(a)\\
+0 & \sin(a) & \cos(a)
 \end{pmatrix}
-$$
-
-or
-
-$$
-m=\frac{b_y-a_y}{b_x-a_x}
 $$
 ```
 
 #### TeX 分隔符
 
-为 Pandoc、MathJax 或 KaTeX 自动渲染编写的文档常用反斜杠分隔公式。
-mdRE 支持单反斜杠和双反斜杠两种写法。
-两种写法各有独立的开关，位于
-“偏好设置 → Markdown → 扩展”。
-
-| 设置键 | 行内公式 | 独立公式块 |
-| ------------------------ | --------- | --------- |
-| `texMathSingleBackslash` | `\(…\)`   | `\[…\]`   |
-| `texMathDoubleBackslash` | `\\(…\\)` | `\\[…\\]` |
-
-这两个开关默认关闭。开启单反斜杠分隔符后，
-`\(` 和 `\[` 会被识别为公式起始分隔符。
-原先用来转义括号的 `- \[TODO\]`
-会被解析为公式。
-
-mdRE 保存公式时保留原有写法。
-`\[…\]` 会保留原分隔符，
-分隔符内的空格也会保留。
-
-<br>
+单反斜杠和双反斜杠写法有独立的开关，默认均关闭。开启单反斜杠写法后，`\(` 和 `\[` 会被识别为公式起始分隔符。原先用来转义括号的 `- \[TODO\]` 也可能被解析为公式。保存时 mdRE 会保留原有分隔符和分隔符内的空格。
 
 ## 其他语法与功能
 
-这里介绍 mdRE 支持的其他语法约定和渲染功能。GitHub Alerts 和表情短代码属于上文 GFM 扩展之外的功能。行内差异和多行引用沿用 GitLab 的语法约定。
+除基础语法外，mdRE 还支持提示块、表情短代码、图表等。以下扩展在其他阅读器中的显示效果可能不同。
 
 ### GitHub Alerts
 
-在 **偏好设置 → Markdown** 中开启 **GitHub Alerts**（`githubAlerts`，默认关闭）后，mdRE 支持 GitHub 风格的警示块。
+在“偏好设置 → Markdown → 扩展”中打开“启用 GitHub 提示块”（`githubAlerts`）后，可用“段落 → GitHub 提示块”、快速插入菜单或段落转换菜单创建提示块。关闭时按普通引用处理。
 
-```markdown
+```text
 > [!NOTE]
-> Information that is useful when reading the document.
+> 本文档包含三个附件。
 
 > [!TIP]
-> Advice that helps complete a task.
+> 可以把附件放在文档旁的 assets 目录。
 
 > [!IMPORTANT]
-> Information needed to succeed.
+> 导出前请核对附件是否齐全。
 
 > [!WARNING]
-> A potential problem to watch for.
+> 只复制正文文件可能导致图片链接失效。
 
 > [!CAUTION]
-> A consequence that needs particular care.
+> 覆盖原文档前请保留副本。
 ```
-
-开启后，可以通过「段落」菜单中的 GitHub Alerts 子菜单，或通过快速插入菜单和段落转换菜单，创建警示块或将段落转换为警示块。Markdown 会保留警示标记，导出为 HTML 或 PDF 时会呈现警示块的样式。关闭后，这些块会按普通引用处理。
 
 ### 高亮
 
-有些编辑器用 `==text==` 表示高亮文字。
-在 mdRE 中，开启 **偏好设置 → Markdown → 高亮 (==text==)** 后，
-这种非标准语法会渲染为高亮文字。关闭该设置时，标记按普通文本显示。
-编辑器和 HTML/PDF 导出都通过 `<mark>` 渲染高亮文字，
-效果与显式使用 `<mark>text</mark>` 标签一致。
-
-```markdown
-==Highlight this text.==
-```
-
-渲染效果如下。
-
-<mark>Highlight this text.</mark>
+在“偏好设置 → Markdown → 扩展”中开启“高亮”后，`==需要复核==` 会显示为高亮文字。HTML 和 PDF 导出也会保留高亮效果。
 
 ### 行内差异
 
-GitLab 使用行内差异标记记录新增和删除内容。
-在 mdRE 中，开启 **偏好设置 → Markdown → 行内差异
-({+ … +})** 后会解析这种非标准语法。关闭该设置时，
-标记按普通文本显示。编辑器和 HTML/PDF 导出均沿用 GitLab 的样式，
-以绿色背景显示新增内容，以红色背景显示删除内容。
+打开“偏好设置 → Markdown → 扩展 → 行内差异”，可以用 GitLab 风格的标记突出新增或删除的文字。
 
-```markdown
-- {+ addition 1 +}
-- [+ addition 2 +]
-- {- deletion 3 -}
-- [- deletion 4 -]
+```text
+交付时间从 {- 周一 -} 改为 {+ 周三 +}。
+交付时间从 [- 周一 -] 改为 [+ 周三 +]。
 ```
 
-渲染效果如下。
-
-- <ins> addition 1 </ins>
-- <ins> addition 2 </ins>
-- <del> deletion 3 </del>
-- <del> deletion 4 </del>
-
-可用花括号或方括号来包裹内容，起始和结束标记必须使用配对的括号。
-例如，`{+ … +]` 会按普通文本显示。
-标记内的文字会原样呈现，因此其中的 Markdown 语法和行内代码标记都按普通文本处理。
-内容为空或只有空白时，标记也会原样保留，例如 `{++}` 和 `**`。
-
-<br>
+编辑器和 HTML/PDF 导出用绿色表示新增，用红色表示删除。标记必须成对，内容限同一行，内部 Markdown 按原文显示。`{+ … +]`、`{++}` 和 `{+ +}` 等不匹配或空白标记会按原文保留。
 
 ### 多行引用
 
-GitLab 用独占一行的 `>>>` 标记多行引用的开头和结尾。
-引用正文可直接放在两个标记之间，省去每行开头的 `>`。
-开启 **偏好设置 → Markdown → 多行引用 (>>>)** 后，mdRE 会解析这种非标准语法。
-关闭该设置时，文档中的 `>>>` 会按普通文本显示。
-开启后，引用内容按普通引用渲染。
-保存文档或导出为 Markdown 时，`>>>` 标记会原样保留。
+打开“偏好设置 → Markdown → 扩展 → 多行引用块”，把两个 `>>>` 分别放在独立行。中间的段落无需逐行添加 `>`，保存 Markdown 时仍保留 `>>>`。
 
-<!-- prettier-ignore -->
-```markdown
+```text
 >>>
-If you paste a message from somewhere else
+会议讨论了文档结构。
 
-that spans multiple lines,
+下次会议将检查示例。
 >>>
 ```
-
-<br>
 
 ### 键盘按键
 
-可用 HTML 的 `<kbd>` 元素标记键盘按键。这种写法直接使用 HTML 标记。
+启用 HTML 支持时，可以用 `<kbd>` 标记按键。
 
-以下是一个示例。
-
-```markdown
-复制时按 <kbd>CmdOrCtrl</kbd>+<kbd>C</kbd>。
-
-粘贴时按 <kbd>CmdOrCtrl</kbd>+<kbd>V</kbd>。
+```text
+按 <kbd>Esc</kbd> 关闭预览。
 ```
 
-渲染效果如下。
-
-复制时按 <kbd>CmdOrCtrl</kbd>+<kbd>C</kbd>。
-
-粘贴时按 <kbd>CmdOrCtrl</kbd>+<kbd>V</kbd>。
-
-<br>
+按 <kbd>Esc</kbd> 关闭预览。
 
 ### 表情符号
 
-mdRE 支持表情短代码和表情选择器。 :heart_eyes: :smile: :joy:
+在表情名称两侧加冒号，如 `:heart:`、`:smile:` 或 `:tada:`。输入时可在表情选择器中搜索。
 
-在表情名称两侧各加一个冒号，即可插入对应的表情。以下是几个示例。
-
-```markdown
-:heart: :zap: :cow: :dollar: :star: :tada:
-```
-
-渲染效果如下。
-
-:heart: :zap: :cow: :dollar: :star: :tada:
-
-**提示** mdRE 的表情选择器支持搜索。
-
-<br>
+:heart: :smile: :tada:
 
 ### 前置元数据
 
@@ -853,11 +501,11 @@ YAML 前置元数据块的开头和结尾各用一行 `---`。
 
 ```markdown
 ---
-title: YAML front matter example
-key: value
+title: 项目笔记
+tags: [文档, 示例]
 ---
 
-Lorem ipsum dolor sit amet, graecis denique ei vel, at duo primis mandamus.
+从这里开始写正文。
 ```
 
 #### TOML
@@ -866,116 +514,71 @@ TOML 前置元数据块的开头和结尾各用一行 `+++`。
 
 ```markdown
 +++
-title = "TOML front matter example"
-key = "value"
+title = "项目笔记"
+tags = ["文档", "示例"]
 +++
 
-Lorem ipsum dolor sit amet, graecis denique ei vel, at duo primis mandamus.
+从这里开始写正文。
 ```
 
 #### JSON
 
 JSON 前置元数据块的开头和结尾可以各用一行 `;;;`，也可以用 `{` 和 `}` 包裹。
 
-```markdown
+```text
 {
-"title": "JSON front matter example",
-"key": {
-"subkey1": "value 1",
-"subkey2": "value 2"
-}
+  "title": "项目笔记",
+  "tags": ["文档", "示例"]
 }
 
-Lorem ipsum dolor sit amet, graecis denique ei vel, at duo primis mandamus.
+从这里开始写正文。
 ```
-
-<br>
 
 ### 命名锚点
 
-使用命名锚点可以跳转到同一页面的指定位置。例如，下面的目录列出了三个章节。
+标题可作为链接目标。将指针移到标题上，点击复制链接图标得到以 `#` 开头的锚点。把它粘贴到链接的圆括号内，即可引用该节。英文标题的字母转为小写，空格转为连字符，中文可以保留。
 
-```markdown
-# Table of Contents
+```text
+[本周计划](#本周计划)
+[英文标题](#project-notes)
+[另一份文档中的章节](README.md#常用快捷键)
 
-- [Chapter 1](#chapter-1)
-- [Chapter 2](#chapter-2)
-- [Chapter 3](#chapter-3)
+## 本周计划
+
+## Project Notes
 ```
 
-点击目录中的链接即可跳转到相应章节。
+试着跳转到[本页的表格](#表格)。重命名标题后，请检查指向旧标题的链接。同一篇文章中尽量使用不同的标题文字。
 
-```markdown
-## Chapter 1
+### 导出目录
 
-Content for chapter one.
+“视图 → 显示目录”用来在编辑器里浏览标题。如果想让目录出现在导出的 HTML 或 PDF 中，在正文中单独一段写 `[TOC]`。导出时可以设置目录标题和是否包含一级标题。
 
-## Chapter 2
+```text
+# 项目笔记
 
-Content for chapter one.
+[TOC]
 
-## Chapter 3 <a name="chapter-3"></a>
+## 进度
 
-Content for chapter one.
+## 附件
 ```
-
-**锚点位置**
-
-锚点可以放在标题、段落或文档中的其他位置，便于在 Markdown 文档中添加交叉引用。
-
-<br>
 
 ### 语法高亮
 
-在代码块开头的围栏后紧跟语言标识，例如 <code>```js</code>。如果解析器支持该语言，生成的 HTML 会应用相应的语法高亮。下面以 JavaScript 为例。
+在起始围栏后标注语言，如 `js`、`python` 或 `json`。以下示例使用 `js`。
 
-<pre>
+````text
 ```js
-grunt.initConfig({
-  assemble: {
-    options: {
-      assets: 'docs/assets',
-      data: 'src/data/*.{json,yml}',
-      helpers: 'src/custom-helpers.js',
-      partials: ['src/partials/**/*.{hbs,md}']
-    },
-    pages: {
-      options: {
-        layout: 'default.hbs'
-      },
-      files: {
-        './': ['src/templates/pages/index.hbs']
-      }
-    }
-  }
-});
+const pages = [12, 3]
+const total = pages.reduce((sum, page) => sum + page, 0)
 ```
-</pre>
-
-渲染效果如下。
+````
 
 ```js
-grunt.initConfig({
-  assemble: {
-    options: {
-      assets: 'docs/assets',
-      data: 'src/data/*.{json,yml}',
-      helpers: 'src/custom-helpers.js',
-      partials: ['src/partials/**/*.{hbs,md}']
-    },
-    pages: {
-      options: {
-        layout: 'default.hbs'
-      },
-      files: {
-        './': ['src/templates/pages/index.hbs']
-      }
-    }
-  }
-})
+const pages = [12, 3]
+const total = pages.reduce((sum, page) => sum + page, 0)
 ```
-
-<br>
 
 ### 图表
 
@@ -1016,41 +619,29 @@ mdRE 支持将 `mermaid`、`plantuml`、`vega-lite`、`flowchart` 和 `sequence`
 #### Flowchart.js
 
 ```flowchart
-st=>start: Start|past
-e=>end: End|future
-op1=>operation: My Operation|past
-op2=>operation: Stuff|current
-sub1=>subroutine: My Subroutine|invalid
-cond=>condition: Yes
-or No?|approved:>http://www.google.com
-c2=>condition: Good idea|rejected
-io=>inputoutput: catch something...|future
+st=>start: 开始
+edit=>operation: 编辑文档
+check=>condition: 已核对附件？
+e=>end: 导出
 
-st->op1(right)->cond
-cond(yes, right)->c2
-cond(no)->sub1(left)->op1
-c2(yes)->io->e
-c2(no)->op2->e
+st->edit->check
+check(yes)->e
+check(no)->edit
 ```
 
 #### 时序图
 
 ```sequence
-Title: Here is a title
-A->B: Normal line
-B-->C: Dashed line
-C->>D: Open arrow
-D-->>A: Dashed open arrow
+Title: 保存文档
+Editor->Disk: Save
+Disk-->Editor: Saved
 ```
 
 #### Mermaid 主题
 
-Mermaid 图表使用「偏好设置 → Markdown」中选定的浅色和深色 Mermaid 主题。
-对应的设置键是 `mermaidLightTheme` 和 `mermaidDarkTheme`，
-默认值分别为 `default` 和 `dark`。
-也可以在图表代码块开头添加前置元数据，为单个图表指定主题。
-Mermaid 自带 `default`、`forest`、`neutral`、`base`、`dark`、`neo`、`neo-dark`、`redux`、
-`redux-dark`、`redux-color` 和 `redux-dark-color` 主题。
+在“偏好设置 → Markdown → 图表”中，可分别设置浅色和深色外观下的 Mermaid 主题。对应的设置键是 `mermaidLightTheme` 和 `mermaidDarkTheme`，默认值分别为 `default` 和 `dark`。
+
+下面的前置元数据只对当前图表使用 `forest` 主题。其他图表仍跟随 mdRE 的主题设置。另见 [Mermaid 主题文档](https://mermaid.js.org/config/theming.html)。
 
 ```mermaid
 ---
@@ -1058,82 +649,55 @@ config:
   theme: forest
 ---
 flowchart LR
-    A[Start] --> B{Decision}
-    B -->|Yes| C[Success]
-    B -->|No| D[Retry]
+    A[初稿] --> B[审阅] --> C[定稿]
 ```
-
-这段前置元数据只影响当前图表。其他未指定主题的图表仍跟随 mdRE 的主题设置。
-也可以用等效的指令 `%%{init: {"theme": "forest"}}%%` 设置主题。
-通过同一 `config` 对象中的 `themeVariables` 可以调整各项颜色。
-更多信息请参阅 [Mermaid 主题文档](https://mermaid.js.org/config/theming.html)。
-
-`dark` 专为深色背景设计。
-在 mdRE 的浅色主题下，图表的浅色文字可能不容易看清。
 
 #### Mermaid 流程图
 
 ```mermaid
-graph TD;
-    A-->B;
-    A-->C;
-    B-->D;
-    C-->D;
+flowchart TD
+    A[撰写] --> B{需要修改吗}
+    B -->|是| A
+    B -->|否| C[导出]
 ```
 
 #### Mermaid 时序图
 
 ```mermaid
 sequenceDiagram
-    participant Alice
-    participant Bob
-    Alice->>John: Hello John, how are you?
-    loop Healthcheck
-        John->>John: Fight against hypochondria
-    end
-    Note right of John: Some note
-    John-->>Alice: Great!
-    John->>Bob: How about you?
-    Bob-->>John: Jolly good!
+    participant Writer as 作者
+    participant Editor as 编辑
+    Writer->>Editor: 发送初稿
+    Editor-->>Writer: 返回批注
+    Writer->>Editor: 提交修订稿
 ```
 
 #### Mermaid 甘特图
 
 ```mermaid
 gantt
-dateFormat  YYYY-MM-DD
-title Adding GANTT diagram to mermaid
-excludes weekdays 2014-01-10
-
-section A section
-Completed task            :done,    des1, 2014-01-06,2014-01-08
-Active task               :active,  des2, 2014-01-09, 3d
-Future task               :         des3, after des2, 5d
-Future task2               :         des4, after des3, 5d
+    title 写作计划
+    dateFormat YYYY-MM-DD
+    section 编写
+    收集资料 :research, 2026-01-05, 2d
+    完成初稿 :draft, after research, 3d
+    section 校对
+    核对图表 :review, after draft, 1d
 ```
 
 #### Mermaid 类图
 
 ```mermaid
 classDiagram
-Class01 <|-- AveryLongClass : Cool
-Class03 *-- Class04
-Class05 o-- Class06
-Class07 .. Class08
-Class09 --> C2 : Where am i?
-Class09 --* C3
-Class09 --|> Class07
-Class07 : equals()
-Class07 : Object[] elementData
-Class01 : size()
-Class01 : int chimp
-Class01 : int gorilla
-Class08 <--> C2: Cool label
+    Notebook "1" *-- "*" Note
+    Note : String title
+    Note : String markdown
+    Note : save()
 ```
 
 #### PlantUML
 
-详细用法请参阅 [PlantUML 网站](https://plantuml.com/)。
+PlantUML 渲染会把编码后的图表内容发送到“偏好设置 → Markdown → 图表”中的服务器，默认地址为 `https://www.plantuml.com/plantuml`。涉及私密内容时，先确认该服务适合处理这些数据，或选用本地渲染的 Mermaid。下面仅展示源码，复制示例到源码模式即可使用。另见 [PlantUML 网站](https://plantuml.com/)。
 
 ````text
 ```plantuml
@@ -1146,8 +710,6 @@ Alice <-- Bob: Another authentication Response
 @enduml
 ```
 ````
-
-<br>
 
 ## 致谢
 

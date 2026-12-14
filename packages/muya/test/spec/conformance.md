@@ -1,16 +1,22 @@
 # CommonMark / GFM spec conformance
 
-The current baseline below is derived from `expected-failures.json` and the
-fixture sets used by the spec runners.
+The tables use [expected failures](expected-failures.json) and the pinned
+fixtures from [CommonMark](commonmark.spec.ts) (`commonmark-spec@0.31.2`)
+and [GFM](fixtures/gfm-spec-0.29-gfm.json) (`0.29-gfm`). The runners compare
+[static HTML](../../src/state/renderToStaticHTML.ts) with sanitization disabled
+for parser measurement. Keep sanitization enabled for normal use.
 
-Re-run with `pnpm --filter @muyajs/core test:spec`. The regression lock requires
-every listed example to keep failing and every unlisted example to pass. When
-an example starts passing, remove it from the expected-failure list and update
-this table. A green test run includes expected parser failures; it does not mean
-100% conformance.
+From the mdRE workspace root, run `pnpm -C packages/muya test:spec`. The
+[comparison tests](runner.spec.ts) and [round-trip fixtures](roundTrip.spec.ts)
+also run under this configuration. Only the two official example sets contribute
+to the percentages below. For the browser editor's tokenizer, use the
+[live inline suite](../inline-spec/README.md).
 
-The runners use `renderToStaticHTML(..., { sanitize: false })` to measure parser
-output independently of export sanitization.
+A passing run confirms the regression lock. Every listed example must still
+fail its HTML comparison and every unlisted example must pass. Investigate
+unexpected passes, remove confirmed fixes from the list and update the
+corresponding section, totals and example IDs together. Investigate new failures
+before changing the parser or [comparison rules](runner.ts).
 
 ## Headline
 
@@ -52,7 +58,7 @@ output independently of export sanitization.
 
 ### Failing examples (CommonMark 0.31)
 
-59 examples currently fail, as locked in `expected-failures.json`:
+The [baseline](expected-failures.json) records 59 failing examples.
 
 > 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 25, 28, 30, 32, 33, 34, 40, 49, 70, 82, 87, 93, 113, 148, 155, 174, 197, 222, 223, 224, 226, 241, 252, 255, 275, 276, 280, 294, 296, 307, 318, 319, 320, 321, 323, 503, 552, 556, 587, 602, 608, 611, 612, 620, 622, 645, 649, 650
 
@@ -94,6 +100,6 @@ output independently of export sanitization.
 
 ### Failing examples (GFM 0.29-gfm)
 
-72 examples currently fail, as locked in `expected-failures.json`:
+The [baseline](expected-failures.json) records 72 failing examples.
 
 > 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 19, 40, 52, 57, 63, 83, 118, 125, 143, 166, 192, 193, 194, 196, 219, 230, 233, 253, 254, 258, 272, 274, 280, 287, 298, 299, 300, 301, 303, 308, 321, 324, 326, 328, 329, 330, 336, 398, 426, 434, 435, 436, 473, 474, 475, 477, 511, 560, 564, 595, 610, 616, 619, 620, 626, 630, 639, 641, 652, 665, 669, 670

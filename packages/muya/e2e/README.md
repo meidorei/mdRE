@@ -1,105 +1,41 @@
-# `muya-e2e`
+# Muya browser tests
 
-Playwright end-to-end test suite for `@muyajs/core`. Real-browser tests that exercise muya's contenteditable surface, floating UI plugins, KaTeX / Mermaid rendering, and public API — the things `happy-dom` unit tests can't cover.
-
-## Layout
-
-```
-e2e/
-├── host/              # Minimal SUT (system-under-test) page
-│   ├── index.html     # #editor + toolbar buttons (#undo, #search, …)
-│   └── main.ts        # Registers all UI plugins, exposes window.muya
-├── vite.config.ts     # Vite dev server, port 5174 (avoids examples 5173)
-├── playwright.config.ts
-├── types.d.ts         # Augments Window.muya?: Muya for evaluate callbacks
-└── tests/
-    ├── fixtures/      # Auto-wait-for-muya-init fixture
-    ├── helpers/       # selectors / keyboard / api wrappers
-    ├── smoke/         # P0 boot + public API
-    ├── typing/        # block creation via typing/slash menu
-    ├── inline/        # IFT, emoji, links, shortcuts
-    ├── ui/            # slash menu, paragraph-front, image, footnote
-    ├── editing/       # undo/redo, selection, search/replace, clipboard
-    └── i18n/          # locale switching
-```
-
-The host page is independent of `examples/`, so demo changes do not alter the test harness.
+The `muya-e2e` workspace uses Playwright to exercise the real contenteditable surface, selection, keyboard input, floating tools, diagrams and exports. For operating-system menus, source mode or file recovery, use the [desktop E2E tests](../../../docs/DEVELOPMENT.md#按改动验证).
 
 ## Running locally
 
-From the repo root:
+Start with a [prepared mdRE workspace](../../../docs/DEVELOPMENT.md#环境与依赖) and the browsers needed for the chosen projects. Run these commands from the repository root.
 
 ```sh
-pnpm install                    # one-time, picks up @playwright/test
-pnpm --filter muya-e2e e2e       # full matrix — Chromium + Firefox + WebKit
-pnpm --filter muya-e2e e2e:ui    # Playwright UI mode (recommended for debugging)
-pnpm --filter muya-e2e e2e:headed # full matrix with visible browser windows
+pnpm -C packages/muya/e2e exec playwright test --list
+pnpm -C packages/muya/e2e e2e:chromium
+pnpm -C packages/muya/e2e exec playwright test tests/smoke/boot.spec.ts --project=chromium
 ```
 
-Targeted runs:
+The [Playwright configuration](playwright.config.ts) starts [Vite](vite.config.ts) on `http://localhost:5174` with a strict port. Local runs can reuse a server on that port. Check that it serves [host/](host/) if the wrong page appears. The [examples demo](../examples/README.md) runs separately.
 
-```sh
-pnpm --filter muya-e2e e2e:chromium   # Chromium only (system Chrome locally)
-pnpm --filter muya-e2e e2e:firefox    # Firefox only (bundled binary)
-pnpm --filter muya-e2e e2e:webkit     # WebKit only (bundled binary)
-```
+| Project | Local command | Browser choice |
+| --- | --- | --- |
+| Chromium | `pnpm -C packages/muya/e2e e2e:chromium` | Uses the installed Chrome channel by default. A truthy `CI` or `PLAYWRIGHT_USE_BUNDLED_CHROMIUM` selects Playwright Chromium |
+| Firefox | `pnpm -C packages/muya/e2e e2e:firefox` | Requires the corresponding Playwright browser |
+| WebKit | `pnpm -C packages/muya/e2e e2e:webkit` | Requires the corresponding Playwright browser |
+| All projects | `pnpm -C packages/muya/e2e e2e` | Runs the configured projects with the exclusions below |
 
-CI (`.github/workflows/muya-e2e.yml`) installs and runs **Chromium only**.
-Firefox and WebKit are configured for local runs, with engine-specific exclusions
-in `playwright.config.ts`; they are not part of the current CI matrix.
+Use `e2e:ui` or `e2e:headed` in this package for interactive debugging. To inspect a report, run `pnpm -C packages/muya/e2e e2e:chromium --reporter=html` and then `pnpm -C packages/muya/e2e e2e:report`. Direct screenshots, recordings and other visual evidence outside the repository.
 
-Locally the Chromium project uses system Chrome by default. Firefox and WebKit
-require Playwright's browser downloads:
+Check installed browsers before a run. The `e2e:install` script downloads all three browsers and requests system dependencies. Obtain explicit approval for environment changes first. Configured projects and CI-specific options describe available runs. Record which projects actually ran.
 
-```sh
-pnpm --filter muya-e2e exec playwright install firefox webkit
-# Install all three browsers, including system dependencies:
-pnpm --filter muya-e2e e2e:install
-```
+## Adding a spec
 
-To force bundled Chromium locally:
-
-```sh
-PLAYWRIGHT_USE_BUNDLED_CHROMIUM=1 pnpm --filter muya-e2e e2e:chromium
-```
-
-Inspect failures:
-
-```sh
-pnpm --filter muya-e2e e2e:chromium --reporter=html
-pnpm --filter muya-e2e e2e:report   # Open the generated HTML report
-```
-
-## Conventions
-
-- **`page.keyboard.type` with `delay: 0` drops characters.** rapid synthetic input can outrun editor updates. Use `slowType()` from `tests/helpers/keyboard.ts` (30ms per char) for any typing > 4 chars.
-- **Float plugins hide via `opacity: 0`, not `display: none`.** `expect(...).toBeHidden()` won't work — assert on computed opacity or rely on a subsequent action to settle state.
-- **DOM edits can be pending until the next frame.** Call `window.muya!.flush()` inside `page.evaluate` before reading `getMarkdown()` or `getState()` for an assertion.
-- **No `(window as any).muya`.** `types.d.ts` declares `Window.muya?: Muya`; the project bans `any` (`ts/no-explicit-any: 'error'`), so explicit casts will fail lint.
-- **One global E2E sandbox per workspace.** The host pre-registers every UI plugin. Specs that want a clean slate call `window.muya!.setContent('')` in a `before*` or first step.
-
-## Adding a new spec
-
-1. Pick a folder by category (`tests/<category>/your-feature.spec.ts`).
-2. `import { test, expect } from '../fixtures/muya'` — gives you a Page with `window.muya` already initialised.
-3. Use selectors from `tests/helpers/selectors.ts` (or extend it). Don't hard-code `.mu-*` classes inside spec files.
-4. Bias toward asserting via the public API (`getMarkdown` / `getState` / `getTOC`) over DOM regex matching — markdown serialization is deterministic where snabbdom output can shift.
+1. Choose a category in [tests/](tests/) and create a `*.spec.ts` file. Use [smoke/boot.spec.ts](tests/smoke/boot.spec.ts) as a small example.
+2. Import `test` and `expect` from [fixtures/muya.ts](tests/fixtures/muya.ts). Its automatic fixture opens the [host page](host/index.html) and waits for `window.muya.editor.scrollPage`. [host/main.ts](host/main.ts) registers plugins, exposes `window.muya` and supplies deterministic test callbacks.
+3. Reuse [selectors](tests/helpers/selectors.ts), [keyboard helpers](tests/helpers/keyboard.ts) and [API helpers](tests/helpers/api.ts). [types.d.ts](types.d.ts) declares the host globals. Use `slowType()` for multi-character input that must pass through live editing rules. Its default delay is 30 ms per character.
+4. Call `window.muya!.flush()` before reading `getMarkdown()` or `getState()` after input. Assert document semantics through the public API. For focus or geometry regressions check the real DOM too. Some floating tools hide with opacity and remain mounted.
 
 ## Coverage limits
 
-- Firefox and WebKit exclude the inline toolbar, keyboard shortcut and
-  search/replace suites listed in `playwright.config.ts`. Their selection and
-  search drivers need browser-independent coverage before those exclusions can
-  be removed and CI expanded beyond Chromium.
-- Native clipboard tests require Chromium permissions and are skipped on
-  Firefox/WebKit. Synthetic IME tests also have WebKit exclusions; see the skip
-  reasons beside each test.
-- Accessibility scans fail on `critical` violations and log lower-severity
-  findings. The host toolbar (`.tools`) is excluded from scans.
-- The performance smoke test uses the Vite development server and allows up to
-  60 seconds for 10,000-paragraph `setContent`. This is a regression threshold;
-  production performance needs separate measurement.
-- This workspace has no dedicated E2E type-check script.
-
-List the current tests with
-`pnpm --filter muya-e2e exec playwright test --list`.
+- Firefox and WebKit exclude `inline/format-toolbar.spec.ts`, `inline/shortcuts.spec.ts` and `editing/search-replace.spec.ts`. Check [testIgnore](playwright.config.ts) before interpreting a green run.
+- Native clipboard permissions restrict some cases to Chromium. Some synthetic IME tests skip WebKit. Verify real IME composition separately when changing input behavior.
+- [Accessibility scans](tests/a11y/host-scan.spec.ts) fail on critical violations and exclude the host toolbar.
+- The [performance smoke test](tests/stability/perf.spec.ts) checks 10,000 paragraphs on the Vite development server, with a 60-second budget for `setContent`. Production performance needs separate measurement.
+- The [E2E package](package.json) has no dedicated type-check script. The engine's unit, static conformance and inline suites are [separate checks](../README.md#development).

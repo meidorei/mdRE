@@ -1,100 +1,60 @@
 <p align="center"><img src="./docs/logo.jpg" alt="muya" height="150"></p>
 
-<p align="center"><b>Muya</b> — a standalone Markdown editor for the web, extracted from <a href="https://github.com/marktext/marktext">MarkText</a>.</p>
+# Muya
 
-> Status: Muya is still under active development. APIs may change between minor versions and it is not yet recommended for production use.
+`@muyajs/core` is the TypeScript Markdown editor used by [mdRE](../../README.md). It grew out of [MarkText](https://github.com/marktext/marktext). The engine owns document editing, history, selection, Markdown conversion and editor UI plugins. The desktop host owns files, windows, application commands and preferences.
+
+[Quick start](#quick-start) · [API at a glance](#api-at-a-glance) · [Architecture](#architecture) · [Development](#development) · [Package conventions](AGENTS.md)
 
 ## Features
 
-- **CommonMark + GFM** blocks: paragraphs, ATX/Setext headings, bullet/ordered/task lists, code fences, tables, block quotes, horizontal rules, raw HTML, images. Parser baseline tracked against CommonMark 0.31 and GFM 0.29-gfm (see [`test/spec/conformance.md`](test/spec/conformance.md)).
-- **Inline formats** with a floating toolbar, plus optional super/subscript, footnotes, front matter, and inline math.
-- **Footnotes** end-to-end: `[^id]` references and `[^id]: …` definitions render with an interactive footnote tool and backref anchors on export.
-- **Reference links and images**: `[text][ref]` / `![alt][ref]` resolve from `[ref]: url "title"` definitions on both render and round-trip.
-- **Code block line numbers** — opt in with `codeBlockLineNumbers: true` to render gutters alongside fenced/indented code (and previewable blocks).
-- **Diagrams & rich content**: [KaTeX](https://katex.org/) math, [Mermaid](https://mermaid.js.org/), [Vega/Vega-Lite](https://vega.github.io/), [PlantUML](https://plantuml.com/), and [Prism](https://prismjs.com/) syntax highlighting in code blocks.
-- **Markdown ↔ HTML** round-trip via [`marked`](https://github.com/markedjs/marked) (read path) and [`turndown`](https://github.com/mixmark-io/turndown) + `joplin-turndown-plugin-gfm` (write path). `MarkdownToHtml` is exposed as a standalone utility; output passes through [DOMPurify](https://github.com/cure53/DOMPurify) (`sanitizeHyperlink` + `isValidAttribute`) for XSS-safe rendering.
-- **Search and replace** with regex support, plus undo/redo history.
-- **i18n** out of the box: 14 locales ship with the package — English, Simplified and Traditional Chinese, Japanese, Korean, Spanish, French, German, Portuguese, Italian, Dutch, Polish, Russian and Turkish.
-- **JSON state model** built on [`ot-json1`](https://github.com/ottypes/json1) / [`ot-text-unicode`](https://github.com/ottypes/text-unicode) — wire it up to your own transport for collaborative editing.
-- **TypeScript first** — types ship in the package, no extra `@types/*` install needed.
+- Edit headings, lists, tasks, quotes, tables, code, images and links in place. Optional extensions include footnotes, CJK emphasis, GitHub alerts, fancy lists, inline diffs, highlighting and TeX delimiters.
+- Use text, image and table selections, heading folds, search and replace, undo and redo, or a read-only document view.
+- Render math with KaTeX, highlight code with Prism and preview diagrams including Mermaid, Vega-Lite, flowcharts, sequence diagrams and PlantUML. PlantUML uses the configured server.
+- Export HTML with heading metadata. Track [static HTML conformance](test/spec/conformance.md) and [live inline differences](test/inline-spec/README.md) separately.
 
 ## Installation
 
-```sh
-npm install @muyajs/core
-# or
-pnpm add @muyajs/core
-```
-
-Muya is a browser library and expects a bundler (Vite, webpack, Rollup, esbuild, …). The package ships ESM (`lib/es`), CJS (`lib/cjs`), UMD (`lib/umd`), and full TypeScript declarations (`lib/types`).
+The [desktop](../desktop/package.json), [demo](examples/package.json) and [browser tests](e2e/package.json) depend on `@muyajs/core` through `workspace:*`. Run the [workspace setup checks](../../docs/DEVELOPMENT.md#环境与依赖) before installing anything. The workspace requires Node.js ≥ 22.12.0 and pins pnpm in the [root manifest](../../package.json). The engine's own Node.js floor is 20.19.0.
 
 ## Quick start
 
+In a prepared workspace, run `pnpm -C packages/muya/examples dev:demo` from the repository root. The [demo entry point](examples/src/main.ts) shows the full plugin setup. For a minimal Vite host, add `<div id="editor"></div>` and run this module after the element exists.
+
 ```ts
 import {
-    CodeBlockLanguageSelector,
-    EmojiSelector,
-    FootnoteTool,
-    ImageEditTool,
-    ImageResizeBar,
-    ImageToolBar,
     InlineFormatToolbar,
-    LinkTools,
     Muya,
     ParagraphFrontButton,
     ParagraphFrontMenu,
-    ParagraphQuickInsertMenu,
-    PreviewToolBar,
-    TableColumnToolbar,
-    TableDragBar,
-    TableRowColumMenu,
     zhCN,
 } from '@muyajs/core';
 
-import '@muyajs/core/lib/style.css';
-
-// 1. Register the UI plugins you need (once, globally on the class).
-Muya.use(EmojiSelector);
-Muya.use(FootnoteTool);
 Muya.use(InlineFormatToolbar);
-Muya.use(ImageToolBar);
-Muya.use(ImageResizeBar);
-Muya.use(ImageEditTool, {
-    imagePathPicker: async () => '/path/to/image.png',
-    imageAction: async () => 'https://example.com/uploaded.png',
-});
-Muya.use(CodeBlockLanguageSelector);
-Muya.use(LinkTools, {
-    jumpClick: (linkInfo) => {
-        const href = linkInfo?.href;
-        if (href && /^https?:\/\//.test(href))
-            window.open(href, '_blank', 'noopener,noreferrer');
-    },
-});
 Muya.use(ParagraphFrontButton);
 Muya.use(ParagraphFrontMenu);
-Muya.use(ParagraphQuickInsertMenu);
-Muya.use(TableColumnToolbar);
-Muya.use(TableDragBar);
-Muya.use(TableRowColumMenu);
-Muya.use(PreviewToolBar);
 
-// 2. Create the editor against an existing DOM node.
-const container = document.querySelector('#editor') as HTMLElement;
-const muya = new Muya(container, {
+const mount = document.querySelector<HTMLElement>('#editor');
+if (!mount)
+    throw new Error('Missing editor mount');
+
+const muya = new Muya(mount, {
     markdown: '# Hello, Muya',
-    footnote: true,
     codeBlockLineNumbers: true,
+    locale: zhCN,
 });
-
-// 3. Optional: switch the UI language before init.
-muya.locale(zhCN);
-
-// 4. Boot. Nothing renders until init() runs.
 muya.init();
+
+export function snapshot() {
+    muya.flush();
+    return {
+        markdown: muya.getMarkdown(),
+        selection: muya.getSelectionState(),
+    };
+}
 ```
 
-A complete example, including a Vite project setup, lives under [`examples/`](./examples).
+The workspace entry imports the editor CSS. The constructor replaces the original element, copying its attributes. Use `muya.domNode` for the live element. Register plugins before `init()`. Re-registering a plugin name replaces its global registration for future initializations. Call `muya.destroy()` when the host unmounts.
 
 ## Pasted link titles
 
@@ -105,37 +65,43 @@ this lookup.
 
 Browser fetching is subject to the host page's CSP and the target site's CORS
 headers. Hosts can provide `fetchLinkHtml` to use their own HTTP transport or
-backend proxy while leaving title parsing and paste behavior in Muya:
+backend proxy. The mdRE renderer passes the following option to the constructor.
 
 ```ts
-const muya = new Muya(container, {
-    fetchLinkHtml: url => hostNetwork.fetchHtml(url),
-});
+const options = {
+    fetchLinkHtml: (url: string) => window.electron.fetchLinkHtml(url),
+};
 ```
 
 The hook returns the HTML body, or an empty string for unsuccessful/non-HTML
-responses. It should enforce its own request timeout and response size limit;
-Muya's timeout stops waiting but cannot cancel a host request. MarkText supplies
-this hook through its sandboxed preload bridge to the main process.
+responses. It should enforce its own request timeout and response size limit.
+Muya's timeout stops waiting while a host request may still be running. See the mdRE
+[preload bridge](../desktop/src/preload/index.ts) and [main-process handler](../desktop/src/main/ipc/linkHtml.ts).
 
 ## API at a glance
 
-The `Muya` instance returned from `new Muya(el, options)` exposes:
+The [Muya class](src/muya.ts) exposes the following methods.
 
 | Method | Purpose |
 | --- | --- |
-| `init()` | Mount the editor and instantiate registered UI plugins. |
-| `locale(localeObject)` | Switch the UI locale. Use one of the bundled exports (`en`, `zhCN`, `zhTW`, `ja`, `ko`, `es`, `fr`, `de`, `pt`, `it`, `nl`, `ru`, `tr`) or supply your own. |
-| `getMarkdown()` | Serialize the current document to Markdown. |
+| `init({ focus: false })` | Initialize without taking focus. `init()` focuses an editable document by default. |
+| `locale(localeObject)` | Switch the UI locale. Use one of the bundled exports (`en`, `zhCN`, `zhTW`, `ja`, `ko`, `es`, `fr`, `de`, `pt`, `it`, `nl`, `pl`, `ru`, `tr`) or supply your own. |
+| `getMarkdown()` | Serialize the committed document to Markdown. Call `flush()` first to include pending input. |
 | `getState()` | Return a snapshot of the committed JSON document. |
 | `flush()` | Commit pending edits before saving, exporting or switching documents. |
 | `setContent(content, autoFocus?)` | Replace the document with Markdown (`string`) or `TState[]` and reset history. |
-| `replaceContent(content, recordSelection?)` | Replace the document as one undoable history step. |
+| `replaceContent(content, recordSelection?)` | Replace the document as one undoable step. Returns `false` for unchanged content. |
 | `transact(fn)` | Complete a synchronous group of edits as one transaction. |
 | `getSelection()` / `getSelectionState()` | Read the runtime selection or a serializable snapshot (text, image, table or `null`). |
-| `setSelection(state)` | Restore a validated selection snapshot; returns whether it was accepted. |
+| `setSelection(state)` | Restore a validated selection snapshot. Returns whether it was accepted. |
 | `undo()` / `redo()` | Step through the history stack. |
-| `search(value, opts?)` | Run a search; `opts` includes `{ isRegexp, isCaseSensitive, isWholeWord, selectHighlight }`. |
+| `getHistory()` / `setHistory(history)` | Transfer history with the corresponding document when switching tabs. |
+| `getHeadingFoldState()` / `setHeadingFoldState(state)` | Capture transient folds and restore them after loading the same document structure. |
+| `setReadOnly(value)` | Flush edits and change the interactive surface. The host still controls file writes. |
+| `setOptions(options, forceRender?)` | Update editor options. Pass `true` to rebuild for parsing changes. |
+| `setFocusMode(value)` | Toggle focus mode without replacing the document. |
+| `refreshShortcutHints()` | Refresh visible tool shortcuts after the host changes its bindings. |
+| `search(value, opts?)` | Run a search. `opts` includes `{ isRegexp, isCaseSensitive, isWholeWord, selectHighlight }`. |
 | `find('previous' \| 'next')` | Move the active match. |
 | `replace(value, { isSingle, isRegexp })` | Replace the active match or all matches. |
 | `selectAll()` | Select the entire document. |
@@ -143,43 +109,46 @@ The `Muya` instance returned from `new Muya(el, options)` exposes:
 | `on(event, fn)` / `off(event, fn)` / `once(event, fn)` | Subscribe to editor events. |
 | `destroy()` | Tear down the editor and free DOM listeners. |
 
-Standalone utilities exported from the package root:
+The [package root](src/index.ts) also exports the following utilities.
 
 | Export | Purpose |
 | --- | --- |
-| `MarkdownToHtml` | Asynchronous Markdown → full HTML document (`await new MarkdownToHtml(md).generate()`). Requires a browser DOM for rendering. |
-| `renderToStaticHTML(markdown, opts?)` | Synchronous Markdown → body HTML; diagrams remain code placeholders. Sanitizes by default; parser conformance tests opt out with `{ sanitize: false }`. |
+| `MarkdownToHtml` | `await new MarkdownToHtml(md, muya).generate()` returns a full HTML document using that instance’s options. `generateWithHeadings()` returns `{ html, headings }` from a single render. Requires a browser DOM. |
+| `renderToStaticHTML(markdown, opts?)` | Synchronous Markdown → body HTML. Diagrams remain code placeholders. Sanitizes by default. Parser conformance tests opt out with `{ sanitize: false }`. |
 
-Useful events emitted on the editor:
+Common events are listed below.
 
 | Event | Payload |
 | --- | --- |
-| `json-change` | Completed change payload with `op`, `source`, `prevDoc` and `doc`; document snapshots can also be read through `getState()` and `getMarkdown()`. |
-| `selection-change` | `{ selection, docChanged }`; selection is a runtime text/image/table union or `null`. Use `getSelectionState()` for persistence. |
+| `json-change` | Completed change payload with `op`, `source`, `prevDoc` and `doc`. Document snapshots can also be read through `getState()` and `getMarkdown()`. |
+| `selection-change` | `{ selection, docChanged }`. Selection is a runtime text/image/table union or `null`. Use `getSelectionState()` for persistence. |
+| `read-only-changed` | The new read-only boolean. |
 | `focus` / `blur` | Fired when the contenteditable surface gains or loses focus. |
 
-The full set of constructor options (font size, list defaults, math/footnote toggles, front matter delimiters, Mermaid/Vega themes, etc.) is described by `IMuyaOptions` in [`src/types.ts`](./src/types.ts); defaults live in `MUYA_DEFAULT_OPTIONS` in [`src/config/index.ts`](./src/config/index.ts).
+See `IMuyaOptions` in [`src/types.ts`](./src/types.ts) for the full set of constructor options, including typography, list defaults, math, footnotes, front matter delimiters and diagram themes. Defaults live in `MUYA_DEFAULT_OPTIONS` in [`src/config/index.ts`](./src/config/index.ts).
 
 ## Bundled UI plugins
 
-Plugins are floating tools/menus that you opt into with `Muya.use(Plugin, options?)`. They live under `src/ui/` and are exported from the package root:
+Plugins are floating tools/menus that you opt into with `Muya.use(Plugin, options?)`. They live under `src/ui/` and are exported from the package root.
 
 | Plugin | What it does |
 | --- | --- |
 | `InlineFormatToolbar` | Bold / italic / link / etc. toolbar that follows the selection. |
 | `EmojiSelector` | `:` trigger emoji picker. |
 | `CodeBlockLanguageSelector` | Language picker inside fenced code blocks. |
-| `ImageToolBar`, `ImageResizeBar`, `ImageEditTool` | Image-related affordances; `ImageEditTool` accepts `imagePathPicker` and `imageAction` callbacks for upload flows. |
+| `ImageToolBar`, `ImageResizeBar`, `ImageEditTool` | Image-related affordances. `ImageEditTool` accepts `imagePathPicker` and `imageAction` callbacks for upload flows. |
 | `ImagePathPicker` | Host-configurable image-path suggestions. |
 | `TableChessboard` | Grid picker for new table dimensions. |
 | `LinkTools` | Hover toolbar over native `<a>`, markdown links, and reference links. Takes a `jumpClick` callback to control jump-out behavior. |
-| `FootnoteTool` | Floating popover for editing footnote definitions; requires the `footnote: true` editor option. |
-| `ParagraphFrontButton`, `ParagraphFrontMenu` | The handle and menu that appear to the left of the active block. |
+| `FootnoteTool` | Floating popover for editing footnote definitions. Requires the `footnote: true` editor option. |
+| `ParagraphFrontButton`, `ParagraphFrontMenu` | Block handle and menu. For tables the menu shows the target cell, row/column actions and column alignment. |
 | `ParagraphQuickInsertMenu` | The `/` slash-command menu for inserting blocks. |
 | `TableColumnToolbar`, `TableDragBar`, `TableRowColumMenu` | Table editing affordances. |
 | `PreviewToolBar` | Tools shown over previewable blocks (math, Mermaid, etc.). |
 
-`examples/src/main.ts` is the canonical reference for which plugins to register for a fully-featured editor.
+When the host dispatches commands, pass `keyboardShortcuts: false` to `InlineFormatToolbar` and `ParagraphQuickInsertMenu`. Clicks, visibility and slash-menu navigation remain active. Those plugins and `ParagraphFrontMenu` accept `getShortcut(action)`. An empty result from a supplied provider hides that hint. Call `muya.refreshShortcutHints()` after changing the provider's data. See [mdRE’s adapter](../desktop/src/renderer/src/util/muyaShortcuts.ts).
+
+Table edits share [editRowOrColumn](src/ui/tableRowColumMenu/edit.ts) between the [paragraph menu](src/ui/paragraphFrontMenu/index.ts) and the row/column tools. The mutation and resulting caret placement belong to one transaction. Recheck the displayed cell and menu state before acting on a stored target.
 
 ## Architecture
 
@@ -199,91 +168,87 @@ Muya
 └── I18n               locale dispatcher
 ```
 
-The block tree under `ScrollPage` is built from `TreeNode → Parent → (Content | Format)`. Each concrete block lives in `src/block/{commonMark,gfm,extra,content}/` and is registered in `src/block/index.ts::registerBlocks()`. Markdown serialization is handled in `src/state/{markdownToState,stateToMarkdown,markdownToHtml,htmlToMarkdown}.ts`.
+[Editor.init()](src/editor/index.ts) registers concrete [block types](src/block/index.ts) before building the root [ScrollPage](src/block/scrollPage/index.ts). Add new block types to `registerBlocks()`. Keep public exports in [src/index.ts](src/index.ts).
 
-Inline edits use `ot-text-unicode` operations nested inside `ot-json1` operations. A collaborative host must supply transport, operation transformation and synchronization; the package does not provide a complete collaboration service.
+### Transactions and history
 
-Pending edits commit through `EditTransactions`. Call `muya.flush()` before reading content for persistence or switching documents. `muya.transact(fn)` groups synchronous edits into one command; nested scopes share its undo boundary, and an exception rolls back the scope. Complete asynchronous work before entering a transaction. See [`src/editor/transactions/index.ts`](src/editor/transactions/index.ts).
+[JSONState](src/state/index.ts) holds the committed tree. Inline text edits use `ot-text-unicode` operations nested inside `ot-json1` operations. [EditTransactions](src/editor/transactions/index.ts) coordinates rules, live-tree updates, rollback and history. A collaborative host would also need to handle transport and synchronization.
 
-Runtime selections contain live blocks and DOM nodes. Persist `getSelectionState()` snapshots and restore them with `setSelection()`. Text offsets use UTF-16 code units, image ranges are half-open source ranges, and table coordinates are zero-based including the header. See [`src/selection/types.ts`](src/selection/types.ts).
+- A block edit can remain pending until the next frame. Call `muya.flush()` before persisting, exporting or switching documents.
+- `muya.transact(fn)` groups synchronous commands. Nested scopes share an undo boundary and an exception rolls back the group. Finish asynchronous work before entering the transaction.
+- Run history commands and document replacements outside edit transactions. `setContent` resets history and cancels queued edits. `replaceContent` flushes and preserves existing history. A host returning from source mode can supply the pre-switch selection as `recordSelection`.
 
-For a deeper, file-level walkthrough see [`AGENTS.md`](./AGENTS.md).
+### Selection and navigation
+
+Runtime selections contain live blocks and DOM nodes. Store `getSelectionState()` snapshots and restore them through `setSelection()`. Text offsets count UTF-16 code units. Image ranges are half-open source ranges. Table coordinates are zero-based and include the header. See [selection types](src/selection/types.ts).
+
+[TOC items](src/state/getTOC.ts) carry a stable `slug` for navigation while the heading block lives and a text-derived `githubSlug` for links and export. Preserve both when changing heading rendering.
+
+### Parsing and rendering
+
+[MarkdownToState](src/state/markdownToState.ts) parses blocks and [StateToMarkdown](src/state/stateToMarkdown.ts) serializes them. Reference definitions are raw paragraph text. [InlineEngine](src/inline/index.ts) collects definitions from the transaction candidate, with caching by snapshot identity. Keep this lookup read-only. The legacy `ILinkReferenceDefinitionState` is deprecated.
+
+Live editing uses the [inline parser](src/inline/parser/lexer.ts), [projection](src/inline/projection.ts) and [renderer](src/inline/renderer/). [HTML paste](src/state/htmlToMarkdown.ts), [full HTML export](src/state/markdownToHtml.ts) and [static rendering](src/state/renderToStaticHTML.ts) are separate paths. Check each affected path when changing extensions or link handling.
+
+### Appearance
+
+[Editor defaults](src/config/index.ts) apply to standalone hosts. mdRE supplies its own [desktop preferences](../desktop/static/preference.json). Update typography with `setOptions`. The [block](src/assets/styles/blockSyntax.css) and [inline](src/assets/styles/inlineSyntax.css) styles consume these values.
+
+| Option | CSS hook | Standalone behavior |
+| --- | --- | --- |
+| `fontSize`, `lineHeight` | `--mu-font-size`, `--mu-line-height` | 16 px and 1.6 |
+| `editorFontFamily` | `--mu-font-family` | Open Sans stack |
+| `codeFontSize` | `--mu-code-font-size` | Code blocks default to 90%. Inline code stays at 0.8em |
+| `codeFontFamily` | `--mu-code-font-family` | Inline and block code use the DejaVu Sans Mono stack |
+| `wrapCodeBlocks` | `.mu-code-wrap` | Off |
+
+Keep column width (`--editor-area-width`) and palette variables (`--editor-color-*`) available for host themes.
 
 ## Project structure
 
-Muya lives in `packages/muya` in the MarkText pnpm workspace:
-
-```text
-packages/muya/
-├── src/              @muyajs/core implementation and co-located unit tests
-├── test/spec/        CommonMark and GFM conformance fixtures and runners
-├── examples/         muya-examples — Vite demo, imports core via workspace:*
-├── e2e/              muya-e2e — Playwright host and browser tests
-├── docs/             Logo
-└── AGENTS.md         Architecture and package conventions
-```
-
-The package declares Node ≥20.19; the containing workspace requires Node ≥22.12
-and pnpm ≥10. Use the pnpm version pinned in the root `package.json`. The library
-build target is `chrome70`.
+| Directory | Purpose |
+| --- | --- |
+| [src/](src/) | Engine, UI plugins and co-located unit tests |
+| [test/spec/](test/spec/conformance.md) | Static HTML conformance and Markdown round trips |
+| [test/inline-spec/](test/inline-spec/README.md) | Live lexer comparisons and reviewed differences |
+| [examples/](examples/README.md) | Vite browser demo |
+| [e2e/](e2e/README.md) | Playwright host and browser suites |
 
 ## Development
 
-Run from the MarkText repository root:
+Run from the mdRE workspace root. Root `dev`, `build` and `test` target the desktop. Use [package scripts](package.json) to select the engine.
 
-```sh
-pnpm install
-pnpm --filter muya-examples dev:demo
-```
-
-Root `pnpm dev`, `pnpm build` and `pnpm test` target the desktop application.
-Use package-specific commands for Muya:
-
-| Command | What it runs |
+| Command | Coverage |
 | --- | --- |
-| `pnpm --filter @muyajs/core build` | TypeScript and Vite library build, emitting `lib/{es,umd,cjs,types}`. |
-| `pnpm --filter @muyajs/core build:types` | Emit declarations for desktop type checking. |
-| `pnpm --filter @muyajs/core test` / `coverage` | Co-located Vitest unit tests, optionally with coverage. |
-| `pnpm --filter @muyajs/core test:spec` | CommonMark and GFM conformance suites with expected-failure baselines. |
-| `pnpm --filter @muyajs/core lint` / `lint:fix` | ESLint (antfu config) over `src test`. |
-| `pnpm --filter @muyajs/core lint:types` | `tsc --noEmit`. |
-| `pnpm --filter @muyajs/core lint:css` | Stylelint over source CSS. |
-| `pnpm --filter @muyajs/core check-circular` | Madge against the public entry point; enforced in CI. |
-| `pnpm --filter muya-e2e e2e:chromium` | Chromium browser tests; see [E2E instructions](e2e/README.md). |
+| `pnpm -C packages/muya test` | Co-located unit tests under `src/**/__tests__/` |
+| `pnpm -C packages/muya test:spec` | CommonMark, GFM, the comparison harness and round trips |
+| `pnpm -C packages/muya test:inline-spec` | Live inline lexer against an independent baseline |
+| `pnpm -C packages/muya test:inline-spec:types` | Inline harness types |
+| `pnpm -C packages/muya lint` | ESLint over `src` and `test` |
+| `pnpm -C packages/muya lint:types` | TypeScript without emission |
+| `pnpm -C packages/muya lint:css` | Stylelint over source CSS |
+| `pnpm -C packages/muya check-circular` | Madge from the public entry point |
+| `pnpm -C packages/muya/e2e e2e:chromium` | Browser tests on the standalone host |
 
-Follow the root [contributing guide](../../.github/CONTRIBUTING.md). The root
-Husky pre-commit hook runs lint-staged.
+For desktop integration, see the [architecture guide](../../docs/ARCHITECTURE.md) and [verification guide](../../docs/DEVELOPMENT.md#按改动验证). The root ESLint and Prettier configurations exclude Muya.
 
 ## Build
 
-```sh
-pnpm --filter @muyajs/core build
-```
-
-Vite produces `lib/es/index.js`, `lib/umd/index.js` and `lib/cjs/index.js`;
-`vite-plugin-dts` emits declarations to `lib/types/`. `publishConfig.exports`
-in the package's `package.json` describes published output. Its development
-`exports` map points at `src/index.ts`, allowing the desktop, demo and E2E host
-to import workspace TypeScript directly.
+`pnpm -C packages/muya build:types` runs [the declaration-only build](tsconfig.build.json) for desktop type checking. `pnpm -C packages/muya build` runs TypeScript and [Vite](vite.config.ts) with the `chrome70` target. The configured library entries are `lib/es/index.js`, `lib/umd/index.js` and `lib/cjs/index.js`, with declarations under `lib/types/` and icons and fonts under `lib/assets/`.
 
 ## Publishing
 
-`@muyajs/core` is not published from this repository; marktext consumes it in-workspace through the source `exports` map. Release management lives in the upstream muya repository: <https://github.com/marktext/muya>.
+The development `exports` map resolves to `src/index.ts`. `publishConfig.exports` describes the built package. Building the library and packaging mdRE are separate operations. Neither command publishes the engine.
 
 ## FAQ
 
-**What is the relationship between MarkText and Muya?**
+**Which version identifies the engine?**
 
-Muya is derived from MarkText. The team's goal is for Muya to live outside the desktop app so it can power web editors as well; the Electron-specific assumptions have been progressively peeled away.
+Use the version in [Muya’s manifest](package.json). The [desktop manifest](../desktop/package.json) has its own version.
 
-**Does the Muya version track MarkText's version?**
+**Why did a spec test fail after a parser fix?**
 
-No, the two version numbers are independent.
-
-## Built with Muya
-
-- [MarkText](https://github.com/marktext/marktext) — next-generation Markdown editor for macOS, Windows, and Linux.
-- [MindBox](https://www.mindbox.cc/) — note-taking app with first-class Markdown support.
+The static suite fails on both regressions and unexpected passes. Confirm the fixed example, remove the obsolete entry from [expected failures](test/spec/expected-failures.json) and update the [conformance tables](test/spec/conformance.md). The [inline suite](test/inline-spec/README.md) maintains a separate baseline.
 
 ## License
 
