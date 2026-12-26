@@ -60,11 +60,14 @@ test.describe('media viewer controls', () => {
       await page.keyboard.press('Escape')
       await expect.poll(() => viewerVisible(page), { timeout: 5000 }).toBe(false)
     }
+    // Clear the 1x1 image's resize handles before restoring the text caret.
+    // The floating image toolbar can cover the first 100px, including
+    // its Delete button. The paragraph centre is outside both controls.
+    await page.locator('.editor-component .mu-paragraph').first().click({ timeout: 5000 })
     await page
       .locator('.editor-component .mu-paragraph-content')
       .first()
       .click({ position: { x: 2, y: 2 }, timeout: 5000 })
-      .catch(() => {})
     await page.waitForTimeout(120)
     await clearRendererErrors(app)
   })
@@ -247,7 +250,8 @@ test.describe('media viewer controls', () => {
     await page.keyboard.press('Escape')
     await expect.poll(() => viewerVisible(page), { timeout: 5000 }).toBe(false)
     await page.mouse.up()
-
+    // The resize handles reappear with the selection when the modal closes.
+    await page.locator('.editor-component .mu-paragraph').first().click({ timeout: 5000 })
     await openViewer(page)
     expect(await stage.evaluate((el) => (el as HTMLElement).style.cursor)).not.toBe('grabbing')
 

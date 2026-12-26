@@ -137,7 +137,9 @@ class JSONState {
     }
 
     getMarkdown() {
-        return this.getMarkdownFromState(this.getState());
+        // ExportMarkdown reads the committed tree and owns its mutable list metadata.
+        // Public getState() still returns an independent deep copy.
+        return this.getMarkdownFromState(this._state);
     }
 
     getTOC() {

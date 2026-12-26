@@ -8,6 +8,10 @@ export class LinkedList<T extends ILinkedNode> {
 
     length: number = 0;
 
+    // Resolving a caret and its block path repeatedly asks for the same
+    // sibling, or the next one. Cache only that position until a mutation.
+    private _last?: { node: T; index: number };
+
     * iterator(curNode = this.head, length = this.length) {
         let count = 0;
 
@@ -24,22 +28,13 @@ export class LinkedList<T extends ILinkedNode> {
     }
 
     contains(node: T) {
-        const it = this.iterator();
-        let data = null;
-
-        // eslint-disable-next-line no-cond-assign
-        while ((data = it.next()).done !== true) {
-            const { value } = data;
-            if (value === node)
-                return true;
-        }
-
-        return false;
+        return this.offset(node) !== -1;
     }
 
     insertBefore(node: T, refNode: T | null = null) {
         if (!node)
             return;
+        this._last = undefined;
         node.next = refNode;
         if (refNode !== null) {
             node.prev = refNode.prev;
@@ -63,12 +58,37 @@ export class LinkedList<T extends ILinkedNode> {
     }
 
     offset(node: T) {
-        return [...this.iterator()].indexOf(node);
+        if (!node)
+            return -1;
+        if (node === this.head)
+            return 0;
+        if (node === this.tail)
+            return this.length - 1;
+
+        const last = this._last;
+        if (last?.node === node)
+            return last.index;
+        if (last && (last.node.next === node || last.node.prev === node)) {
+            const index = last.index + (last.node.next === node ? 1 : -1);
+            this._last = { node, index };
+            return index;
+        }
+
+        let current = this.head;
+        for (let index = 0; current && index < this.length; ++index) {
+            if (current === node) {
+                this._last = { node, index };
+                return index;
+            }
+            current = current.next as Nullable<T>;
+        }
+        return -1;
     }
 
     remove(node: T) {
         if (!this.contains(node))
             return;
+        this._last = undefined;
         if (node.prev)
             node.prev.next = node.next;
 
@@ -85,10 +105,24 @@ export class LinkedList<T extends ILinkedNode> {
     }
 
     find(index: number) {
-        if (index < 0 || index >= this.length)
+        if (!Number.isInteger(index) || index < 0 || index >= this.length)
             return null;
+        if (index === 0)
+            return this.head;
+        if (index === this.length - 1)
+            return this.tail;
 
-        return [...this.iterator()][index];
+        let i = index < this.length / 2 ? 0 : this.length - 1;
+        let node = i === 0 ? this.head : this.tail;
+        if (this._last && Math.abs(this._last.index - index) < Math.abs(i - index)) {
+            i = this._last.index;
+            node = this._last.node;
+        }
+        for (; node && i !== index; i += i < index ? 1 : -1)
+            node = (i < index ? node.next : node.prev) as Nullable<T>;
+        if (node)
+            this._last = { node, index };
+        return node;
     }
 
     forEach(callback: (cur: T, i: number) => void) {
@@ -108,9 +142,8 @@ export class LinkedList<T extends ILinkedNode> {
     }
 
     map<M>(callback: (cur: T, i: number) => M): M[] {
-        return this.reduce((acc: M[], node: T, i: number) => {
-            return [...acc, callback(node, i)];
-        }, []);
+        // Snapshot the membership first: callbacks may move or remove nodes.
+        return [...this.iterator()].map((node, index) => callback(node, index));
     }
 
     reduce<M>(callback: (memo: M, cur: T, i: number) => M, memo: M): M {

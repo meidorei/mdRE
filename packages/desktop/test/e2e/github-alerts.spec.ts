@@ -1,8 +1,11 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
+import { join } from 'node:path'
+import { sessionDialogs } from '../parity/sessionDialogs'
 import {
   launchWithMarkdown,
+  profilePath,
   getMarkdownContent,
   sendIpcToRenderer,
   enterSourceMode,
@@ -14,10 +17,8 @@ const markdown = types.map(type => `> [!${type}]\n> ${type} body with **bold** t
   Array.from({ length: 24 }, (_, i) => `\n>\n> Long caution paragraph ${i + 1}: content must remain readable across page boundaries without clipping or losing the alert title.`).join('')
 
 const exportToFile = async(app: ElectronApplication, page: Page, type: 'styledHtml' | 'pdf', file: string) => {
-  if (fs.existsSync(file)) fs.unlinkSync(file)
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async() => ({ canceled: false, filePath })
-  }, file)
+  expect(fs.existsSync(file)).toBe(false)
+  await sessionDialogs(app, { saves: [file] })
   await sendIpcToRenderer(app, 'mt::show-export-dialog', type)
   await page.locator('.print-settings-dialog .button-primary').click()
   await expect.poll(() => fs.existsSync(file) ? fs.statSync(file).size : 0, { timeout: 20000 }).toBeGreaterThan(0)
@@ -26,23 +27,22 @@ const exportToFile = async(app: ElectronApplication, page: Page, type: 'styledHt
 test('GitHub Alerts live preference, source round trip and native exports', async() => {
   test.setTimeout(90000)
   const { app, page } = await launchWithMarkdown(markdown, { preferences: { githubAlerts: true } })
-  const htmlPath = '/tmp/marktext-alerts-export.html'
-  const pdfPath = '/tmp/marktext-alerts-export.pdf'
-  for (const file of [htmlPath, pdfPath]) {
-    if (fs.existsSync(file)) fs.unlinkSync(file)
-  }
+  const folder = await profilePath(app)
+  const plainPath = join(folder, 'alerts-plain.html')
+  const htmlPath = join(folder, 'alerts-export.html')
+  const pdfPath = join(folder, 'alerts-export.pdf')
   try {
     await expect(page.locator('.mu-github-alert')).toHaveCount(5)
     const original = await getMarkdownContent(page, app)
-    await page.screenshot({ path: '/tmp/marktext-alerts-light.png' })
+    await page.screenshot({ path: join(folder, 'alerts-light.png') })
     await page.evaluate(() => window.electron.ipcRenderer.send('mt::set-user-preference', { theme: 'dark' }))
     await expect(page.locator('body')).toHaveClass(/dark/)
-    await page.screenshot({ path: '/tmp/marktext-alerts-dark.png' })
+    await page.screenshot({ path: join(folder, 'alerts-dark.png') })
     await page.evaluate(() => window.electron.ipcRenderer.send('mt::set-user-preference', { githubAlerts: false }))
     await expect(page.locator('.mu-github-alert')).toHaveCount(0)
     expect(await getMarkdownContent(page, app)).toBe(original)
-    await exportToFile(app, page, 'styledHtml', htmlPath)
-    const plainQuoteHtml = fs.readFileSync(htmlPath, 'utf8')
+    await exportToFile(app, page, 'styledHtml', plainPath)
+    const plainQuoteHtml = fs.readFileSync(plainPath, 'utf8')
     const count = await page.evaluate(html => new DOMParser().parseFromString(html, 'text/html').querySelectorAll('div.markdown-alert').length, plainQuoteHtml)
     expect(count).toBe(0)
     expect(plainQuoteHtml).toContain('[!NOTE]')

@@ -12,16 +12,18 @@ import {
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { ElectronApplication } from 'playwright'
+import { sessionDialogs } from '../parity/sessionDialogs'
 import {
   launchElectron,
   expectNoRendererErrors,
   sendIpcToRenderer,
   enterSourceMode
 } from './helpers'
+import { windowMetrics } from '../parity/geometry'
 import { fitWindowGeometry } from '../../src/main/applicationState/windowGeometry'
 
 const stop = async(app: ElectronApplication): Promise<void> => {
-  await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+  // Both fixtures force an exit without confirming or saving a draft.
   await app.close()
 }
 test('new recovery host retains an untitled draft after force exit and reuses its window identity', async() => {
@@ -77,12 +79,9 @@ test('a completed save cleans recovery contents and restores an ordinary saved f
     })
     running = app
     await page.getByRole('textbox', { name: 'Document', exact: true }).fill('Saved before closing')
-    await app.evaluate(({ dialog }, destination) => {
-      dialog.showMessageBox = async() => ({ response: 0, checkboxChecked: false })
-      dialog.showSaveDialog = async() => ({ canceled: false, filePath: destination })
-    }, destination)
+    await sessionDialogs(app, { choices: [0], saves: [destination] })
     const closed = page.waitForEvent('close')
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    await page.evaluate(() => window.electron.windowControl.close())
     await closed
     expect(readFileSync(destination, 'utf8').trim()).toBe('Saved before closing')
     const state = JSON.parse(
@@ -124,7 +123,7 @@ test('renderer reload restores the live document without the legacy blank bootst
       )
       .toBe('recovery')
     const before = JSON.parse(readFileSync(statePath, 'utf8')).session.windows[0]
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].reload())
+    await page.reload()
     await expect(page.getByRole('textbox', { name: 'Document', exact: true })).toContainText(
       'Live renderer text'
     )
@@ -171,7 +170,7 @@ test('damaged metadata and stale legacy snapshots do not block editing or get ov
       readFileSync(join(directory, 'editorStates', 'stale_editor_buffer_store.json'), 'utf8')
     ).toBe(legacy)
     expect(readdirSync(join(directory, 'editorStates'))).toEqual(['stale_editor_buffer_store.json'])
-    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+    expect(app.windows()).toHaveLength(1)
     await expectNoRendererErrors(app)
   } finally {
     await stop(app)
@@ -199,7 +198,7 @@ test('failed metadata replacement keeps the window and its text, then permits a 
     renameSync(statePath, `${statePath}.previous`)
     mkdirSync(statePath)
     writeFileSync(join(statePath, 'block-replacement'), 'keep')
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    await page.evaluate(() => window.electron.windowControl.close())
     await expect(
       page.getByText('Keep this window open and save your documents before quitting.')
     ).toBeVisible()
@@ -236,31 +235,11 @@ test('Save As writes the captured version while newer typing remains recoverable
   try {
     const editor = page.getByRole('textbox', { name: 'Document', exact: true })
     await editor.fill('Saved version')
-    await app.evaluate(({ dialog }) => {
-      const state = globalThis as unknown as {
-        saveWaiting: boolean
-        finishSave?: (value: Electron.SaveDialogReturnValue) => void
-      }
-      dialog.showSaveDialog = async() =>
-        new Promise((resolve) => {
-          state.saveWaiting = true
-          state.finishSave = resolve
-        })
-    })
+    const prompts = await sessionDialogs(app)
     await sendIpcToRenderer(app, 'mt::editor-ask-file-save')
-    await expect
-      .poll(() =>
-        app.evaluate(() => (globalThis as unknown as { saveWaiting?: boolean }).saveWaiting)
-      )
-      .toBe(true)
+    await expect.poll(prompts.waiting).toBe(true)
     await editor.fill('Newer typing')
-    await app.evaluate(
-      (_electron, destination) =>
-        (
-          globalThis as unknown as { finishSave: (value: Electron.SaveDialogReturnValue) => void }
-        ).finishSave({ canceled: false, filePath: destination }),
-      destination
-    )
+    await prompts.finish(destination)
     await expect
       .poll(() => (existsSync(destination) ? readFileSync(destination, 'utf8').trim() : ''))
       .toBe('Saved version')
@@ -299,30 +278,15 @@ test('cancel keeps an unsaved window and discard commits removal without revivin
   })
   try {
     await page.getByRole('textbox', { name: 'Document', exact: true }).fill('Discard this draft')
-    await app.evaluate(({ dialog }) => {
-      const state = globalThis as unknown as { closeChoice: number; closePrompts: number }
-      state.closeChoice = 2
-      state.closePrompts = 0
-      dialog.showMessageBox = async() => {
-        state.closePrompts++
-        return { response: state.closeChoice, checkboxChecked: false }
-      }
-    })
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
-    await expect
-      .poll(() =>
-        app.evaluate(() => (globalThis as unknown as { closePrompts: number }).closePrompts)
-      )
-      .toBe(1)
+    const prompts = await sessionDialogs(app, { choices: [2, 1] })
+    await page.evaluate(() => window.electron.windowControl.close())
+    await expect.poll(prompts.count).toBe(1)
     expect(page.isClosed()).toBe(false)
     await expect(page.getByRole('textbox', { name: 'Document', exact: true })).toContainText(
       'Discard this draft'
     )
-    await app.evaluate(() => {
-      ;(globalThis as unknown as { closeChoice: number }).closeChoice = 1
-    })
     const closed = page.waitForEvent('close')
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    await page.evaluate(() => window.electron.windowControl.close())
     await closed
     const state = JSON.parse(
       readFileSync(join(directory, 'state', 'application-state.json'), 'utf8')
@@ -388,9 +352,7 @@ test('layout, native geometry and source reading selection survive a full restar
       cm.setSelection({ line: 50, ch: 5 }, { line: 48, ch: 2 })
       cm.scrollTo(null, 180)
     })
-    await first.app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].setBounds({ x: 50, y: 60, width: 1080, height: 760 })
-    )
+    const environment = await windowMetrics(first.app, { x: 50, y: 60, width: 1080, height: 760 })
     const statePath = join(directory, 'state', 'application-state.json')
     await expect
       .poll(
@@ -403,12 +365,6 @@ test('layout, native geometry and source reading selection survive a full restar
       .poll(() => JSON.parse(readFileSync(statePath, 'utf8')).session.windows[0].layout.modes)
       .toEqual({ sourceCode: true, focus: true, typewriter: true })
     const snapshot = JSON.parse(readFileSync(statePath, 'utf8')).session.windows[0]
-    const environment = await first.app.evaluate(({ screen }) => ({
-      displays: screen
-        .getAllDisplays()
-        .map((display) => ({ id: String(display.id), workArea: display.workArea })),
-      primary: String(screen.getPrimaryDisplay().id)
-    }))
     const expectedGeometry = fitWindowGeometry(
       snapshot.geometry,
       environment.displays,
@@ -447,11 +403,7 @@ test('layout, native geometry and source reading selection survive a full restar
         .CAPTURE_WINDOW_LAYOUT()
     })
     expect(layout).toEqual(snapshot.layout)
-    expect(
-      await restored.app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()[0].getNormalBounds()
-      )
-    ).toEqual(expectedGeometry.normalBounds)
+    expect((await windowMetrics(restored.app)).bounds).toEqual(expectedGeometry.normalBounds)
     await expectNoRendererErrors(restored.app)
   } finally {
     if (running) await stop(running)
@@ -622,23 +574,9 @@ test('a pending Save As cannot write after the document is locked for reading', 
     await page
       .getByRole('textbox', { name: 'Document', exact: true })
       .fill('Unsaved before reading')
-    await app.evaluate(({ dialog }) => {
-      const state = globalThis as unknown as {
-        saveWaiting: boolean
-        finishSave?: (value: Electron.SaveDialogReturnValue) => void
-      }
-      dialog.showSaveDialog = async() =>
-        new Promise((resolve) => {
-          state.saveWaiting = true
-          state.finishSave = resolve
-        })
-    })
+    const prompts = await sessionDialogs(app)
     await sendIpcToRenderer(app, 'mt::editor-ask-file-save-as')
-    await expect
-      .poll(() =>
-        app.evaluate(() => (globalThis as unknown as { saveWaiting?: boolean }).saveWaiting)
-      )
-      .toBe(true)
+    await expect.poll(prompts.waiting).toBe(true)
     await page.evaluate(async() => {
       const root = document.querySelector('#app') as Element & {
         __vue_app__: {
@@ -660,13 +598,7 @@ test('a pending Save As cannot write after the document is locked for reading', 
       const editor = root.__vue_app__.config.globalProperties.$pinia._s.get('editor')!
       await editor.SET_READ_ONLY(editor.currentFile.id, true)
     })
-    await app.evaluate(
-      (_electron, destination) =>
-        (
-          globalThis as unknown as { finishSave: (value: Electron.SaveDialogReturnValue) => void }
-        ).finishSave({ canceled: false, filePath: destination }),
-      destination
-    )
+    await prompts.finish(destination)
     await expect(
       page.getByText('Keep this window open and save your documents before quitting.')
     ).toBeVisible()
@@ -728,9 +660,7 @@ for (const route of ['renderer', 'wait-for-result'] as const) {
       await page
         .getByRole('textbox', { name: 'Document', exact: true })
         .fill('Manually saved despite unavailable recovery')
-      await app.evaluate(({ dialog }, destination) => {
-        dialog.showSaveDialog = async() => ({ canceled: false, filePath: destination })
-      }, destination)
+      await sessionDialogs(app, { saves: [destination] })
       if (route === 'renderer') await sendIpcToRenderer(app, 'mt::editor-ask-file-save-as')
       else {
         const result = await page.evaluate(async() => {
@@ -780,26 +710,71 @@ for (const [surface, selector] of [
       })
       running = first.app
       await first.page.getByRole('textbox', { name: 'Document', exact: true }).fill('Discard this draft')
-      await first.app.evaluate(({ dialog }) => {
-        Object.assign(globalThis, { closeDialogCount: 0 })
-        dialog.showMessageBox = async() => {
-          const state = globalThis as typeof globalThis & { closeDialogCount: number }
-          state.closeDialogCount++
-          return { response: 1, checkboxChecked: false }
-        }
-      })
+      const prompts = await sessionDialogs(first.app, { choices: [1] })
       const statePath = join(directory, 'state', 'application-state.json')
       const readState = () => JSON.parse(readFileSync(statePath, 'utf8'))
       const originalId = readState().session.windows[0].activeDocumentId
       await first.page.locator(selector).first().click()
       await expect.poll(() => readState().session.windows[0]?.documents.some((document: { id: string }) => document.id === originalId)).toBe(false)
-      expect(await first.app.evaluate(() => (globalThis as typeof globalThis & { closeDialogCount: number }).closeDialogCount)).toBe(1)
+      expect(await prompts.count()).toBe(1)
       await stop(first.app)
       running = null
       const restored = await launchElectron([], { userDataDir: directory, suppressErrorDialog: true })
       running = restored.app
       await expect(restored.page.getByRole('textbox', { name: 'Document', exact: true })).not.toContainText('Discard this draft')
       await expectNoRendererErrors(restored.app)
+    } finally {
+      if (running) await stop(running)
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+}
+
+// An idle native move must reach recovery without relying on a subsequent
+// keystroke, tab switch or clean close to trigger another renderer update.
+for (const titleBarStyle of ['custom', 'native'] as const) {
+  test(`idle resize and maximize survive restart with the ${titleBarStyle} title bar`, async() => {
+    test.skip(process.platform !== 'win32', 'Windows native frame and DPI behavior')
+    const directory = mkdtempSync(join(tmpdir(), 'mt-window-idle-'))
+    const pathname = join(directory, 'note.md')
+    const metadata = join(directory, 'state', 'application-state.json')
+    const geometry = () => JSON.parse(readFileSync(metadata, 'utf8')).session.windows[0].geometry
+    writeFileSync(pathname, '# Saved geometry\n')
+    let running: ElectronApplication | null = null
+    try {
+      const first = await launchElectron([pathname], {
+        userDataDir: directory,
+        preferences: { language: 'en', titleBarStyle },
+        suppressErrorDialog: true
+      })
+      running = first.app
+      await expect(first.page.locator('.mu-container').first()).toBeVisible()
+      const { primary, displays } = await windowMetrics(first.app)
+      const area = displays.find(display => display.id === primary)?.workArea
+      if (!area) throw new Error('No primary display')
+      const bounds = {
+        x: area.x + 20, y: area.y + 24,
+        width: Math.min(970, area.width - 40), height: Math.min(628, area.height - 48)
+      }
+      const moved = await windowMetrics(first.app, bounds)
+      expect(moved.bounds).toEqual(bounds)
+      await expect.poll(() => geometry().normalBounds).toEqual(bounds)
+      await first.page.evaluate(() => window.electron.windowControl.maximize())
+      await expect.poll(() => geometry().maximized).toBe(true)
+      expect(geometry().normalBounds).toEqual(bounds)
+      await stop(first.app)
+      running = null
+      const next = await launchElectron([], { userDataDir: directory, suppressErrorDialog: true })
+      running = next.app
+      await expect(next.page.locator('.mu-container').first()).toBeVisible()
+      await expect.poll(() => next.page.evaluate(() => window.electron.windowControl.isMaximized())).toBe(true)
+      expect((await windowMetrics(next.app)).maximized).toBe(true)
+      await next.page.evaluate(() => window.electron.windowControl.unmaximize())
+      await expect.poll(() => geometry().maximized).toBe(false)
+      expect((await windowMetrics(next.app)).bounds).toEqual(bounds)
+      expect(geometry().normalBounds).toEqual(bounds)
+      expect(readFileSync(pathname, 'utf8')).toBe('# Saved geometry\n')
+      await expectNoRendererErrors(next.app)
     } finally {
       if (running) await stop(running)
       rmSync(directory, { recursive: true, force: true })

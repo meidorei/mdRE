@@ -185,3 +185,64 @@ describe('test LinkedList', () => {
         });
     });
 });
+
+describe('cursor lookups on long sibling lists', () => {
+    it('invalidates cached positions on insert, removal and moves between lists', () => {
+        const list = new LinkedList<IMockNode>();
+        const other = new LinkedList<IMockNode>();
+        const expected = Array.from({ length: 70 }, createLinkedNode);
+        list.append(...expected);
+        const check = () => {
+            expect(list.length).toBe(expected.length);
+            for (const i of [36, 35, 37, 1, 0, 66, expected.length - 2, expected.length - 1, 28]) {
+                expect(list.find(i)).toBe(expected[i]);
+                expect(list.offset(expected[i])).toBe(i);
+            }
+        };
+        check();
+        const current = expected[28];
+        list.remove(current);
+        expected.splice(28, 1);
+        other.append(current);
+        expect(list.offset(current)).toBe(-1);
+        expect(other.offset(current)).toBe(0);
+        check();
+        other.remove(current);
+        list.insertBefore(current, expected[12]);
+        expected.splice(12, 0, current);
+        expect(list.offset(current)).toBe(12);
+        check();
+        const first = createLinkedNode();
+        list.insertBefore(first, expected[0]);
+        expected.unshift(first);
+        check();
+        expect(list.find(-1)).toBeNull();
+        expect(list.find(expected.length)).toBeNull();
+    });
+
+    it('does not enumerate an entire document for a repeated caret lookup', () => {
+        const list = new LinkedList<IMockNode>();
+        const nodes = Array.from({ length: 10000 }, createLinkedNode);
+        list.append(...nodes);
+        const middle = nodes[5000];
+        expect(list.offset(middle)).toBe(5000);
+        Object.defineProperty(nodes[2], 'next', {
+            get: () => { throw new Error('unexpected scan from the beginning'); },
+        });
+        expect(list.find(5000)).toBe(middle);
+        expect(list.find(5001)).toBe(nodes[5001]);
+        expect(list.offset(middle)).toBe(5000);
+        expect(list.find(9998)).toBe(nodes[9998]);
+    });
+
+    it('preserves the original map order while a callback mutates the list', () => {
+        const list = new LinkedList<IMockNode>();
+        const nodes = Array.from({ length: 3 }, createLinkedNode);
+        list.append(...nodes);
+        expect(list.map((node, i) => {
+            if (i === 0)
+                list.remove(nodes[1]);
+            return node.value;
+        })).toEqual(nodes.map(node => node.value));
+    });
+});

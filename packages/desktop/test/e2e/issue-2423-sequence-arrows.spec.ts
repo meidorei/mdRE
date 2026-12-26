@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
-import { launchWithMarkdown, waitForMenuReady, sendIpcToRenderer } from './helpers'
+import { join } from 'node:path'
+import { sessionDialogs } from '../parity/sessionDialogs'
+import { launchWithMarkdown, profilePath, waitForMenuReady, sendIpcToRenderer } from './helpers'
 
 // #2423 — arrowheads vanished from sequence diagrams in exported PDFs.
 //
@@ -24,15 +26,6 @@ const DOC =
 interface ReferenceReport {
   references: string[]
   unresolved: string[]
-}
-
-const stubSaveDialog = async(app: ElectronApplication, targetPath: string): Promise<void> => {
-  await app.evaluate(async({ dialog }, savePath) => {
-    ;(dialog as unknown as { showSaveDialog: unknown }).showSaveDialog = async() => ({
-      canceled: false,
-      filePath: savePath
-    })
-  }, targetPath)
 }
 
 // The print container lives for about a frame, so it has to be observed
@@ -97,11 +90,11 @@ test.describe('sequence diagram arrowheads survive PDF export (#2423)', () => {
 
   test('every url(#…) reference in the print container resolves inside it', async() => {
     test.setTimeout(120000)
-    const target = `/tmp/marktext-e2e-2423-${Date.now()}.pdf`
-    fs.rmSync(target, { force: true })
+    const target = join(await profilePath(app), 'sequence-arrows.pdf')
+    expect(fs.existsSync(target)).toBe(false)
 
     await installReferenceProbe(page)
-    await stubSaveDialog(app, target)
+    await sessionDialogs(app, { saves: [target] })
     await sendIpcToRenderer(app, 'mt::show-export-dialog', 'pdf')
     const confirm = page.locator('.print-settings-dialog .button-primary')
     await confirm.waitFor({ state: 'visible', timeout: 20000 })

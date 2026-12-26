@@ -15,6 +15,9 @@ export default [
   {
     ignores: [
       '.claude/**',
+      'temp/**',
+      '**/src-tauri/gen/**',
+      '**/src-tauri/target/**',
       '**/out/**',
       '**/dist/**',
       'archive/marktext/**',

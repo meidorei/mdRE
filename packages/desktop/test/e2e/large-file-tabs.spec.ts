@@ -44,7 +44,7 @@ test('large table documents restore scroll position when switching tabs (#5860)'
       await expect(page.locator(scrollSelector)).toBeVisible()
     }
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
     rmSync(directory, { recursive: true, force: true })
   }
 })

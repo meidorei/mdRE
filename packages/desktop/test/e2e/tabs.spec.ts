@@ -1,5 +1,8 @@
+import * as path from 'node:path'
+import * as fs from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
+import { windowsSession } from '../parity/specHost'
 import {
   getMarkdownContent,
   launchWithMarkdown,
@@ -397,7 +400,14 @@ test.describe('Tab management', () => {
     const cApp = launch.app
     const cPage = launch.page
     try {
-      await cApp.evaluate(({ app, dialog }) => {
+      const session = windowsSession(cApp)
+      if (session) {
+        // Keep the native picker stub equivalent to the Electron stub below.
+        // Both hosts still have to checkpoint and atomically save each tab.
+        const folder = path.join(session.profile, 'test-save-fixture')
+        fs.mkdirSync(folder)
+        fs.writeFileSync(path.join(folder, '.mdre-test'), '')
+      } else await cApp.evaluate(({ app, dialog }) => {
         let number = 0
         dialog.showSaveDialog = async() => ({ canceled: false, filePath: `${app.getPath('userData')}/saved-tab-${++number}.md` })
       })
@@ -422,6 +432,13 @@ test.describe('Tab management', () => {
             if (result.status !== 'saved') throw new Error('Fixture document was not saved')
           }
         })
+        if (session) {
+          const files = fs.readdirSync(path.join(session.profile, 'test-save-fixture'))
+          const contents = files.filter(name => name.endsWith('.md')).map(name =>
+            fs.readFileSync(path.join(session.profile, 'test-save-fixture', name), 'utf8').trim()
+          )
+          for (const body of bodies) expect(contents).toContain(body.trim())
+        }
         await expect
           .poll(
             () => cPage.evaluate(() => !!document.querySelector('.tabs-container > li.unsaved')),

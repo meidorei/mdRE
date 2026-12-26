@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { launchWithMarkdown, clickMenuById, waitForEditor } from './helpers'
+import { launchWithMarkdown, clickMenuById, waitForEditor, profilePath, readApplicationMenu, sendIpcToRenderer, sizeEditor } from './helpers'
 
 const markdown = Array.from({ length: 45 }, (_, i) =>
   `# Section ${i + 1}\n\n${('Body text for this section.\n\n').repeat(12)}`
@@ -11,8 +11,7 @@ const markdown = Array.from({ length: 45 }, (_, i) =>
 let app: ElectronApplication
 let page: Page
 const resize = async(width: number): Promise<void> => {
-  const win = await app.browserWindow(page)
-  await win.evaluate((window, value) => window.setContentSize(value, 800), width)
+  await sizeEditor(app, page, width, 800)
 }
 
 test.beforeAll(async() => {
@@ -37,8 +36,7 @@ test('defaults to an independent fixed-width outline beside the file tree', asyn
 })
 
 test('switching files refreshes the outline without replacing the file tree', async() => {
-  const win = await app.browserWindow(page)
-  await win.evaluate(window => window.webContents.send('mt::new-untitled-tab', true, '# Another document\n\n## Details\n'))
+  await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, '# Another document\n\n## Details\n')
   await expect(page.locator('.side-bar-toc .el-tree-node__label')).toHaveText(['Another document', 'Details'])
   await page.locator('.side-bar-toc .el-tree-node__label').filter({ hasText: /^Details$/ }).click()
   await expect(page.locator('.side-bar-toc .is-current > .el-tree-node__content')).toContainText('Details')
@@ -57,8 +55,7 @@ test('switching files refreshes the outline without replacing the file tree', as
 })
 
 test('adding and removing the first heading preserves the pane and its empty state', async() => {
-  const win = await app.browserWindow(page)
-  await win.evaluate(window => window.webContents.send('mt::new-untitled-tab', true, 'Plain paragraph'))
+  await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, 'Plain paragraph')
   const outline = page.locator('.document-outline')
   await expect(outline).toHaveClass(/is-expanded/)
   await expect(page.locator('.outline-empty')).toHaveText('No headings')
@@ -92,8 +89,8 @@ test('menu toggles only the outline and persists the choice', async() => {
   const after = await page.locator('.document-body').boundingBox()
   expect(before && after && Math.round(after.width - before.width)).toBe(220)
   await expect(page.locator('.side-bar')).toBeVisible()
-  await expect.poll(() => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('tocMenuItem')?.checked)).toBe(false)
-  const userData = await app.evaluate(({ app }) => app.getPath('userData'))
+  await expect.poll(async() => (await readApplicationMenu(app)).getMenuItemById('tocMenuItem')?.checked).toBe(false)
+  const userData = await profilePath(app)
   await expect.poll(async() => JSON.parse(await readFile(join(userData, 'state', 'application-state.json'), 'utf8')).session.windows[0].layout.outline.visible).toBe(false)
   await clickMenuById(app, 'tocMenuItem')
   await expect(page.locator('.document-outline')).toHaveClass(/is-expanded/)

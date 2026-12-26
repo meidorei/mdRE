@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { launchWithMarkdown, setSourceMarkdown, waitForMenuReady } from './helpers'
+import { launchWithMarkdown, setSourceMarkdown, waitForMenuReady, readApplicationMenu } from './helpers'
 
 // PARITY SCOREBOARD — gap PG1 (file PG01), desktop e2e half.
 //
@@ -19,16 +19,11 @@ import { launchWithMarkdown, setSourceMarkdown, waitForMenuReady } from './helpe
 interface MenuItemState { id: string; checked: boolean; enabled: boolean }
 
 const paragraphItemStates = async(app: ElectronApplication): Promise<MenuItemState[]> => {
-  return await app.evaluate(({ Menu }) => {
-    const menu = Menu.getApplicationMenu()
-    if (!menu) return []
-    const entry = menu.getMenuItemById('paragraphMenuEntry')
-    const submenu = entry?.submenu
-    if (!submenu) return []
-    return submenu.items
-      .filter((item) => item.id)
-      .map((item) => ({ id: item.id as string, checked: !!item.checked, enabled: !!item.enabled }))
-  })
+  const menu = await readApplicationMenu(app)
+  const submenu = menu.getMenuItemById('paragraphMenuEntry')?.submenu ?? []
+  return submenu
+    .filter((item) => item.id)
+    .map((item) => ({ id: item.id as string, checked: !!item.checked, enabled: !!item.enabled }))
 }
 
 const checkedIds = (states: MenuItemState[]): string[] =>

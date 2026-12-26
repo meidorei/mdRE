@@ -3,7 +3,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { launchWithMarkdown, sendIpcToRenderer, waitForEditor, waitForMenuReady } from './helpers'
+import { launchWithMarkdown, sendIpcToRenderer, waitForEditor, waitForMenuReady, openInEditor } from './helpers'
 
 // #5076: footnote definitions written one per line — the shape pandoc and
 // GFM both emit, and what a .md drafted outside MarkText normally looks
@@ -49,10 +49,7 @@ test.describe('Adjacent footnote definitions (#5076)', () => {
     }).toBe(1)
 
     docPath = writeDoc(DOC)
-    await app.evaluate(({ BrowserWindow, ipcMain }, target) => {
-      const win = BrowserWindow.getAllWindows()[0]
-      ipcMain.emit('app-open-file-by-id', win.id, target)
-    }, docPath)
+    await openInEditor(app, docPath)
     await waitForEditor(page)
     await waitForMenuReady(app)
     await expect.poll(() => page.locator('sup.mu-inline-footnote-identifier').count(), {

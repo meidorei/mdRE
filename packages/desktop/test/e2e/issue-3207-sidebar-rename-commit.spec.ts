@@ -3,7 +3,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { delaySessionStateWrites, launchElectron } from './helpers'
+import { delaySessionStateWrites, launchElectron, choosePopupItem } from './helpers'
 
 // #3207 / #3385 — clicking (or blurring) away from the sidebar's inline
 // rename/create input must accept the edit like Finder / Windows Explorer,
@@ -42,29 +42,7 @@ test.describe('Sidebar name input commits on click-away (#3207)', () => {
 
     // Resolve the native sidebar context menu straight to "New File" so the
     // headless run does not hang on a real popup.
-    await app.evaluate(({ ipcMain }) => {
-      const findId = (items: Array<{ id?: string, submenu?: unknown }>): string | null => {
-        for (const it of items || []) {
-          if (it?.id && String(it.id).startsWith('newFileMenuItem')) return it.id
-          if (it?.submenu) {
-            const r = findId(it.submenu as Array<{ id?: string }>)
-            if (r) return r
-          }
-        }
-        return null
-      }
-      ipcMain.removeAllListeners('mt::menu::popup')
-      ipcMain.on('mt::menu::popup', (event, template) => {
-        const id = findId(template as Array<{ id?: string }>)
-        if (id) {
-          setTimeout(() => {
-            try {
-              event.sender.send('mt::menu::click', { id })
-            } catch { /* window gone */ }
-          }, 30)
-        }
-      })
-    })
+    await choosePopupItem(app, 'newFileMenuItem')
   })
 
   test.afterAll(async() => {

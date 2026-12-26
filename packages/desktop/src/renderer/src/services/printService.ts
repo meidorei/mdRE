@@ -20,7 +20,19 @@ class MarkdownPrint {
       printContainer.setAttribute('dir', dir)
     }
     this.container = printContainer
-    printContainer.innerHTML = html
+    if (window.resolveDisplayImage) {
+      const template = document.createElement('template')
+      template.innerHTML = html
+      for (const item of template.content.querySelectorAll<HTMLImageElement>('img[src]')) {
+        const source = item.getAttribute('src')
+        if (source === null) continue
+        const display = window.resolveDisplayImage(source)
+        if (display !== source) item.setAttribute('src', display)
+      }
+      printContainer.appendChild(template.content)
+    } else {
+      printContainer.innerHTML = html
+    }
 
     document.body.appendChild(printContainer)
     // The print container is hidden on screen, so layout does not request its fonts.
@@ -29,6 +41,9 @@ class MarkdownPrint {
       document.fonts.load('16px "Noto Sans Math"', '⏜⏝')
     ])
     await document.fonts.ready
+    if (window.resolveDisplayImage) {
+      await Promise.allSettled(Array.from(printContainer.querySelectorAll('img'), img => img.decode()))
+    }
   }
 
   clearup(): void {

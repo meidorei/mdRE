@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launchWithMarkdown, sendIpcToRenderer } from './helpers'
+import { sizeEditor, launchWithMarkdown, sendIpcToRenderer } from './helpers'
 
 const TABLE = '| a | b | c | d | e | f |\n| --- | --- | --- | --- | --- | --- |\n| 1 | 2 | 3 | 4 | 5 | 6 |\n'
 
@@ -8,8 +8,7 @@ test('#5974 table column tools do not intercept tab clicks', async() => {
     windowLayout: { showTabBar: true, showSideBar: false }
   })
   try {
-    const window = await app.browserWindow(page)
-    await window.evaluate(win => win.setContentSize(1100, 720))
+    await sizeEditor(app, page, 1100, 720)
     for (let i = 0; i < 5; i++) {
       await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, i === 4 ? TABLE : `Document ${i}`)
     }

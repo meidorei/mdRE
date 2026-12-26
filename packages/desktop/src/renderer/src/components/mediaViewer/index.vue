@@ -446,7 +446,7 @@ const openImage = (url: string) =>
       },
       { once: true }
     )
-    img.src = url
+    img.src = window.resolveDisplayImage?.(url) ?? url
     img.style.cssText = 'user-select:none;display:block;'
     img.draggable = false
     stage.appendChild(img)

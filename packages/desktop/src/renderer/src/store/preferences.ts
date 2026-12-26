@@ -4,6 +4,7 @@ import { useEditorStore } from './editor'
 import { defineStore } from 'pinia'
 import bus from '../bus'
 import { setLanguage } from '../i18n'
+import { pendingImageWrites } from '../services/imageWrites'
 
 export type EndOfLine = 'default' | 'lf' | 'crlf'
 export type TitleBarStyle = 'custom' | 'native'
@@ -291,6 +292,22 @@ export const usePreferencesStore = defineStore('preferences', {
       target[entryName as string] = !target[entryName as string]
     },
 
+    REQUEST_VIEW_MODE(entryName: string): void {
+      if (entryName === 'sourceCode' && !this.sourceCode) {
+        const id = useEditorStore().currentFile?.id
+        const images = pendingImageWrites(id)
+        if (images) {
+          void images.then(() => {
+            if (useEditorStore().currentFile?.id === id) this.REQUEST_VIEW_MODE(entryName)
+          })
+          return
+        }
+      }
+      this.TOGGLE_VIEW_MODE(entryName)
+      const target = this as unknown as Record<string, unknown>
+      this.DISPATCH_EDITOR_VIEW_STATE({ [entryName]: target[entryName] })
+    },
+
     ASK_FOR_USER_PREFERENCE(): void {
       window.electron.ipcRenderer.send('mt::ask-for-user-preference')
       window.electron.ipcRenderer.send('mt::ask-for-user-data')
@@ -323,19 +340,14 @@ export const usePreferencesStore = defineStore('preferences', {
         bus.emit('show-command-palette')
       })
       window.electron.ipcRenderer.on('mt::toggle-view-mode-entry', (_event, entryName) => {
-        this.TOGGLE_VIEW_MODE(entryName)
-        const target = this as unknown as Record<string, unknown>
-        this.DISPATCH_EDITOR_VIEW_STATE({ [entryName]: target[entryName] })
+        this.REQUEST_VIEW_MODE(entryName)
       })
     },
 
     // Notify main so native menus use the updated preferences.
     LISTEN_TOGGLE_VIEW(): void {
       bus.on('view:toggle-view-entry', (entryName) => {
-        const name = entryName as string
-        this.TOGGLE_VIEW_MODE(name)
-        const target = this as unknown as Record<string, unknown>
-        this.DISPATCH_EDITOR_VIEW_STATE({ [name]: target[name] })
+        this.REQUEST_VIEW_MODE(entryName as string)
       })
     },
 

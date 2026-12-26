@@ -44,6 +44,43 @@ describe('MarkdownPrint — text direction on the print container', () => {
     expect(container?.hasAttribute('dir')).toBe(false)
   })
 
+  it('resolves local images in the hidden article and awaits decoding even if one image fails', async() => {
+    const local = 'file:///notes/%E5%9B%BE%20%231.png'
+    const display = 'http://mdre.localhost/image?' + new URLSearchParams({ src: local })
+    const embedded = 'data:image/png;base64,QQ=='
+    let resolve: (() => void) | undefined
+    const promise = new Promise<void>(finish => { resolve = finish })
+    const original = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'decode')
+    const sources: Array<string | null> = []
+    vi.stubGlobal('resolveDisplayImage', (src: string) => src === local ? display : src)
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', {
+      configurable: true,
+      value(this: HTMLImageElement) {
+        sources.push(this.getAttribute('src'))
+        return this.src === display ? promise : Promise.reject(new Error('unreadable image'))
+      }
+    })
+    const printer = new MarkdownPrint()
+    try {
+      let complete = false
+      const rendering = printer.renderMarkdown(
+        `<img src="${local}"><img src="${embedded}">`, 'rtl'
+      ).then(() => { complete = true })
+      await vi.waitFor(() => expect(sources).toEqual([display, embedded]))
+      expect(complete).toBe(false)
+      expect(document.querySelector('.print-container')?.getAttribute('dir')).toBe('rtl')
+      resolve?.()
+      await rendering
+      expect(complete).toBe(true)
+    } finally {
+      resolve?.()
+      printer.clearup()
+      vi.unstubAllGlobals()
+      if (original) Object.defineProperty(HTMLImageElement.prototype, 'decode', original)
+      else Reflect.deleteProperty(HTMLImageElement.prototype, 'decode')
+    }
+  })
+
   it('waits for notation fonts before allowing PDF export', async() => {
     let finishLoading!: () => void
     const loading = new Promise<void>((resolve) => {

@@ -3,7 +3,8 @@ import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { launchElectron, waitForEditor, waitForMenuReady } from './helpers'
+import { fileURLToPath } from 'node:url'
+import { launchElectron, localSource, waitForEditor, waitForMenuReady } from './helpers'
 
 // Checklist 122 — integration coverage for the Phase G "G1" blocker: a
 // relative-path image (`![](assets/cat.png)`) in a saved document must resolve
@@ -90,7 +91,7 @@ test.describe('Relative-path image resolves to a DIRNAME-anchored file:// URL', 
 
     const src = await imgLocator.first().getAttribute('src')
     expect(src).not.toBeNull()
-    const value = src as string
+    const value = localSource(src as string)
 
     // DIRNAME-anchored: must be a real file:// URL, never the regressed
     // non-anchored `file://assets/cat.png` (no leading slash after file://).
@@ -102,7 +103,8 @@ test.describe('Relative-path image resolves to a DIRNAME-anchored file:// URL', 
     // relative path and contains the document directory.
     const withoutQuery = value.split('?')[0]
     expect(withoutQuery.endsWith('assets/cat.png')).toBe(true)
-    const expectedSrc = `file://${docDir.replace(/\\/g, '/')}/assets/cat.png`
+    const scheme = process.platform === 'win32' ? 'file:///' : 'file://'
+    const expectedSrc = `${scheme}${docDir.replace(/\\/g, '/')}/assets/cat.png`
     expect(withoutQuery).toBe(expectedSrc)
   })
 
@@ -112,10 +114,10 @@ test.describe('Relative-path image resolves to a DIRNAME-anchored file:// URL', 
       .first()
       .getAttribute('src')
     expect(src).not.toBeNull()
-    const withoutQuery = (src as string).split('?')[0]
+    const withoutQuery = localSource(src as string).split('?')[0]
     // Convert the file:// URL back to a filesystem path and confirm the engine
     // resolved it to the on-disk sibling we wrote in setup.
-    const onDiskPath = withoutQuery.replace(/^file:\/\//, '')
+    const onDiskPath = fileURLToPath(withoutQuery).replace(/\\/g, '/')
     expect(fs.existsSync(onDiskPath)).toBe(true)
     expect(onDiskPath).toBe(path.join(docDir, 'assets', 'cat.png').replace(/\\/g, '/'))
   })
@@ -154,8 +156,8 @@ test.describe('Relative-path image in a directory named with URL delimiters (#52
       .first()
       .getAttribute('src')
     expect(src).not.toBeNull()
-    const url = new URL(src as string)
-    expect(decodeURIComponent(url.pathname)).toBe(
+    const url = new URL(localSource(src as string))
+    expect(fileURLToPath(url).replace(/\\/g, '/')).toBe(
       path.join(docDir, 'assets', 'cat.png').replace(/\\/g, '/')
     )
   })

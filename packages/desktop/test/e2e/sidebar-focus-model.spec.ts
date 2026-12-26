@@ -3,7 +3,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { launchElectron } from './helpers'
+import { launchElectron, choosePopupItem } from './helpers'
 
 // The project tree is a DOM focus scope: clicking it takes focus (so F2 / Enter
 // / Delete act on the sidebar), clicking outside moves focus away but keeps the
@@ -131,14 +131,7 @@ test.describe('Sidebar tree focus scope', () => {
     for (const kind of ['file', 'folder']) {
       test(`clicking the new ${kind} input in a ${location} directory preserves caret focus`, async() => {
         const menuPrefix = kind === 'file' ? 'newFileMenuItem' : 'newDirectoryMenuItem'
-        await app.evaluate(({ ipcMain }, prefix) => {
-          ipcMain.removeAllListeners('mt::menu::popup')
-          ipcMain.on('mt::menu::popup', (event, template: Array<{ id?: string }>) => {
-            const item = template.find(item => item.id?.startsWith(prefix))
-            if (!item?.id) throw new Error('Missing create menu item')
-            event.sender.send('mt::menu::click', { id: item.id })
-          })
-        }, menuPrefix)
+        await choosePopupItem(app, menuPrefix, 0)
 
         const directory = location === 'root' ? projectDir : path.join(projectDir, 'notes')
         const row = location === 'root'

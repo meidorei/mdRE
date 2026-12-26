@@ -7,6 +7,7 @@ export type RipgrepMode = 'text' | 'files'
 export interface RipgrepSearchOptions {
   didMatch?: (payload: unknown) => void
   didSearchPaths?: (num: unknown) => void
+  stopAfterPaths?: number
   [key: string]: unknown
 }
 

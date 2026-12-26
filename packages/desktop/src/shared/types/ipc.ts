@@ -33,7 +33,7 @@ export type SaveDocumentResult =
   | { status: 'saved'; pathname: string; filename: string; savedMarkdown: string }
   | { status: 'canceled' | 'failed' }
 
-import type { StateIpcInvokeChannels, StateIpcMainEvents } from './applicationState'
+import type { StateIpcInvokeChannels, StateIpcMainEvents, WorkspaceDescriptor } from './applicationState'
 
 export interface IpcInvokeChannels extends StateIpcInvokeChannels {
   'mt::get-recently-used-documents': { args: []; ret: RecentDocument[] }
@@ -93,10 +93,15 @@ export interface IpcInvokeChannels extends StateIpcInvokeChannels {
   'mt::shell::open-path': { args: [fullPath: string]; ret: string }
   'mt::spellchecker-get-available-dictionaries': { args: []; ret: string[] }
   'mt::spellchecker-get-custom-dictionary-words': { args: []; ret: string[] }
+  'mt::spellchecker-check': { args: [text: string]; ret: [number, number][] }
+  'mt::spellchecker-suggest': { args: [word: string]; ret: string[] | null }
+  'mt::spellchecker-add-word': { args: [word: string]; ret: boolean }
   'mt::spellchecker-remove-word': { args: [word: string]; ret: boolean }
   'mt::spellchecker-set-enabled': { args: [enabled: boolean]; ret: void }
   'mt::spellchecker-switch-language': { args: [language: string]; ret: void }
   'mt::uploader::upload': { args: [req: unknown]; ret: unknown }
+  'mt::menu::set-bar': { args: [items: MenuTemplate]; ret: void }
+  'mt::win::is-always-on-top': { args: []; ret: boolean }
   'mt::win::is-fullscreen': { args: []; ret: boolean }
   'mt::win::is-maximized': { args: []; ret: boolean }
   // Main derives the BrowserWindow via BrowserWindow.fromWebContents(e.sender);
@@ -106,6 +111,11 @@ export interface IpcInvokeChannels extends StateIpcInvokeChannels {
 export type HelpDocument = 'user-guide' | 'markdown-syntax'
 
 export interface IpcSendChannels {
+  'mt::debug-tools': []
+  'mt::debug-reload': []
+  'mt::native-edit': [role: string]
+  'mt::state::cancel-close': [token: string]
+  'mt::license': [thirdParty: boolean]
   'mt::cmd-add-folder': []
   'mt::project-renderer-ready': []
   'mt::forget-document': [tabId: string]
@@ -149,6 +159,7 @@ export interface IpcSendChannels {
   'mt::open-directory-by-window-id': [windowId: number, dirPath: string]
   'mt::open-keybindings-config': []
   'mt::open-setting-window': []
+  'mt::spelling-edit-dictionary': []
   'mt::rename': [
     payload: { id: string; pathname: string; newPathname: string; currentFile?: unknown }
   ]
@@ -231,10 +242,12 @@ export interface IpcMainEventChannels extends StateIpcMainEvents {
   'mt::export-with-pandoc': [target: string]
   'mt::invalidate-image-cache': []
   'mt::keybindings-response': [bindings: Readonly<Record<string, string>>]
+  'mt::menu::bar-click': [id: string]
+  'mt::menu::bar-refresh': []
   'mt::menu::click': [menuId: string]
   'mt::menu::closed': []
   'mt::new-untitled-tab': [selected?: boolean, markdown?: string]
-  'mt::project-roots-changed': [snapshot: ProjectRootsSnapshot]
+  'mt::project-roots-changed': [snapshot: ProjectRootsSnapshot, workspace?: WorkspaceDescriptor | null]
   'mt::pandoc-not-exists': [opts: Record<string, unknown>]
   'mt::print-service-clearup': []
   'mt::rg::cancelled': [payload: unknown]
@@ -248,6 +261,7 @@ export interface IpcMainEventChannels extends StateIpcMainEvents {
   'mt::show-command-palette': []
   'mt::show-export-dialog': [type: ExportType]
   'mt::show-notification': [payload: unknown]
+  'mt::spelling-changed': [state: { enabled: boolean; language: string }]
   'mt::spelling-replace-misspelling': [payload: unknown]
   'mt::spelling-show-switch-language': []
   'mt::switch-tab-by-file_path': [filePath: string, options?: TabOptions]

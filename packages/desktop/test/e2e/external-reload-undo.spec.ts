@@ -3,40 +3,13 @@ import {
   launchWithMarkdown,
   waitForMenuReady,
   getMarkdownContent,
+  reportExternalChange,
   sendIpcToRenderer,
   enterSourceMode
 } from './helpers'
 
 const undo = async(app: Parameters<typeof sendIpcToRenderer>[0]): Promise<void> => {
   await sendIpcToRenderer(app, 'mt::editor-edit-action', 'undo')
-}
-
-// Reproduce the watcher's external-change report: the same `mt::update-file`
-// payload shape the main-process watcher sends (a `loadMarkdownFile` result in
-// `change.data`). Drives the real renderer reload path
-// LISTEN_FOR_FILE_CHANGE → loadChange → bus `file-changed` → handleFileChange.
-const reportExternalChange = async(
-  app: Parameters<typeof sendIpcToRenderer>[0],
-  pathname: string,
-  markdown: string
-): Promise<void> => {
-  await sendIpcToRenderer(app, 'mt::update-file', {
-    type: 'change',
-    change: {
-      pathname,
-      mtimeMs: 1,
-      data: {
-        markdown,
-        filename: 'note.md',
-        pathname,
-        encoding: { encoding: 'utf8', hasBOM: false },
-        lineEnding: 'lf',
-        adjustLineEndingOnSave: false,
-        trimTrailingNewline: 1,
-        isMixedLineEndings: false
-      }
-    }
-  })
 }
 
 test.describe('External disk reload — undo restores the pre-change document', () => {

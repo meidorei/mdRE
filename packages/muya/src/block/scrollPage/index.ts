@@ -42,11 +42,7 @@ export class ScrollPage extends Parent {
     static create(muya: Muya, state: TState[]) {
         const scrollPage = new ScrollPage(muya);
 
-        scrollPage.append(
-            ...state.map((block) => {
-                return this.loadBlock(block.name).create(muya, block);
-            }),
-        );
+        scrollPage._build(state);
 
         scrollPage.parent!.domNode!.appendChild(scrollPage.domNode!);
 
@@ -88,11 +84,15 @@ export class ScrollPage extends Parent {
         const { muya } = this;
         muya.ui.hideAllFloatTools();
         this.empty();
-        this.append(
-            ...state.map((block) => {
-                return ScrollPage.loadBlock(block.name).create(muya, block);
-            }),
-        );
+        this._build(state);
+    }
+
+    private _build(state: TState[]) {
+        const { muya } = this;
+        const children = muya.editor.inlineEngine.buildDocument(() => state.map(block =>
+            ScrollPage.loadBlock(block.name).create(muya, block),
+        ));
+        this.append(...children);
     }
 
     /** One undo step, preserving adjacent block instances; the caller restores the replacement's selection. */

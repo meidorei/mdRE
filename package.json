@@ -18,6 +18,7 @@
     "dev": "pnpm --filter mdre dev",
     "build": "pnpm --filter mdre build",
     "build:unpack": "pnpm --filter mdre build:unpack",
+    "build:tauri": "node packages/desktop/src-tauri/scripts/windows.mjs",
     "build:win": "pnpm --filter mdre build:win",
     "build:win:x64": "pnpm --filter mdre build:win:x64",
     "build:win:arm64": "pnpm --filter mdre build:win:arm64",

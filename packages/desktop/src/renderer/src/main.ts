@@ -5,7 +5,7 @@ import axios from './axios'
 import pinia from './store'
 import './assets/symbolIcon'
 
-import ElementPlus from 'element-plus'
+import { controls } from './controls'
 import 'element-plus/dist/index.css'
 
 import i18nPlugin from './i18n'
@@ -24,7 +24,7 @@ bootstrapRenderer()
 
 const app: App<Element> = createApp(Main)
 
-app.use(ElementPlus)
+app.use(controls)
 
 const envType = window.marktext?.env?.type as string | undefined
 

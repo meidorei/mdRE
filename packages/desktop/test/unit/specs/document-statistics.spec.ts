@@ -54,6 +54,13 @@ describe('document statistics formatting', () => {
     expect(formatCount(1024, 'de')).toBe('1.024')
   })
 
+  it('updates both counts when switching languages or falling back to English', () => {
+    expect(formatCountPair(5678, 1234, 'de')).toBe('1.234 / 5.678')
+    expect(formatCountPair(5678, 1234, 'invalid_locale')).toBe('1,234 / 5,678')
+    expect(formatCountPair(5678, NaN, 'de')).toBe('0 / 5.678')
+    expect(formatCountPair(Infinity, 1234, 'en')).toBe('1,234 / 0')
+  })
+
   it('formats a valid timestamp and rejects unavailable values', () => {
     const formatted = formatTimestamp(Date.UTC(2026, 9, 19, 10, 23), 'en')
     expect(formatted).toContain('2026')

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { launchElectron, expectNoRendererErrors } from './helpers'
+import { launchElectron, expectNoRendererErrors, profilePath } from './helpers'
 
 for (const input of [
   '{broken',
@@ -19,12 +19,11 @@ for (const input of [
       await page.keyboard.type('Configuration fallback is editable')
       await expect(editor).toContainText('Configuration fallback is editable')
       if (input === '{broken') {
-        const directory = await app.evaluate(({ app }) => app.getPath('userData'))
+        const directory = await profilePath(app)
         expect(readFileSync(join(directory, 'preferences.json'), 'utf8')).toBe(input)
       }
       await expectNoRendererErrors(app)
     } finally {
-      await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
       await app.close()
     }
   })
@@ -42,7 +41,7 @@ for (const input of ['{broken', JSON.stringify({ imageFolderPath: 123 })]) {
       await editor.click()
       await page.keyboard.type('DataCenter fallback is editable')
       await expect(editor).toContainText('DataCenter fallback is editable')
-      const directory = await app.evaluate(({ app }) => app.getPath('userData'))
+      const directory = await profilePath(app)
       expect(readFileSync(join(directory, 'dataCenter.json'), 'utf8')).toBe(input)
       await expectNoRendererErrors(app)
     } finally {

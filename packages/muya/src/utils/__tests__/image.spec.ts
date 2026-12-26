@@ -168,6 +168,23 @@ describe('getImageSrc — relative local image paths anchored to window.DIRNAME'
         });
     });
 
+    it('keeps an unanchored path distinct from an explicit network path for native previews', async () => {
+        const previous = window.resolveDisplayImage;
+        window.resolveDisplayImage = url => url.startsWith('file://') ? url : '';
+        try {
+            window.DIRNAME = '';
+            const relative = getImageSrc('media/rId9.png');
+            expect(relative.src).toBe('media/rId9.png');
+            await expect(loadImage(relative.src)).rejects.toThrow('Image has no display URL');
+            expect(getImageSrc('file://server/share/a.png').src).toBe('file://server/share/a.png');
+            window.DIRNAME = 'C:\\笔记';
+            expect(getImageSrc(relative.src).src).toBe('file:///C:/笔记/media/rId9.png');
+        }
+        finally {
+            window.resolveDisplayImage = previous;
+        }
+    });
+
     it('resolves Windows-drive base dirs with forward slashes', () => {
         withDirname('C:\\Users\\me\\docs', () => {
             expect(getImageSrc('assets\\foo.png').src).toBe(

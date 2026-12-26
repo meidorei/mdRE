@@ -1,24 +1,20 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { launchWithMarkdown, focusEditor, enterSourceMode, exitSourceMode } from './helpers'
+import { launchWithMarkdown, focusEditor, enterSourceMode, exitSourceMode, readApplicationMenu } from './helpers'
 
 // #3531 — Paragraph and Format menu commands act on the hidden WYSIWYG engine,
 // so they must be greyed out in source-code mode and re-enabled on return.
 
-const readEnabled = (app: ElectronApplication) =>
-  app.evaluate(({ Menu }) => {
-    const m = Menu.getApplicationMenu()
-    const get = (id: string) => {
-      const i = m?.getMenuItemById(id)
-      return i ? i.enabled : null
-    }
-    return {
-      table: get('tableMenuItem'),
-      heading1: get('heading1MenuItem'),
-      strong: get('strongMenuItem'),
-      emphasis: get('emphasisMenuItem')
-    }
-  })
+const readEnabled = async(app: ElectronApplication) => {
+  const m = await readApplicationMenu(app)
+  const get = (id: string) => m.getMenuItemById(id)?.enabled ?? null
+  return {
+    table: get('tableMenuItem'),
+    heading1: get('heading1MenuItem'),
+    strong: get('strongMenuItem'),
+    emphasis: get('emphasisMenuItem')
+  }
+}
 
 test.describe('paragraph/format menus disabled in source mode (#3531)', () => {
   let app: ElectronApplication

@@ -247,17 +247,19 @@ const search = (): void => {
   const newSearchResult: SearchResult[] = []
   // Keep a handle on the cancellable thenable separately from the chained
   // `.then().catch()` (which is a plain `Promise<void>` and loses `cancel`).
+  const limit = 100
   const cancellable = ripgrepDirectorySearcher.search(directories, keyword.value, {
+    stopAfterPaths: limit + 1,
     didMatch: (res: unknown) => {
       if (canceled || sequence !== searchSequence) return
       const result = res as SearchResult
       if (!newSearchResult.some(item => window.fileUtils.isSamePathSync(item.filePath, result.filePath))) newSearchResult.push(result)
     },
     didSearchPaths: (numPathsFound: unknown) => {
-      if (sequence === searchSequence && !canceled && typeof numPathsFound === 'number' && numPathsFound > 100) {
+      if (sequence === searchSequence && !canceled && typeof numPathsFound === 'number' && numPathsFound > limit) {
         canceled = true
         cancellable.cancel()
-        searchErrorString.value = t('search.searchLimited', { count: 100 })
+        searchErrorString.value = t('search.searchLimited', { count: limit })
       }
     },
 

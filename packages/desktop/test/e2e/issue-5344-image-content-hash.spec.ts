@@ -24,7 +24,11 @@ const PNG = Buffer.from(
 const CHANGED_PNG = Buffer.concat([PNG, Buffer.from('changed')])
 
 const srcInput = '.mu-image-selector input.src'
-const COPIED_IMAGE_LINK = /!\[\]\((assets\/[0-9a-f]{40}\.png)\)/
+// On Windows the original editor escapes the native path separator in
+// Markdown. Keep the platform-specific spelling and the full digest exact.
+const COPIED_IMAGE_LINK = process.platform === 'win32'
+  ? /!\[\]\((assets\\\\[0-9a-f]{40}\.png)\)/
+  : /!\[\]\((assets\/[0-9a-f]{40}\.png)\)/
 
 const insertImageFromPath = async(
   page: Page,
@@ -69,7 +73,7 @@ test.describe('Copy image to the relative assets folder', () => {
 
   test.afterAll(async() => {
     if (app) await app.close()
-    fs.rmSync(sourceDir, { recursive: true, force: true })
+    if (sourceDir) fs.rmSync(sourceDir, { recursive: true, force: true })
   })
 
   test('keeps the earlier asset when the same source path is re-inserted with new content', async() => {

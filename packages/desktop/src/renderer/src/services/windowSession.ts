@@ -1,4 +1,5 @@
 import { requestWindowCheckpoint } from '@/store/checkpoint'
+import { pendingImageWrites } from './imageWrites'
 import { nextTick, watch, type WatchStopHandle } from 'vue'
 import debounce from 'lodash/debounce'
 import type {
@@ -119,8 +120,40 @@ class WindowSession {
       })
     )
     this._stops.push(
+      ipc.on('mt::project-roots-changed', (_event, _snapshot, workspace) => {
+        // A roots-only update keeps the live documents and checkpoint sequence.
+        // Status notifications omit the descriptor. Removing the last root sends null.
+        if (workspace !== undefined) this._workspace = workspace
+      })
+    )
+    this._stops.push(
       ipc.on('mt::state::context-changed', (_event, initialized) => {
         void this._applyInitialization(initialized, true).catch((error) => this._failure(error))
+      })
+    )
+    // During the final native writes, input can precede the next debounced
+    // checkpoint. Keep ordinary typing free of extra IPC and watchers.
+    let stopCloseWatch: (() => void) | undefined
+    this._stops.push(() => stopCloseWatch?.())
+    this._stops.push(
+      ipc.on('mt::state::watch-close', (_event, token) => {
+        stopCloseWatch?.()
+        if (!token) return
+        const cancel = (): void => {
+          stopCloseWatch?.()
+          ipc.send('mt::state::cancel-close', token)
+        }
+        const input = (event: Event): void => {
+          if (event.target instanceof Element && event.target.closest('.mu-editor, .source-code')) cancel()
+        }
+        const events = ['beforeinput', 'input', 'compositionstart', 'paste', 'drop']
+        for (const name of events) document.addEventListener(name, input, true)
+        const stop = watch(() => this._editor.tabs.map(file => file.markdown), cancel)
+        stopCloseWatch = () => {
+          stopCloseWatch = undefined
+          stop()
+          for (const name of events) document.removeEventListener(name, input, true)
+        }
       })
     )
     this._stops.push(
@@ -420,6 +453,8 @@ class WindowSession {
   }
 
   private async _checkpoint(transactionId: string | null): Promise<PersistResult> {
+    const images = pendingImageWrites(this._editor.currentFile?.id)
+    if (images) await images
     if (this._initializing || !this._context) return { status: 'failed', reason: 'stale-context' }
     this._editor.flushActiveEditor()
     await this._captureActiveView()

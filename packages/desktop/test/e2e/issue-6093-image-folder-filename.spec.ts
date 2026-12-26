@@ -4,8 +4,15 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchElectron, waitForEditor } from './helpers'
+import { dropFiles } from '../parity/webview'
 
 const dropImage = async(page: Page, pathname: string): Promise<void> => {
+  if (process.env.MDRE_E2E_WINDOWS_PATH) {
+    const target = await page.locator('.editor-component .mu-content').first().boundingBox()
+    if (!target) throw new Error('Image drop target is unavailable')
+    await dropFiles(page, target.x + 3, target.y + target.height / 2, [pathname])
+    return
+  }
   await page.evaluate(() => {
     const input = document.createElement('input')
     input.type = 'file'

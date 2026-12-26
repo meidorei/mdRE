@@ -1,0 +1,66 @@
+[package]
+name = "mdre"
+version = "0.24.0-dev"
+edition = "2024"
+publish = false
+description = "mdRE Markdown editor for Windows"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+parity-tests = []
+
+[build-dependencies]
+tauri-build = "2.8"
+serde_json = "1"
+
+[dependencies]
+tauri = { version = "2.13", features = ["devtools"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+uuid = { version = "1", features = ["v4"] }
+sha1 = "0.10"
+spellbook = "=0.4.2"
+flate2 = "=1.1.11"
+unicode-segmentation = "=1.14.0"
+sha2 = "0.10"
+url = "2"
+dunce = "1"
+same-file = "1"
+rusty-leveldb = "4"
+encoding_rs = "0.8"
+chardetng = "0.1"
+regex = "1"
+rfd = { version = "0.15", features = ["common-controls-v6"] }
+notify = "8"
+globset = "0.4"
+# Use the matching engine and ignore rules from the bundled ripgrep 15.0.0.
+ignore = "=0.4.24"
+grep-matcher = "=0.1.8"
+grep-regex = "=0.1.14"
+grep-searcher = "=0.1.15"
+base64 = "0.22"
+clipboard-win = "5"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls", "json", "multipart", "gzip"] }
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+  "Win32_Globalization", "Win32_Foundation", "Win32_System_Com", "Win32_System_DataExchange",
+  "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
+  "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_EnhancedStorage",
+  "Win32_System_Console", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Registry", "Win32_System_Threading",
+  "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_IO", "Win32_System_Pipes",
+  "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_UI_HiDpi", "Win32_UI_Controls", "Win32_UI_Accessibility", "Win32_UI_Shell_Common",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Graphics_DirectWrite"
+] }
+
+tempfile = "3"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

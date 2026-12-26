@@ -1,6 +1,7 @@
 import equal from 'deep-equal'
 import { adjustTrailingNewlines } from '@/util/markdown'
 import { prepareReading, applyReadOnly } from '../services/documentMode'
+import { pendingImageWrites } from '../services/imageWrites'
 import bus from '../bus'
 import { getUniqueId, deepClone } from '../util'
 import listToTree, { type ListItem, type TreeNode } from '../util/listToTree'
@@ -21,6 +22,9 @@ import { t } from '../i18n'
 import { scheduleWindowCheckpoint } from './checkpoint'
 import type { IFileState, FileNotification, FileWordCount, LineEnding, PageOptions, TabOptions } from '@shared/types/files'
 import type { SaveDocumentResult } from '@shared/types/ipc'
+
+// Repeated clicks during a local image copy should select the last requested tab.
+const deferredTab = new WeakMap<IFileState, string>()
 
 export interface SessionActions {
   checkpoint(transactionId?: string): Promise<unknown>
@@ -655,6 +659,25 @@ export const useEditorStore = defineStore('editor', {
 
     UPDATE_CURRENT_FILE(currentFile: IFileState): void {
       const oldCurrentFile = this.currentFile
+      if (oldCurrentFile) {
+        deferredTab.delete(oldCurrentFile)
+        const images = pendingImageWrites(oldCurrentFile.id)
+        if (images && oldCurrentFile.id !== currentFile.id && this.tabs.includes(oldCurrentFile)) {
+          const requested = currentFile.id
+          if (!this.tabs.some(tab => tab.id === requested)) {
+            this.tabs.push(currentFile)
+            this.updateTabIdToIndex()
+          }
+          deferredTab.set(oldCurrentFile, requested)
+          void images.then(() => {
+            if (this.currentFile !== oldCurrentFile || deferredTab.get(oldCurrentFile) !== requested) return
+            deferredTab.delete(oldCurrentFile)
+            const next = this.tabs.find(tab => tab.id === requested)
+            if (next) this.UPDATE_CURRENT_FILE(next)
+          })
+          return
+        }
+      }
       let didUpdateCurrentFile = false
       if (oldCurrentFile == null || oldCurrentFile.id !== currentFile.id) {
         const { id, markdown, cursor, history, pathname, scrollTop, blocks, muyaIndexCursor } =
@@ -665,9 +688,11 @@ export const useEditorStore = defineStore('editor', {
           this.flushActiveEditor()
           getSessionActions()?.captureView()
         }
-        window.DIRNAME = pathname ? window.path.dirname(pathname) : ''
         this.currentFile = currentFile
         applyReadOnly(currentFile.readOnly)
+        // Switching to read-only can blur and redraw the outgoing block
+        // synchronously. Keep its base path until the new view is loaded.
+        window.DIRNAME = pathname ? window.path.dirname(pathname) : ''
         this.selectionWordCount = null
         didUpdateCurrentFile = true
         // Slugs belong to the old document; the next selection-change re-seeds.

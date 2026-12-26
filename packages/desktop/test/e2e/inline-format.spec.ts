@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import { launchWithMarkdown, clickMenuById } from './helpers'
+import { windowsSession } from '../parity/specHost'
 
 // Note: applying inline format marks (bold/italic/etc.) requires a live Muya
 // selection driven by user gestures. Setting DOM selection from outside the
@@ -39,9 +40,10 @@ test.describe('Inline format menu wiring', () => {
   for (const id of formatMenuIds) {
     test(`Menu ${id} invokes without crash`, async() => {
       await clickMenuById(app, id)
-      const crashed = await app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()[0].webContents.isCrashed()
-      )
+      const session = windowsSession(app)
+      const crashed = session
+        ? page.isClosed() || session.unhandled.some(error => error.name === 'Crash')
+        : await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isCrashed())
       expect(crashed).toBe(false)
       const editorVisible = await page.locator('.editor-component').isVisible()
       expect(editorVisible).toBe(true)

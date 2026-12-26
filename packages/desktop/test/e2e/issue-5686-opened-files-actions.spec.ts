@@ -2,11 +2,14 @@ import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Locator, Page } from 'playwright'
 import { readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { sessionDialogs } from '../parity/sessionDialogs'
+import { windowsSession } from '../parity/specHost'
 import type { ApplicationState } from '../../src/shared/types/applicationState'
 import {
   expectNoRendererErrors,
   launchElectron,
   launchWithMarkdown,
+  profilePath,
   sendIpcToRenderer,
   waitForEditor
 } from './helpers'
@@ -34,6 +37,25 @@ type PopupItem = { id?: string; enabled?: boolean }
 
 // Resolve native popups through their IPC replies so the tests need no OS menu automation.
 const openMenu = async(app: ElectronApplication, row: Locator, action?: string): Promise<PopupItem[]> => {
+  const windows = windowsSession(app)
+  if (windows) {
+    await windows.page.evaluate(wanted => {
+      const audit = window as unknown as { popupItems: PopupItem[] | null }
+      audit.popupItems = null
+      window.__mdreSpec.mocks.set('mt::menu::popup', raw => {
+        const template = raw as PopupItem[]
+        audit.popupItems = template.map(item => ({
+          id: item.id?.replace(/(?:^|-)(mi-\d+)$/, ''), enabled: item.enabled
+        }))
+        const item = template.find(item => item.id?.startsWith(`${wanted}-mi-`))
+        if (item?.enabled) window.__mdreSpec.dispatch({ channel: 'mt::menu::click', args: [{ id: item.id }] })
+        window.__mdreSpec.dispatch({ channel: 'mt::menu::closed', args: [] })
+      })
+    }, action)
+    await row.click({ button: 'right' })
+    await windows.page.waitForFunction(() => !!(window as unknown as { popupItems: PopupItem[] | null }).popupItems)
+    return windows.page.evaluate(() => (window as unknown as { popupItems: PopupItem[] }).popupItems)
+  }
   await app.evaluate(({ ipcMain }, wanted) => {
     const audit = globalThis as unknown as { popupItems: PopupItem[] | null }
     audit.popupItems = null
@@ -69,9 +91,6 @@ test.describe('#5686 opened files actions', () => {
     app = launched.app
     page = launched.page
     filePath = launched.filePath
-    await app.evaluate(({ dialog }) => {
-      dialog.showMessageBox = async() => ({ response: 1, checkboxChecked: false })
-    })
     for (let i = 0; i < 2; i++) {
       await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, `Draft ${i}\n`)
       await expect(page.locator(rows)).toHaveCount(i + 2)
@@ -110,8 +129,21 @@ test.describe('#5686 opened files actions', () => {
   })
 
   test('copy path and rename target the clicked file with the tab bar hidden', async() => {
+    const windows = windowsSession(app)
+    if (windows) {
+      // Assert the payload at the OS boundary without replacing the user's clipboard.
+      await page.evaluate(() => {
+        window.__mdreSpec.mocks.set('mt::clipboard::write-text', text => {
+          window.__mdreSpec.mocks.set('mt::clipboard::read-text', () => text)
+          return true
+        })
+      })
+    }
     await openMenu(app, page.locator(rows).first(), 'copyPath')
-    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(filePath)
+    const read = () => windows
+      ? page.evaluate(() => window.__mdreSpec.mocks.get('mt::clipboard::read-text')?.())
+      : app.evaluate(({ clipboard }) => clipboard.readText())
+    await expect.poll(read).toBe(filePath)
     await openMenu(app, page.locator(rows).first(), 'renameFile')
     await expect(page.locator('.rename input.search')).toBeVisible()
     await expect(page.locator('.rename input.search')).toHaveValue(basename(filePath))
@@ -119,6 +151,7 @@ test.describe('#5686 opened files actions', () => {
   })
 
   test('close others preserves the clicked inactive file', async() => {
+    await sessionDialogs(app, { choices: [1, 1] })
     await openMenu(app, page.locator(rows).first(), 'closeOtherTabs')
     await expect(page.locator(rows)).toHaveCount(1)
     await expect(page.locator(rows)).toHaveAttribute('title', filePath)
@@ -131,22 +164,10 @@ test.describe('#5686 opened files actions', () => {
     await expect(page.locator(rows)).toHaveCount(2)
     await expect(page.locator(`${rows}.active`)).toHaveAttribute('data-id', active ?? '')
 
-    await app.evaluate(({ dialog }) => {
-      const audit = globalThis as unknown as { closePromptCount: number }
-      audit.closePromptCount = 0
-      dialog.showMessageBox = async() => {
-        audit.closePromptCount++
-        return { response: 2, checkboxChecked: false }
-      }
-    })
+    const dialogs = await sessionDialogs(app, { choices: [2, 1] })
     await page.locator(`${rows}.active`).click({ button: 'middle' })
-    await expect.poll(() => app.evaluate(() =>
-      (globalThis as unknown as { closePromptCount: number }).closePromptCount
-    )).toBe(1)
+    await expect.poll(dialogs.count).toBe(1)
     await expect(page.locator(rows)).toHaveCount(2)
-    await app.evaluate(({ dialog }) => {
-      dialog.showMessageBox = async() => ({ response: 1, checkboxChecked: false })
-    })
     await page.locator(`${rows}.active`).click({ button: 'middle' })
     await expect(page.locator(rows)).toHaveCount(1)
   })
@@ -224,7 +245,7 @@ test.describe('#5686 opened files actions', () => {
     await expect.poll(() => ids(page, rows)).toEqual(finalOrder)
     await expect.poll(() => ids(page, tabs)).toEqual(finalOrder)
 
-    const profile = await app.evaluate(({ app }) => app.getPath('userData'))
+    const profile = await profilePath(app)
     await expect.poll(() => {
       const state = JSON.parse(readFileSync(join(profile, 'state', 'application-state.json'), 'utf8')) as ApplicationState
       return state.session.windows[0].documents.map(document => document.id)

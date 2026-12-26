@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { clickMenuById, launchWithMarkdown, makeRoomForOutline, sendIpcToRenderer, toggleReadingMode } from './helpers'
+import { sizeEditor, clickMenuById, launchWithMarkdown, makeRoomForOutline, sendIpcToRenderer, toggleReadingMode } from './helpers'
 
 const MARKDOWN = '## A\n\n#### B\n\n##### B1\n\n## C\n\n### C1\n\n# D\n\n## D1\n'
 const ALL_LABELS = ['A', 'B', 'B1', 'C', 'C1', 'D', 'D1']
@@ -104,8 +104,7 @@ test('command palette exposes both actions without default shortcuts', async() =
 })
 
 test('floating toolbar stays inside the card and supports keyboard activation', async() => {
-  const win = await app.browserWindow(page)
-  await win.evaluate(window => window.setContentSize(850, 800))
+  await sizeEditor(app, page, 850, 800)
   await clickMenuById(app, 'tocMenuItem')
   await page.mouse.move(800, 500)
   const outline = page.locator('.document-outline')

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { enterSourceMode, exitSourceMode, launchWithMarkdown } from './helpers'
+import { enterSourceMode, exitSourceMode, launchWithMarkdown, openPreferencesWindow } from './helpers'
 
 // More than ten lines, so the old formatter that only labelled line 1 and
 // every tenth line would fail the every-line assertion.
@@ -13,11 +13,7 @@ const setPreference = async(page: Page, prefs: Record<string, unknown>): Promise
 }
 
 const openEditorPreferences = async(app: ElectronApplication): Promise<Page> => {
-  const settingsWindow = app.waitForEvent('window')
-  await app.evaluate(({ ipcMain }) => {
-    ipcMain.emit('app-create-settings-window')
-  })
-  const settings = await settingsWindow
+  const settings = await openPreferencesWindow(app)
   await settings.waitForSelector('.pref-container', { timeout: 15000 })
   await settings.evaluate(() => {
     location.hash = '#/preference/editor'

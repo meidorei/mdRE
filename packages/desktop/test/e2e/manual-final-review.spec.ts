@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication } from 'playwright'
-import type { BaseWindow, MessageBoxOptions } from 'electron'
+import { sessionDialogs } from '../parity/sessionDialogs'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -82,17 +82,7 @@ test('close confirmation identifies named files and untitled drafts before cance
   )
   await page.getByRole('textbox', { name: 'Document', exact: true }).fill('Untitled dirty body')
   const draft = await page.locator('.tabs-container > li').last().getAttribute('aria-label')
-  await app.evaluate(({ dialog }) => {
-    dialog.showMessageBox = async(
-      windowOrOptions: BaseWindow | MessageBoxOptions,
-      options?: MessageBoxOptions
-    ) => {
-      const configuration = (options ?? windowOrOptions) as MessageBoxOptions
-      const audit = globalThis as unknown as { closeDetail: string }
-      audit.closeDetail = configuration.detail ?? ''
-      return { response: 2, checkboxChecked: false }
-    }
-  })
+  const dialogs = await sessionDialogs(app, { choices: [2] })
   await page.evaluate(() => {
     const root = document.querySelector('#app') as Element & {
       __vue_app__: {
@@ -101,12 +91,7 @@ test('close confirmation identifies named files and untitled drafts before cance
     }
     root.__vue_app__.config.globalProperties.$pinia._s.get('editor')?.CLOSE_ALL_TABS()
   })
-  await expect
-    .poll(() => app.evaluate(() => (globalThis as unknown as { closeDetail: string }).closeDetail))
-    .toContain(first)
-  const detail = await app.evaluate(
-    () => (globalThis as unknown as { closeDetail: string }).closeDetail
-  )
-  expect(detail).toContain(draft)
+  await expect.poll(async() => (await dialogs.details())[0]).toContain(first)
+  expect((await dialogs.details())[0]).toContain(draft)
   await expect(page.locator('.tabs-container > li')).toHaveCount(2)
 })

@@ -7,7 +7,8 @@ import {
   expectNoRendererErrors,
   launchWithMarkdown,
   placeCaretInEditor,
-  sendIpcToRenderer
+  sendIpcToRenderer,
+  toggleReadingMode
 } from './helpers'
 
 const DOC = 'Alpha beta gamma\n\nDelta epsilon\n'
@@ -80,6 +81,56 @@ test.describe('Title bar selection word count', () => {
 
     await placeCaretInEditor(page)
     await expect(counter).toHaveText('Words 5')
+    await expectNoRendererErrors(app)
+  })
+
+  test('reopens the statistics panel with the current selection and chosen metric', async() => {
+    const trigger = page.locator('.document-statistics-trigger')
+    const panel = page.locator('.document-statistics-popover')
+    await expect(trigger).toHaveText('Words 5')
+    await trigger.hover()
+    await expect(panel).toBeVisible()
+    await expect(panel.locator('.document-statistics__value').first()).toHaveText('5')
+    await trigger.click()
+    await expect(trigger).toHaveText('Paragraphs 2')
+    await page.mouse.move(2, 200)
+    await expect(panel).toBeHidden()
+    await dragAcrossParagraphs(page, 0, 0)
+    await expect(trigger).toHaveText('Paragraphs 1 / 2')
+    await trigger.hover()
+    await expect(panel).toBeVisible()
+    await expect(panel.locator('.document-statistics__value').first()).toHaveText('3 / 5')
+    await expect(panel.locator('.document-statistics__value').nth(2)).toHaveText('1 / 2')
+    await expect(panel.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+    await expectNoRendererErrors(app)
+  })
+
+  test('hiding the reading switch keeps the selection anchor and lets the reader select text', async() => {
+    const trigger = page.locator('.document-statistics-trigger')
+    await trigger.hover()
+    const panel = page.locator('.document-statistics-popover')
+    await expect(panel).toBeVisible()
+    const control = await panel.locator('.document-statistics__mode-switch').elementHandle()
+    await toggleReadingMode(page)
+    await expect(page.locator('.mu-read-only')).toBeVisible()
+    await expect(panel).toBeHidden()
+    // Chromium anchors the collapsed selection inside the switch on click.
+    // Removing it when the popover closes moves that anchor into the page.
+    expect(await control.evaluate(el => el.isConnected)).toBe(true)
+    if (process.platform === 'win32') {
+      expect(await control.evaluate(el => {
+        const selection = document.getSelection()
+        return selection?.isCollapsed && el.contains(selection.anchorNode)
+      })).toBe(true)
+    }
+    await dragAcrossParagraphs(page, 0, 0)
+    await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe('Alpha beta gamma')
+    await toggleReadingMode(page)
+    await expect(page.locator('.mu-read-only')).toHaveCount(0)
+    await placeCaretInEditor(page)
+    await page.keyboard.press('End')
+    await page.keyboard.type('!')
+    await expect(page.locator('p.mu-paragraph').first()).toHaveText('Alpha beta gamma!')
     await expectNoRendererErrors(app)
   })
 

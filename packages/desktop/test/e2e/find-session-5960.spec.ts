@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { launchWithMarkdown, sendIpcToRenderer, setSourceMarkdown } from './helpers'
+import { sizeEditor, pressHostKey, launchWithMarkdown, sendIpcToRenderer, setSourceMarkdown } from './helpers'
 
 const inputSelector = '.search-bar .search input'
 const markdown = 'first apple apple\n\nmiddle apple apple\n\nlast apple apple\n'
@@ -182,15 +182,11 @@ test.describe('Find session (#5960)', () => {
       store.LISTEN_FOR_EDIT()
       store.LISTEN_FOR_EDIT()
     })
-    const window = await app.browserWindow(page)
+    const mac = process.platform === 'darwin'
     const press = async(previous = false) => {
-      await window.evaluate((window, chord) => {
-        window.webContents.sendInputEvent({ type: 'keyDown', ...chord })
-        window.webContents.sendInputEvent({ type: 'keyUp', ...chord })
-      }, {
-        keyCode: process.platform === 'darwin' ? 'G' : 'F3',
-        modifiers: [...(process.platform === 'darwin' ? ['meta'] : []), ...(previous ? ['shift'] : [])]
-      })
+      await pressHostKey(app, page, mac ? 'G' : 'F3', [
+        ...(mac ? ['meta'] : []), ...(previous ? ['shift'] : [])
+      ])
     }
     await press()
     await expect(counter).toContainText('2 / 6')
@@ -421,8 +417,7 @@ test.describe('Find session (#5960)', () => {
   })
 
   test('rapid Enter navigation reveals the current filler match in a long document', async() => {
-    const window = await app.browserWindow(page)
-    await window.evaluate(window => window.setContentSize(1000, 700))
+    await sizeEditor(app, page, 1000, 700)
     const longDocument = Array.from({ length: 50 }, (_, i) => `Paragraph ${i + 1}: ordinary filler text for scrolling.`).join('\n\n')
     await setSourceMarkdown(page, app, longDocument)
     await placeSelection(page, 0, 0)

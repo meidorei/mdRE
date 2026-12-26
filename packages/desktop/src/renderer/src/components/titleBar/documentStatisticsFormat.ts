@@ -1,10 +1,16 @@
+// Counts change on each edit and selection. Keep just the active locale,
+// including when a bad preference falls back to English.
+let numberFormat: { locale: string; formatter: Intl.NumberFormat } | undefined
+
 export const formatCount = (value: number, locale: string): string => {
-  const safeValue = Number.isFinite(value) ? value : 0
-  try {
-    return new Intl.NumberFormat(locale).format(safeValue)
-  } catch {
-    return new Intl.NumberFormat('en').format(safeValue)
+  if (!numberFormat || numberFormat.locale !== locale) {
+    try {
+      numberFormat = { locale, formatter: new Intl.NumberFormat(locale) }
+    } catch {
+      numberFormat = { locale, formatter: new Intl.NumberFormat('en') }
+    }
   }
+  return numberFormat.formatter.format(Number.isFinite(value) ? value : 0)
 }
 
 export const formatCountPair = (

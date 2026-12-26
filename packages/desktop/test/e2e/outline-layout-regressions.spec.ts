@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import type CodeMirror from 'codemirror'
-import { clickMenuById, enterSourceMode, launchWithMarkdown, sendIpcToRenderer } from './helpers'
+import { sizeEditor, clickMenuById, enterSourceMode, launchWithMarkdown, sendIpcToRenderer } from './helpers'
 
 const MARKDOWN = Array.from({ length: 12 }, (_, index) =>
   `# Section ${index + 1}\n\n${'Wrapped paragraph text for testing layout changes. '.repeat(30)}\n\n`
@@ -13,8 +13,7 @@ test.beforeEach(async() => {
   ;({ app, page } = await launchWithMarkdown(MARKDOWN, { windowLayout: { showSideBar: true },
     preferences: { language: 'en', editorLineWidth: '100%' }
   }))
-  const win = await app.browserWindow(page)
-  await win.evaluate(window => window.setContentSize(1280, 800))
+  await sizeEditor(app, page, 1280, 800)
   await sendIpcToRenderer(app, 'mt::set-view-layout', { sideBarWidth: 280 })
   await expect(page.locator('.document-outline')).toHaveClass(/is-expanded/)
 })
@@ -27,8 +26,7 @@ for (const position of ['left', 'right']) {
       root.__vue_app__.config.globalProperties.$pinia._s.get('layout')!.outlinePosition = tocPosition
     }, position)
     if (position === 'right') await expect(page.locator('.document-outline')).toHaveClass(/is-right/)
-    const win = await app.browserWindow(page)
-    await win.evaluate(window => window.setContentSize(550, 800))
+    await sizeEditor(app, page, 550, 800)
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(550)
     await expect.poll(() => page.locator('.document-body').evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(320)
     const bounds = await page.evaluate(() => {
@@ -49,7 +47,7 @@ for (const position of ['left', 'right']) {
     await expect(page.locator('.document-outline')).toHaveClass(/is-expanded/)
     await enterSourceMode(page, app)
     await expect.poll(() => page.locator('.source-code').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(320)
-    await win.evaluate(window => window.setContentSize(1280, 800))
+    await sizeEditor(app, page, 1280, 800)
     await expect.poll(() => page.locator('.document-outline').evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(219)
     await expect.poll(() => page.locator('.editor-with-tabs > .container').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
   })

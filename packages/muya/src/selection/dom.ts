@@ -140,7 +140,16 @@ export function compareParagraphsOrder(paragraph1: HTMLElement, paragraph2: HTML
     );
 }
 
+interface ITextMeasure {
+    length: number;
+    isBreak: boolean;
+}
+
 export function getTextContent(node: Node, blackList: string[] = []) {
+    return readTextContent(node, blackList);
+}
+
+function readTextContent(node: Node, blackList: string[], measured?: Map<Node, ITextMeasure>): string {
     if (node.nodeType === Node.TEXT_NODE || blackList.length === 0)
         return node.textContent!;
 
@@ -154,10 +163,7 @@ export function getTextContent(node: Node, blackList: string[] = []) {
         return text;
     }
 
-    if (node.nodeType === Node.TEXT_NODE) {
-        text += node.textContent;
-    }
-    else if (
+    if (
         isElement(node)
         && node.classList.contains(`${CLASS_NAMES.MU_INLINE_IMAGE}`)
     ) {
@@ -183,8 +189,10 @@ export function getTextContent(node: Node, blackList: string[] = []) {
         const childNodes = node.childNodes;
 
         for (const n of childNodes)
-            text += getTextContent(n, blackList);
+            text += readTextContent(n, blackList, measured);
     }
+
+    measured?.set(node, { length: text.length, isBreak: text === '\n' });
 
     return text;
 }
@@ -211,9 +219,19 @@ export function getOffsetOfParagraph(node: Node, paragraph: HTMLElement): number
         : offset + getOffsetOfParagraph(node.parentNode!, paragraph);
 }
 
-export function getNodeAndOffset(
+const previewClasses = [CLASS_NAMES.MU_MATH_RENDER, CLASS_NAMES.MU_RUBY_RENDER];
+
+export function getNodeAndOffset(node: Node, offset: number): { node: Node; offset: number } {
+    return locateOffset(node, offset);
+}
+
+// Measuring a child already visits all its descendants. Reuse those lengths
+// while descending to the caret, so deeply nested inline HTML takes one scan.
+// Measurements never outlive this lookup: composition can mutate the DOM.
+function locateOffset(
     node: Node,
     offset: number,
+    measured?: Map<Node, ITextMeasure>,
 ): { node: Node; offset: number } {
     if (node.nodeType === Node.TEXT_NODE) {
         return {
@@ -229,15 +247,24 @@ export function getNodeAndOffset(
 
     for (i = 0; i < len; i++) {
         const child = childNodes[i];
-        const textContent = getTextContent(child, [
-            CLASS_NAMES.MU_MATH_RENDER,
-            CLASS_NAMES.MU_RUBY_RENDER,
-        ]);
-        const textLength = textContent.length;
+        const cached = measured?.get(child);
+        let textLength: number;
+        let isBreak: boolean;
+        if (cached) {
+            textLength = cached.length;
+            isBreak = cached.isBreak;
+        }
+        else {
+            if (!measured && isElement(child) && child.childElementCount)
+                measured = new Map();
+            const text = readTextContent(child, previewClasses, measured);
+            textLength = text.length;
+            isBreak = text === '\n';
+        }
 
         // Fix #1460 - put the cursor at the next text node or element if it can be put at the last of /^\n$/ or the next text node/element.
         if (
-            /^\n$/.test(textContent) && i !== len - 1
+            isBreak && i !== len - 1
                 ? count + textLength > offset
                 : count + textLength >= offset
         ) {
@@ -286,7 +313,7 @@ export function getNodeAndOffset(
                 }
             }
             else {
-                return getNodeAndOffset(child, offset - count);
+                return locateOffset(child, offset - count, measured);
             }
         }
         else {

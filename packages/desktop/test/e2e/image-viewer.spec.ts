@@ -71,11 +71,15 @@ test.describe('image preview (Space-to-preview + Esc close)', () => {
     // unrelated to the viewer feature under test. Clicking the paragraph
     // content span gives the block a live selection so each test starts clean,
     // matching how a real user always has a caret somewhere.
+    // In a 1x1 fixture the resize handles cover the image. Deselect it by
+    // clicking on actual paragraph space before putting the caret back.
+    // The floating image toolbar can cover the first 100px, including
+    // its Delete button. The paragraph centre is outside both controls.
+    await page.locator('.editor-component .mu-paragraph').first().click({ timeout: 5000 })
     await page
       .locator('.editor-component .mu-paragraph-content')
       .first()
       .click({ position: { x: 2, y: 2 }, timeout: 5000 })
-      .catch(() => {})
     await page.waitForTimeout(120)
     await clearRendererErrors(app)
   })

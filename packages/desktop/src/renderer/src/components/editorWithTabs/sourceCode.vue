@@ -18,7 +18,6 @@ import { usePreferencesStore } from '@/store/preferences'
 
 import { registerSourceViewState, documentViewChanged } from '@/services/documentViewState'
 import {
-  findMarkdownHeadingLine,
   getMarkdownHeadingLines,
   scrollSourceEditorToLine
 } from '@/util/sourceModeToc'
@@ -96,11 +95,29 @@ watch([texMathDollars, texMathGfm, texMathSingleBackslash, texMathDoubleBackslas
   editor.value?.setOption('mode', markdownMathMode())
 })
 
-const getMarkdownAndCursor = (cm: CodeMirror.Editor) => {
+// CodeMirror emits cursorActivity for moves, drags and text edits. Reuse the
+// text, statistics and outline until the next mutation. beforeChange runs
+// synchronously for typing, undo, redo, replaceRange and setValue.
+interface SourceSnapshot {
+  markdown: string
+  wordCount?: ReturnType<typeof getWordCount>
+  headings?: number[]
+}
+let snapshot: SourceSnapshot | undefined
+
+const sourceSnapshot = (cm: CodeMirror.Editor, flush = false): SourceSnapshot => {
+  if (flush || !snapshot) {
+    const markdown = cm.getValue()
+    if (snapshot?.markdown !== markdown) snapshot = { markdown }
+  }
+  return snapshot
+}
+
+const getMarkdownAndCursor = (cm: CodeMirror.Editor, flush = true) => {
   let focus = cm.getCursor('head')
   let anchor = cm.getCursor('anchor')
 
-  const markdown: string = cm.getValue()
+  const { markdown } = sourceSnapshot(cm, flush)
   const convertToMuyaCursor = (cursor: CodeMirror.Position) => {
     const line = cm.getLine(cursor.line)
     const preLine = cm.getLine(cursor.line - 1)
@@ -337,9 +354,10 @@ const updateSelectionWordCount = (cm: CodeMirror.Editor) => {
   editorStore.SET_SELECTION_WORD_COUNT(hasSelection ? getWordCount(selectedText) : null)
 }
 
-const saveContent = (cm: CodeMirror.Editor) => {
-  const { cursor, markdown: newMarkdown } = getMarkdownAndCursor(cm)
-  const wordCount = getWordCount(newMarkdown)
+const saveContent = (cm: CodeMirror.Editor, flush = true) => {
+  const { cursor, markdown: newMarkdown } = getMarkdownAndCursor(cm, flush)
+  const cached = sourceSnapshot(cm)
+  const wordCount = cached.wordCount ??= getWordCount(newMarkdown)
   if (!viewDestroyed.value) {
     if (tabId.value) {
       editorStore.LISTEN_FOR_CONTENT_CHANGE({
@@ -355,23 +373,22 @@ const saveContent = (cm: CodeMirror.Editor) => {
   }
 }
 
-let headingMarkdown = ''
-let headingLines: number[] = []
+const headingLines = (cm: CodeMirror.Editor): number[] => {
+  const cached = sourceSnapshot(cm)
+  return cached.headings ??= getMarkdownHeadingLines(cached.markdown)
+}
 
 const setActiveHeadingAtLine = (line: number): void => {
   if (!editor.value) return
-  const markdown = editor.value.getValue()
-  if (markdown !== headingMarkdown) {
-    headingMarkdown = markdown
-    headingLines = getMarkdownHeadingLines(markdown)
+  const headings = headingLines(editor.value)
+  let lo = 0
+  let hi = Math.min(headings.length, editorStore.listToc.length)
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (headings[mid] <= line) lo = mid + 1
+    else hi = mid
   }
-  let slug: string | null = null
-  for (let index = 0; index < editorStore.listToc.length; index++) {
-    const headingLine = headingLines[index] ?? -1
-    if (headingLine < 0 || headingLine > line) break
-    slug = editorStore.listToc[index].slug ?? null
-  }
-  editorStore.SET_ACTIVE_HEADING(slug)
+  editorStore.SET_ACTIVE_HEADING(lo ? editorStore.listToc[lo - 1].slug ?? null : null)
 }
 
 const updateActiveHeadingFromScroll = (): void => {
@@ -388,8 +405,12 @@ const handleScroll = (): void => {
 }
 
 const listenChange = (cm: CodeMirror.Editor) => {
+  cm.on('beforeChange', () => {
+    snapshot = undefined
+    lastSelectionKey = ''
+  })
   cm.on('cursorActivity', (instance: CodeMirror.Editor) => {
-    saveContent(instance)
+    saveContent(instance, false)
     updateSelectionWordCount(instance)
     setActiveHeadingAtLine(instance.getCursor().line)
   })
@@ -402,7 +423,7 @@ const handleScrollToHeader = (slug: unknown) => {
   if (!editor.value) return
   const index = editorStore.listToc.findIndex((item) => item.slug === slug)
   if (index < 0) return
-  const line = findMarkdownHeadingLine(editor.value.getValue(), index)
+  const line = headingLines(editor.value)[index] ?? -1
   if (line < 0) return
   // `.source-code` is the scroll container (CodeMirror renders full-height with
   // viewportMargin: Infinity, so its own scroller never scrolls).
@@ -468,15 +489,31 @@ onMounted(() => {
   updateSelectionWordCount(codeMirrorInstance)
 
   // Pane resizing rewraps lines without triggering CodeMirror's window-resize listener.
+  const wrapper: HTMLElement = codeMirrorInstance.getWrapperElement()
   let measuredWidth = 0
   resizeObserver = new ResizeObserver(([entry]) => {
     const width = entry.contentRect.width
     if (width <= 0 || width === measuredWidth) return
+    const firstLayout = !measuredWidth
     measuredWidth = width
     codeMirrorInstance.refresh()
     updateActiveHeadingFromScroll()
+
+    // A late font can change line heights without a width change. With all
+    // lines rendered, compare the cached scroll height to the actual lines
+    // once, after the fonts used for the first layout have settled.
+    if (firstLayout && document.fonts.status === 'loading') {
+      void document.fonts.ready.then(() => {
+        if (viewDestroyed.value || editor.value !== codeMirrorInstance) return
+        const lines = wrapper.querySelector<HTMLElement>('.CodeMirror-lines')
+        const sizer = wrapper.querySelector<HTMLElement>('.CodeMirror-sizer')
+        if (!lines || !sizer || Math.abs(parseFloat(sizer.style.minHeight) - lines.offsetHeight) <= 1) return
+        codeMirrorInstance.refresh()
+        updateActiveHeadingFromScroll()
+      })
+    }
   })
-  resizeObserver.observe(codeMirrorInstance.getWrapperElement())
+  resizeObserver.observe(wrapper)
 
   releaseViewState = registerSourceViewState({
     documentId: () => tabId.value,

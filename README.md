@@ -2,9 +2,11 @@
 
 # mdRE
 
-mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按需切到源码查看 Markdown。两种模式编辑同一份文件。项目面向 Windows、macOS 和 Linux，界面默认使用简体中文。
+mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按需切到源码查看 Markdown。两种模式编辑同一份文件，界面默认使用简体中文。
 
-[用户指南](docs/user/README.md) · [Markdown 语法](docs/user/MARKDOWN_SYNTAX.md) · [开发指南](docs/DEVELOPMENT.md) · [架构与数据流](docs/ARCHITECTURE.md) · [项目交接](docs/HANDOFF.md)
+**本分支继续开发 Windows x64 的 Tauri 2 + Rust 版。** Rust 已接管桌面窗口、文件、会话恢复与工作区搜索。页面沿用 Vue 3 和 Pinia，正文仍由 Muya 编辑，源码模式仍用 CodeMirror。后续迁移以保持现有功能、布局、快捷键和文档兼容性为前提。原 Electron 版保留用于对照和回退。
+
+[用户指南](docs/user/README.md) · [Markdown 语法](docs/user/MARKDOWN_SYNTAX.md) · [Windows 构建](packages/desktop/src-tauri/README.md) · [工程文档](#工程文档) · [重构交接](docs/HANDOFF.md)
 
 ## 写作与阅读
 
@@ -15,26 +17,47 @@ mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按�
 
 第一次使用可从[新建一份笔记](docs/user/README.md#新建一份笔记)开始。迁移、备份或使用解压版时，先看[应用数据目录](docs/user/APPLICATION_DATA_DIRECTORY.md)和[便携模式](docs/user/PORTABLE.md)。应用内的“帮助 → 用户指南”和“帮助 → Markdown 参考”可离线打开。
 
-## 从源码运行
+## 选择运行版本
 
-工作区要求 Node.js ≥ 22.12.0，根 [package.json](package.json) 指定 `pnpm@10.33.4`。在依赖、Electron 和原生模块已就绪的仓库根目录运行以下命令。
+**试用 Windows x64 新版**　已有产物时，运行 `dist/mdRE-Tauri-win-x64/mdre.exe`，或将 `mdRE-Tauri-<版本>-win-x64-portable.zip` 完整解压到新目录。保留同目录的 `WebView2Loader.dll` 和 `resources/`。运行需要 WebView2。首启前退出旧版，按[资料迁移说明](docs/user/APPLICATION_DATA_DIRECTORY.md#从-electron-版迁移到-rust-版)确认资料来源。两版各自保存设置和草稿，已保存的 Markdown 文档仍指向原文件。
+
+**从源码构建 Rust 版**　在已备好工作区依赖、隔离编译工具和随包资源的 Windows 机器上，从仓库根目录执行以下命令。参数表示只生成可运行目录。
+
+```powershell
+node packages/desktop/src-tauri/scripts/windows.mjs --no-installer --no-zip
+```
+
+生成 x64 安装包和 ZIP 用 `pnpm run build:tauri`。工具路径、缺少依赖时的处理和隔离测试见 [Rust 桌面说明](packages/desktop/src-tauri/README.md#构建)。
+
+**运行 Electron 对照版**　`pnpm run dev`、`pnpm run build` 和 `pnpm run build:win` 仍走 Electron。原版支持 Windows、macOS 和 Linux。在依赖、Electron 和原生模块已就绪的仓库根目录运行以下命令。
 
 ```sh
 pnpm run dev
 ```
 
-新检出或缺少依赖时，先阅读[环境与依赖](docs/DEVELOPMENT.md#环境与依赖)。安装脚本涉及 Electron 下载、补丁和原生模块重建。桌面测试、Muya 测试与平台打包分别见[开发指南](docs/DEVELOPMENT.md)。
+工作区要求 Node.js ≥ 22.12.0，根 [package.json](package.json) 指定 `pnpm@10.33.4`。新检出或缺少依赖时，先阅读[环境与依赖](docs/DEVELOPMENT.md#环境与依赖)。安装脚本涉及 Electron 下载、补丁和原生模块重建。
 
-## 代码与文档
+## 工程文档
 
-| 入口                                                         | 适合查找的内容                                                            |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| [桌面应用](packages/desktop/)                                | Electron 主进程、preload、Vue 3 界面、CodeMirror 源码模式、文件与窗口管理 |
-| [Muya 编辑引擎](packages/muya/README.md)                     | 所见即所得编辑、Markdown 转换、事务、选区、历史、浮动工具                 |
-| [开发约定](AGENTS.md) · [Muya 约定](packages/muya/AGENTS.md) | 修改边界、代码风格、按风险验证                                            |
-| [项目交接](docs/HANDOFF.md)                                  | 最近变更、复现入口、已验证范围和接手检查项                                |
-| [上游归档](archive/marktext/)                                | MarkText 历史资料，当前构建与行为以工作区代码为准                         |
+| 文档                                                                                    | 用途                                                 |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| [需求规格](docs/REQUIREMENTS.md)                                                        | 重构目标、范围、功能与质量要求                       |
+| [架构与数据流](docs/ARCHITECTURE.md)                                                    | 设计决策、桌面接口、状态归属与失败处理               |
+| [开发指南](docs/DEVELOPMENT.md) · [Rust 构建说明](packages/desktop/src-tauri/README.md) | 环境、构建、调试、测试命令和打包                     |
+| [测试与验收](docs/TESTING.md)                                                           | 需求到实现及测试的对应关系、性能目标、实测记录与缺口 |
+| [重构交接](docs/HANDOFF.md)                                                             | 当前分支、工作区基线、最近验证和下一项可复现的问题   |
+
+## 源码入口
+
+| 入口                                                                                                    | 适合查找的内容                                            |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| [Rust 宿主](packages/desktop/src-tauri/src/) · [Windows 适配](packages/desktop/src/renderer/src/host/)  | 窗口、文件、迁移、搜索、菜单、系统集成                    |
+| [共享界面](packages/desktop/src/renderer/src/) · [桌面接口](packages/desktop/src/shared/host/bridge.ts) | Vue 3 页面、标签、源码模式、两套宿主共用的调用契约        |
+| [Electron 主进程](packages/desktop/src/main/) · [preload](packages/desktop/src/preload/index.ts)        | 原版实现、菜单模板、快捷键定义和行为对照                  |
+| [Muya 编辑引擎](packages/muya/README.md)                                                                | 所见即所得编辑、Markdown 转换、事务、选区、历史、浮动工具 |
+| [开发约定](AGENTS.md) · [Muya 约定](packages/muya/AGENTS.md)                                            | 修改边界、代码风格、按风险验证                            |
+| [上游归档](archive/marktext/)                                                                           | MarkText 历史资料，当前构建与行为以工作区代码为准         |
 
 ## 许可证
 
-项目沿用 [MIT 许可证](LICENSE)。第三方组件许可见[随包清单](packages/desktop/build/THIRD-PARTY-LICENSES.txt)。
+项目沿用 [MIT 许可证](LICENSE)。Rust 构建在[基础许可清单](packages/desktop/build/THIRD-PARTY-LICENSES.txt)上补入随包依赖信息，见成品中的 `resources/THIRD-PARTY-LICENSES.txt` 及词典、Pandoc 目录。

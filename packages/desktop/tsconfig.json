@@ -17,6 +17,8 @@
     "src/renderer/**/*.ts",
     "test/**/*.ts",
     "electron.vite.config.ts",
+    "renderer.vite.config.ts",
+    "tauri.vite.config.ts",
     "vitest.config.ts",
     "playwright.config.ts"
   ],

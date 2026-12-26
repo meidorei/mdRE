@@ -12,6 +12,9 @@ declare global {
         // non-desktop / headless contexts (the resolver then leaves relative
         // paths untouched rather than producing a broken `file://`).
         DIRNAME?: string;
+        // Optional host mapping for display only. Clipboard and Markdown
+        // serialization keep the original local resource URL.
+        resolveDisplayImage?: (url: string) => string;
     }
 
     // eslint-disable-next-line ts/naming-convention

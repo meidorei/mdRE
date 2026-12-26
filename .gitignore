@@ -4,6 +4,8 @@ dist
 out
 packages/*/out
 packages/*/dist
+packages/desktop/src-tauri/target/
+packages/desktop/src-tauri/gen/
 .DS_Store
 .eslintcache
 *.log*

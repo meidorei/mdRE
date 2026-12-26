@@ -204,6 +204,7 @@ declare global {
     rgPath: string
     // Set by the legacy editor store at runtime; consumed by muya internals.
     DIRNAME: string
+    resolveDisplayImage?: (url: string) => string
     marktext?: {
       env?: { windowId: number; [key: string]: unknown }
       initialState?: {

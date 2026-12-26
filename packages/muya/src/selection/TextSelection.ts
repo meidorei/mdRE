@@ -390,17 +390,13 @@ class TextSelection {
 
         if (!(anchorParagraph instanceof Node) || !(focusParagraph instanceof Node))
             return;
-        const { node: anchorNode, offset: anchorOffset } = getNodeAndOffset(
-            anchorParagraph,
-            anchor.offset,
-        );
-        const { node: focusNode, offset: focusOffset } = getNodeAndOffset(
-            focusParagraph,
-            focus.offset,
-        );
+        const start = getNodeAndOffset(anchorParagraph, anchor.offset);
+        const end = anchorParagraph === focusParagraph && anchor.offset === focus.offset
+            ? start
+            : getNodeAndOffset(focusParagraph, focus.offset);
 
-        this._select(anchorNode, anchorOffset);
-        this._setFocus(focusNode, focusOffset);
+        this._select(start.node, start.offset);
+        this._setFocus(end.node, end.offset);
     }
 }
 

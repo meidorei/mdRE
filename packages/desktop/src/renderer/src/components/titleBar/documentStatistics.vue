@@ -3,9 +3,11 @@
     v-model:visible="visible"
     trigger="hover"
     placement="bottom-end"
+    :persistent="hasOpened"
     :width="280"
     :show-arrow="false"
     popper-class="document-statistics-popover"
+    @before-enter="retainPanel"
     @show="refreshFileInfo"
   >
     <template #reference>
@@ -149,6 +151,14 @@ const METRIC_CONFIG: Record<StatMetric, MetricConfig> = {
 }
 
 const visible = ref(false)
+const hasOpened = ref(false)
+
+// Mount lazily, then keep the switch that owns the collapsed selection when
+// the reader dismisses this popover. Removing it moves the anchor into <body>.
+const retainPanel = (): void => {
+  hasOpened.value = true
+}
+
 const activeMetric = ref<StatMetric>(loadStatMetric())
 const fileInfo = ref<{ createdAt: number | null; modifiedAt: number | null } | null>(null)
 let fileInfoRequest = 0

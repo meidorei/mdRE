@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
-import type { ElectronApplication } from 'playwright'
 import {
   clearRendererErrors,
   enterSourceMode,
   launchWithMarkdown,
+  reportExternalChange,
   sendIpcToRenderer,
   waitForRendererError
 } from './helpers'
@@ -38,30 +38,6 @@ matrix() {
 
 matrix
 `
-
-const reportExternalChange = async(
-  app: ElectronApplication,
-  pathname: string,
-  markdown: string
-): Promise<void> => {
-  await sendIpcToRenderer(app, 'mt::update-file', {
-    type: 'change',
-    change: {
-      pathname,
-      mtimeMs: 1,
-      data: {
-        markdown,
-        filename: 'note.md',
-        pathname,
-        encoding: { encoding: 'utf8', hasBOM: false },
-        lineEnding: 'lf',
-        adjustLineEndingOnSave: false,
-        trimTrailingNewline: 1,
-        isMixedLineEndings: false
-      }
-    }
-  })
-}
 
 test('Issue #4921: source-mode updates preserve CodeMirror line-tree identity', async() => {
   const { app, page, filePath } = await launchWithMarkdown('initial\n', {

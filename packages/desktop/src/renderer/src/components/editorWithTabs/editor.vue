@@ -126,6 +126,7 @@ import bus from '@/bus'
 import { DEFAULT_EDITOR_FONT_FAMILY, DEFAULT_CODE_FONT_FAMILY } from '@/config'
 import notice from '@/services/notification'
 import { beforeImageDrop } from '@/services/imageDrop'
+import { trackImageWrite } from '@/services/imageWrites'
 import Printer from '@/services/printService'
 import { SpellcheckerLanguageCommand } from '@/commands'
 import { SpellChecker } from '@/spellchecker'
@@ -284,14 +285,29 @@ let scrollHandler: ((e: Event) => void) | null = null
 // Keep engine undo history per tab; the store uses a separate save-tracking history shape.
 const engineHistoryByTab = new Map<string, ISerializedHistory>()
 
+// Muya owns the live tab's history. Only take a deep snapshot before
+// setContent clears it. A single source-mode edit can put the entire
+// document in an undo entry, which must not be cloned on every keypress.
+const captureOutgoingHistory = (): void => {
+  if (!editor.value || !renderedDocumentId || !tabs.value.some(tab => tab.id === renderedDocumentId)) return
+  const history = editor.value.getHistory()
+  if (history.stack.undo.length || history.stack.redo.length) {
+    engineHistoryByTab.set(renderedDocumentId, history)
+  } else {
+    engineHistoryByTab.delete(renderedDocumentId)
+  }
+}
+
 const headingFoldsByTab = new Map<string, { markdown: string; folds: IHeadingFoldState[] }>()
 
 const captureHeadingFolds = (): void => {
   if (!editor.value || !renderedDocumentId || !tabs.value.some(tab => tab.id === renderedDocumentId)) return
-  headingFoldsByTab.set(renderedDocumentId, {
-    markdown: editor.value.getMarkdown(),
-    folds: editor.value.getHeadingFoldState()
-  })
+  const folds = editor.value.getHeadingFoldState()
+  if (folds.length === 0) {
+    headingFoldsByTab.delete(renderedDocumentId)
+    return
+  }
+  headingFoldsByTab.set(renderedDocumentId, { markdown: editor.value.getMarkdown(), folds })
 }
 
 // Capture the WYSIWYG caret before source mode moves DOM focus into CodeMirror.
@@ -913,8 +929,12 @@ const imageAction = async (
 // desktop's `imageAction(image, id, alt)`. The engine handles a single inline
 // image edit (no `id` round-trip / source-mode bus event), so we pass `null`
 // for `id`.
-const muyaImageAction = (state: { src: string; alt?: string; title?: string }): Promise<string> =>
-  imageAction(state.src, null, state.alt ?? '')
+const muyaImageAction = (state: { src: string; alt?: string; title?: string }): Promise<string> => {
+  const id = currentFile.value?.id
+  const result = imageAction(state.src, null, state.alt ?? '')
+  // Don't tie a mode change to a remote uploader, which may require user input.
+  return id && imageInsertAction.value !== 'upload' ? trackImageWrite(id, result) : result
+}
 
 const imagePathPicker = () => {
   return editorStore.ASK_FOR_IMAGE_PATH()
@@ -1462,6 +1482,8 @@ const setMarkdownToEditor = (payload: unknown) => {
   const { id, markdown: newMarkdown, cursor: newCursor } = (payload ?? {}) as FileLoadedPayload
   if (editor.value) {
     captureHeadingFolds()
+    captureOutgoingHistory()
+    if (id) engineHistoryByTab.delete(id)
     // `setContent` resets the document and clears the undo history; only set a
     // cursor afterwards (a freshly-opened file has no history to restore).
     editor.value.setContent(newMarkdown ?? '')
@@ -1546,11 +1568,8 @@ const handleFileChange = (payload: unknown) => {
       loadingContent = true
       try {
         editor.value.replaceContent(newMarkdown, preSourceModeSelection)
-        if (id) {
-          engineHistoryByTab.set(id, editor.value.getHistory())
-          if (currentFile.value?.id === id)
-            currentFile.value.history = makeSyntheticHistory(id, newMarkdown)
-        }
+        if (id && currentFile.value?.id === id)
+          currentFile.value.history = makeSyntheticHistory(id, newMarkdown)
       } finally {
         loadingContent = false
       }
@@ -1567,7 +1586,6 @@ const handleFileChange = (payload: unknown) => {
       loadingContent = true
       try {
         editor.value.replaceContent(newMarkdown)
-        if (id) engineHistoryByTab.set(id, editor.value.getHistory())
       } finally {
         loadingContent = false
       }
@@ -1576,7 +1594,8 @@ const handleFileChange = (payload: unknown) => {
         applyCursor(editor.value, newCursor)
       }
     } else {
-      // setContent clears history; restore this tab’s engine history after replacing its document.
+      // Restore the incoming history after replacing the document.
+      captureOutgoingHistory()
       editor.value.setContent(newMarkdown)
       // Tab switch swaps content without firing `json-change`, so re-seed the
       // TOC (otherwise returning to an open tab keeps the other tab's TOC).
@@ -1585,23 +1604,23 @@ const handleFileChange = (payload: unknown) => {
         applyCursor(editor.value, newCursor)
       } else if (isIndexCursor(muyaIndexCursor)) {
         // Source-mode handoff for a tab the engine has no history for (e.g.
-        // first interaction after load): fall back to a caret-only remap. The
-        // engine runs its own setContent dance internally, so restore the
-        // history after.
+        // first interaction after load): fall back to a caret-only remap.
         editor.value.setCursorByOffset(muyaIndexCursor)
       }
       const savedEngineHistory = id ? engineHistoryByTab.get(id) : undefined
-      if (savedEngineHistory) {
+      if (id && savedEngineHistory) {
         editor.value.setHistory(savedEngineHistory)
+        engineHistoryByTab.delete(id)
       }
       // Seed new trackers before edits; retain existing content IDs when switching back to a tab.
       if (id) {
-        getSyntheticHistory(id, editor.value.getMarkdown())
-      }
-      const savedFolds = id ? headingFoldsByTab.get(id) : undefined
-      // Paths are valid only for the captured document, including after source edits or disk reloads.
-      if (savedFolds?.markdown === editor.value.getMarkdown()) {
-        editor.value.setHeadingFoldState(savedFolds.folds)
+        const savedFolds = headingFoldsByTab.get(id)
+        if (savedFolds || !syntheticHistoryByTab.has(id)) {
+          const baseline = editor.value.getMarkdown()
+          getSyntheticHistory(id, baseline)
+          // Paths are valid only for the captured document, including after source edits or disk reloads.
+          if (savedFolds?.markdown === baseline) editor.value.setHeadingFoldState(savedFolds.folds)
+        }
       }
     }
   } else if (newCursor) {
@@ -1932,9 +1951,6 @@ onMounted(() => {
     const markdown = editor.value.getMarkdown()
     renderedDocumentId = id
     renderedMarkdown = markdown
-    // Persist engine undo history separately from content-based save tracking.
-    const engineHistory = editor.value.getHistory()
-    engineHistoryByTab.set(id, engineHistory)
     editorStore.LISTEN_FOR_CONTENT_CHANGE({
       id,
       markdown,
@@ -1943,8 +1959,7 @@ onMounted(() => {
       // Synthetic, desktop-shaped history so the store's save/dirty tracking
       // keeps working (the engine history shape is incompatible).
       history: makeSyntheticHistory(id, markdown),
-      toc: editor.value.getTOC(),
-      blocks: editor.value.getState()
+      toc: editor.value.getTOC()
     })
   })
 
@@ -2177,6 +2192,15 @@ onBeforeUnmount(() => {
 .editor-component .mu-container {
   padding-top: 20px;
   padding-bottom: 100vh;
+}
+
+@media screen {
+  /* Keep table cells in the document's own stacking context so Chromium
+     can reuse its paint records when the scroll bar changes. This leaves
+     the full document laid out for selection, search and scroll restoration. */
+  .editor-component .mu-container:has(> figure.mu-table) {
+    isolation: isolate;
+  }
 }
 
 .typewriter .editor-component {

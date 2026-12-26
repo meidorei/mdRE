@@ -1,13 +1,15 @@
 import type { Muya } from '@muyajs/core'
 import type Content from '@muyajs/core/block/base/content'
 import type { ElectronApplication, Page } from 'playwright'
-import { _electron } from 'playwright'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import {
   expectNoRendererErrors,
-  getElectronPath,
+  clickMenuByLabel,
+  launchElectron,
+  pressHostKey as press,
+  profilePath,
   launchWithMarkdown,
   waitForEditor,
   waitForMenuReady
@@ -47,26 +49,6 @@ async function saveBindings(page: Page, bindings: Record<string, string>) {
   ).toBe(true)
 }
 
-// Exercises Electron's dispatcher; injected events do not test OS-reserved shortcuts.
-async function press(app: ElectronApplication, page: Page, key: string, modifiers: string[]) {
-  const win = await app.browserWindow(page)
-  await win.evaluate(
-    (window, chord) => {
-      window.webContents.sendInputEvent({
-        type: 'keyDown',
-        keyCode: chord.key,
-        modifiers: chord.modifiers
-      })
-      window.webContents.sendInputEvent({
-        type: 'keyUp',
-        keyCode: chord.key,
-        modifiers: chord.modifiers
-      })
-    },
-    { key, modifiers }
-  )
-}
-
 test.describe('host-owned keybindings', () => {
   let app: ElectronApplication
   let page: Page
@@ -84,8 +66,6 @@ test.describe('host-owned keybindings', () => {
     try {
       await expectNoRendererErrors(app)
     } finally {
-      // Restarted instances bypass launchElectron's prompt-free cleanup wrapper.
-      await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
       await app.close()
     }
   })
@@ -191,16 +171,12 @@ test.describe('host-owned keybindings', () => {
   test('saved custom bindings persist across restart and reach another editor window', async() => {
     const bindings = { 'format.strong': `${primary}+Shift+7`, 'format.inline-code': '' }
     await saveBindings(page, bindings)
-    const profile = await app.evaluate(({ app }) => app.getPath('userData'))
+    const profile = await profilePath(app)
     expect(JSON.parse(readFileSync(join(profile, 'keybindings.json'), 'utf8'))).toEqual(bindings)
     await app.close()
-    app = await _electron.launch({
-      executablePath: getElectronPath(),
-      cwd: resolve(__dirname, '../..'),
-      args: [resolve(__dirname, '../..'), '--user-data-dir', profile],
-      env: { ...process.env, MARKTEXT_ERROR_INTERACTION: '1' }
-    })
-    page = await app.firstWindow()
+    const restarted = await launchElectron([], { userDataDir: profile, suppressErrorDialog: true })
+    app = restarted.app
+    page = restarted.page
     await waitForEditor(page)
     await waitForMenuReady(app)
     await selectText(page)
@@ -216,13 +192,7 @@ test.describe('host-owned keybindings', () => {
     await expect.poll(() => markdown(page)).toBe('**audit**\n')
 
     const nextWindow = app.waitForEvent('window')
-    await app.evaluate(({ Menu }) => {
-      const item = Menu.getApplicationMenu()!
-        .items.flatMap((entry) => entry.submenu?.items ?? [])
-        .find((entry) => entry.label === 'New Window')
-      if (!item) throw new Error('New Window menu item is missing')
-      item.click()
-    })
+    await clickMenuByLabel(app, 'New Window')
     const second = await nextWindow
     await waitForEditor(second)
     await selectText(second)
@@ -244,7 +214,7 @@ test.describe('host-owned keybindings', () => {
   test('Preferences autosaves shifted digits, unbinding and restoring defaults', async() => {
     await selectText(page)
     const settingsWindow = app.waitForEvent('window')
-    await app.evaluate(({ ipcMain }) => ipcMain.emit('app-create-settings-window', 'keybindings'))
+    await page.evaluate(() => window.electron.ipcRenderer.send('mt::open-setting-window'))
     const settings = await settingsWindow
     await settings.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click()
     await expect(settings.locator('.pref-keybindings .footer').getByRole('button', {
@@ -264,7 +234,7 @@ test.describe('host-owned keybindings', () => {
       'title',
       `Emphasize\n${label('7')}`
     )
-    const stored = await app.evaluate(({ app }) => app.getPath('userData'))
+    const stored = await profilePath(app)
     expect(
       JSON.parse(readFileSync(join(stored, 'keybindings.json'), 'utf8'))['format.strong']
     ).toBe(recorded)
@@ -309,7 +279,7 @@ test.describe('host-owned keybindings', () => {
   test('Preferences rejects a shifted chord equivalent to a literal-symbol binding', async() => {
     await saveBindings(page, { 'format.emphasis': `${primary}+Plus` })
     const settingsWindow = app.waitForEvent('window')
-    await app.evaluate(({ ipcMain }) => ipcMain.emit('app-create-settings-window'))
+    await page.evaluate(() => window.electron.ipcRenderer.send('mt::open-setting-window'))
     const settings = await settingsWindow
     await settings.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click()
     const bold = settings.locator('.shortcut-row').filter({

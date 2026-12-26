@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchElectron, sendIpcToRenderer } from './helpers'
+import { requestQuit } from '../parity/sessionDialogs'
 
 for (const target of ['session', 'file'] as const) {
   test(`#5412: hidden sidebar remains hidden when reopening ${target}`, async() => {
@@ -28,7 +29,7 @@ for (const target of ['session', 'file'] as const) {
       await expect.poll(() => state().session.windows[0].layout.sidebar.visible).toBe(false)
       const previousId = state().session.windows[0].id
       const closed = first.app.waitForEvent('close')
-      await first.app.evaluate(({ app }) => app.quit()).catch(() => {})
+      await requestQuit(first.app)
       await closed
       running = null
       const reopened = await launchElectron(target === 'session' ? [] : [file], {

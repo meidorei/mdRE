@@ -677,6 +677,10 @@ export class Editor {
         this.selection.cancel();
         this.isUpdating = true;
         try {
+            // The host may already have switched the resource directory.
+            // The old tree is about to be discarded. Blurring its active
+            // block would repaint inline images against the incoming path.
+            this._activeContentBlock = null;
             this.selection.clear();
             this._inputSelection = undefined;
             this._isComposing = false;

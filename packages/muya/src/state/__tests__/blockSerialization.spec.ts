@@ -263,6 +263,29 @@ describe('stateToMarkdown — table edge cases', () => {
 });
 
 describe('muya getMarkdown — ordered list source markers', () => {
+    it('serializes the committed tree without mutating lists, tables or nested content', () => {
+        const md = '1. One\n1. Two\n   - Three\n\n> Quote\n\n| A | B |\n| --- | ---: |\n| x | y |\n';
+        const muya = bootMuya(md);
+        const state = muya.editor.jsonState;
+        const before = state.getState();
+        const expected = state.getMarkdownFromState(state.getState());
+        const freeze = (value: unknown): void => {
+            if (value && typeof value === 'object') {
+                Object.freeze(value);
+                Object.values(value).forEach(freeze);
+            }
+        };
+        freeze(state.rawState);
+        const clone = vi.spyOn(state, 'getState');
+        expect(muya.getMarkdown()).toBe(expected);
+        expect(muya.getMarkdown()).toBe(expected);
+        expect(clone).not.toHaveBeenCalled();
+        expect(state.rawState).toEqual(before);
+        const copy = muya.getState();
+        copy.length = 0;
+        expect(state.rawState).toEqual(before);
+    });
+
     // `getMarkdown` serializes the JSON state, which only sees block metadata
     // once an edit re-inserts the list from `block.getState()` (as toggling a
     // loose list or indenting does). Replacing the list with its clone forces

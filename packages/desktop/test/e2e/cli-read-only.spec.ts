@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import {
+  forwardFrom,
+  readApplicationMenu,
   getMarkdownContent,
   launchElectron,
   launchWithMarkdown,
@@ -36,13 +38,7 @@ test('--read-only opens every CLI file in reading mode without writing', async()
     await page.waitForTimeout(1200)
     expect(readFileSync(firstPath, 'utf8')).toBe('first\n')
     await expect(page.locator('.tabs-container li.unsaved')).toHaveCount(0)
-    await expect
-      .poll(() =>
-        app.evaluate(
-          ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('readOnlyModeMenuItem')?.checked
-        )
-      )
-      .toBe(true)
+    await expect.poll(async() => (await readApplicationMenu(app)).getMenuItemById('readOnlyModeMenuItem')?.checked).toBe(true)
 
     await page.locator('.tabs-container > li').filter({ hasText: 'second.md' }).click()
     await expect(page.locator('.mu-read-only')).toBeVisible()
@@ -53,7 +49,7 @@ test('--read-only opens every CLI file in reading mode without writing', async()
     await typeIntoEditor(page, ' editable')
     await expect(page.locator('.tabs-container li.unsaved')).toHaveCount(1)
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
     rmSync(directory, { recursive: true, force: true })
   }
 })
@@ -66,17 +62,7 @@ test('--read-only locks an existing writable tab without dropping its dirty buff
     await typeIntoEditor(page, ' retained edit')
     await expect(page.locator('.tabs-container li.unsaved')).toHaveCount(1)
 
-    await app.evaluate(
-      ({ app }, payload) => {
-        app.emit('second-instance', {}, payload.argv, payload.workingDirectory, {
-          argv: payload.argv
-        })
-      },
-      {
-        argv: ['marktext', '--read-only', path.basename(filePath)],
-        workingDirectory: path.dirname(filePath)
-      }
-    )
+    await forwardFrom(app, path.dirname(filePath), '--read-only', path.basename(filePath))
 
     await expect(page.locator('.mu-read-only')).toBeVisible()
     await expect(page.locator('.tabs-container > li')).toHaveCount(1)
@@ -87,7 +73,7 @@ test('--read-only locks an existing writable tab without dropping its dirty buff
     await page.waitForTimeout(200)
     expect(readFileSync(filePath, 'utf8')).toBe('original\n')
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
@@ -96,17 +82,7 @@ test('--new-window --read-only combines both options on second-instance', async(
   const secondPath = path.join(path.dirname(filePath), 'second.md')
   writeFileSync(secondPath, 'second\n')
   try {
-    await app.evaluate(
-      ({ app }, payload) => {
-        app.emit('second-instance', {}, payload.argv, payload.workingDirectory, {
-          argv: payload.argv
-        })
-      },
-      {
-        argv: ['marktext', '--new-window', '--read-only', 'second.md'],
-        workingDirectory: path.dirname(filePath)
-      }
-    )
+    await forwardFrom(app, path.dirname(filePath), '--new-window', '--read-only', 'second.md')
 
     await expect.poll(() => app.windows().length).toBe(2)
     const secondPage = app.windows().find((window) => window !== page)
@@ -115,7 +91,7 @@ test('--new-window --read-only combines both options on second-instance', async(
     await expect(secondPage.locator('.mu-read-only')).toBeVisible()
     await expect(secondPage.locator('.tabs-container > li')).toHaveCount(1)
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
@@ -131,7 +107,7 @@ test('--read-only does not create a named buffer for a missing file', async() =>
     expect((await getMarkdownContent(page, app)).trim()).toBe('')
     expect(existsSync(missingPath)).toBe(false)
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
     rmSync(directory, { recursive: true, force: true })
   }
 })

@@ -1,11 +1,14 @@
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { _electron, type ElectronApplication, type Page } from 'playwright'
+import type { ElectronApplication, Page } from 'playwright'
+import type { ApplicationState } from '../../src/shared/types/applicationState'
+import { chooseFolders } from '../parity/sessionDialogs'
+import { windowsSession } from '../parity/specHost'
 import {
   expectNoRendererErrors,
-  getElectronPath,
   launchElectron,
   sendIpcToRenderer
 } from './helpers'
@@ -14,7 +17,7 @@ test('multi-folder sidebar completes add, search, remove and restore (#2222)', a
   test.setTimeout(90000)
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-multi-folder-'))
   const directories = ['work/notes', 'personal/notes', 'third'].map((name) =>
-    path.join(fixture, name)
+    path.join(fixture, 'workspace-fixtures', name)
   )
   for (const directory of directories) {
     fs.mkdirSync(path.join(directory, 'nested'), { recursive: true })
@@ -24,7 +27,9 @@ test('multi-folder sidebar completes add, search, remove and restore (#2222)', a
   let app: ElectronApplication | undefined
   let page: Page
   try {
-    const launched = await launchElectron([directories[0]], { windowLayout: { showSideBar: true },
+    const launched = await launchElectron([directories[0]], {
+      userDataDir: fixture,
+      windowLayout: { showSideBar: true },
       suppressErrorDialog: true,
       preferences: {
         language: 'en',
@@ -39,12 +44,7 @@ test('multi-folder sidebar completes add, search, remove and restore (#2222)', a
     await expect(roots()).toHaveCount(1)
     await expect(page.locator('.root-status')).toHaveCount(0)
 
-    const choose = async(directory: string) => {
-      await app!.evaluate(({ dialog }, selected) => {
-        dialog.showOpenDialog = async() => ({ canceled: false, filePaths: [selected] })
-      }, directory)
-    }
-    await choose(directories[1])
+    await chooseFolders(app, [directories[1], directories[1], directories[2]])
     const plus = page.locator('.add-folder-button')
     await plus.click()
     await expect(roots()).toHaveCount(2)
@@ -60,7 +60,6 @@ test('multi-folder sidebar completes add, search, remove and restore (#2222)', a
 
     await plus.click()
     await expect(roots()).toHaveCount(2)
-    await choose(directories[2])
     await sendIpcToRenderer(app, 'mt::show-command-palette')
     const commandInput = page.locator('input.search:visible').first()
     await commandInput.pressSequentially('Add Folder')
@@ -111,7 +110,7 @@ test('multi-folder sidebar completes add, search, remove and restore (#2222)', a
 
     await roots().first().click()
     await expect(roots().first()).toHaveAttribute('aria-expanded', 'false')
-    const userData = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'))
+    const userData = fixture
     await expectNoRendererErrors(app)
     await expect.poll(() => {
       const pathname = path.join(userData, 'state', 'application-state.json')
@@ -122,26 +121,43 @@ test('multi-folder sidebar completes add, search, remove and restore (#2222)', a
         return fs.existsSync(record) && fs.readFileSync(record, 'utf8').includes('unsaved2222')
       }))
     }).toBe(true)
-    await expect.poll(() => JSON.parse(fs.readFileSync(path.join(userData, 'state', 'application-state.json'), 'utf8')).session.windows[0].projectView.roots.some((root: { collapsedPaths: string[] }) => root.collapsedPaths.includes(''))).toBe(true)
-    const closed = app.waitForEvent('close')
-    app.process().kill('SIGKILL')
-    await closed
-    app = await _electron.launch({
-      executablePath: getElectronPath(),
-      args: [path.resolve(__dirname, '../..'), '--user-data-dir', userData],
-      cwd: path.resolve(__dirname, '../..'),
-      env: { ...process.env, MARKTEXT_ERROR_INTERACTION: '1' }
-    })
-    page = await app.firstWindow()
+    const snapshot = () => {
+      const state: ApplicationState = JSON.parse(fs.readFileSync(path.join(userData, 'state', 'application-state.json'), 'utf8'))
+      return state.session.windows[0]
+    }
+    // Both the initial and added root must persist their own collapsed state.
+    await roots().nth(1).click()
+    await expect(roots().nth(1)).toHaveAttribute('aria-expanded', 'false')
+    await expect.poll(() => snapshot().projectView.roots.map(root => root.collapsedPaths.includes(''))).toEqual([true, true])
+    const saved = snapshot()
+    expect(saved.projectView.roots.map(root => root.rootId)).toEqual(saved.workspace?.roots.map(root => root.id))
+    if (windowsSession(app)) {
+      // The WebView2 fixture terminates the host without requesting a checkpoint.
+      await app.close()
+    } else {
+      // On Windows app.process() can be the launcher. Kill only the actual
+      // browser process that owns this disposable profile and await its launcher.
+      const { pid, profile } = await app.evaluate(({ app }) => ({
+        pid: process.pid, profile: app.getPath('userData')
+      }))
+      expect(path.resolve(profile)).toBe(path.resolve(userData))
+      const exited = once(app.process(), 'exit')
+      expect(process.kill(pid, 'SIGKILL')).toBe(true)
+      await exited
+    }
+    const restored = await launchElectron([], { userDataDir: userData, suppressErrorDialog: true })
+    app = restored.app
+    page = restored.page
     await expect(roots()).toHaveCount(2)
     await expect(page.locator('.root-status')).toHaveCount(0)
     await expect(roots().first()).toHaveAttribute('aria-expanded', 'false')
     await expect(page.locator('.mu-editor')).toContainText('unsaved2222')
     await expect(roots().nth(1)).toContainText('third')
+    await expect(roots().nth(1)).toHaveAttribute('aria-expanded', 'false')
+    await expectNoRendererErrors(app)
   } finally {
     if (app) {
-      await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
-      await app.close().catch(() => {})
+      await app.close()
     }
     fs.rmSync(fixture, { recursive: true, force: true })
   }

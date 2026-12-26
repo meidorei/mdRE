@@ -1,9 +1,13 @@
 import type CodeMirror from 'codemirror'
-import type { KeyboardInputEvent } from 'electron'
 import { expect, test } from '@playwright/test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { launchWithMarkdown, exitSourceMode, sendIpcToRenderer, typeIntoEditor, toggleReadingMode } from './helpers'
+import {
+  type ApplicationMenuItem, launchWithMarkdown, exitSourceMode, sendIpcToRenderer, typeIntoEditor,
+  toggleReadingMode, focusWindow, pressHostKey, profilePath, readApplicationMenu
+} from './helpers'
+import { sessionDialogs } from '../parity/sessionDialogs'
+import { readingClipboard } from '../parity/readingClipboard'
 
 test('clicking rendered diagrams while reading opens the diagram viewer and retains the lock', async() => {
   const markdown =
@@ -30,24 +34,25 @@ test('clicking rendered diagrams while reading opens the diagram viewer and reta
     await expect(page.locator('.image-viewer')).toBeHidden()
     await expect(page.locator('figure.mu-diagram-block').first()).toHaveClass(/mu-active/)
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
 test('the heading copy icon copies its anchor without opening an image viewer while reading', async() => {
   const { app, page } = await launchWithMarkdown('# Reading heading\n\nParagraph\n')
   try {
+    const clipboard = await readingClipboard(app, page)
     await toggleReadingMode(page)
     await page.locator('.mu-container h1').hover()
     await page.locator('.mu-copy-header-link img').click()
     await expect
-      .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+      .poll(clipboard.anchor)
       .toBe('#reading-heading')
     await expect(page.locator('.image-viewer')).toBeHidden()
     await expect(page.locator('.mu-read-only')).toBeVisible()
     await expect(page.locator('.tabs-container li.unsaved')).toHaveCount(0)
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
@@ -55,28 +60,29 @@ test('reading disables paste and all paragraph and format commands, then restore
   const { app, page } = await launchWithMarkdown('plain text\n', {
     preferences: { githubAlerts: true }
   })
-  const menuState = () =>
-    app.evaluate(({ Menu }) => {
-      const menu = Menu.getApplicationMenu()!
-      const states: Record<string, boolean> = {}
-      const visit = (items: Electron.MenuItem[], prefix: string) => {
-        for (const [index, item] of items.entries()) {
-          if (item.type === 'separator') continue
-          const key = `${prefix}/${item.id || index}`
-          states[key] = item.enabled
-          if (item.submenu) visit(item.submenu.items, key)
-        }
+  const menuState = async() => {
+    const menu = await readApplicationMenu(app)
+    const states: Record<string, boolean> = {}
+    const visit = (items: ApplicationMenuItem[], prefix: string) => {
+      for (const [index, item] of items.entries()) {
+        if (item.type === 'separator') continue
+        const key = `${prefix}/${item.id || index}`
+        states[key] = item.enabled
+        if (item.submenu) visit(item.submenu, key)
       }
-      for (const id of ['cutMenuItem', 'pasteMenuItem', 'paragraphMenuEntry', 'formatMenuItem']) {
-        visit([menu.getMenuItemById(id)!], '')
-      }
-      return {
-        states,
-        copy: menu.items
-          .flatMap((item) => item.submenu?.items ?? [])
-          .find((item) => item.role === 'copy')?.enabled
-      }
-    })
+    }
+    for (const id of ['cutMenuItem', 'pasteMenuItem', 'paragraphMenuEntry', 'formatMenuItem']) {
+      const item = menu.getMenuItemById(id)
+      if (!item) throw new Error('Missing menu item ' + id)
+      visit([item], '')
+    }
+    return {
+      states,
+      copy: menu.items
+        .flatMap(item => item.submenu ?? [])
+        .find(item => item.role === 'copy')?.enabled
+    }
+  }
   try {
     await page.locator('.mu-paragraph .mu-content').first().click()
     await expect
@@ -100,7 +106,7 @@ test('reading disables paste and all paragraph and format commands, then restore
     await page.locator('.mu-paragraph .mu-content').first().click()
     await expect.poll(menuState).toEqual(before)
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
@@ -112,20 +118,8 @@ test('a locked file retains rendering, refuses edits and saves, and follows exte
     const original = readFileSync(filePath)
     await toggleReadingMode(page)
     await expect(page.locator('.mu-read-only')).toBeVisible()
-    await expect
-      .poll(() =>
-        app.evaluate(
-          ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('fileSaveMenuItem')?.enabled
-        )
-      )
-      .toBe(false)
-    await expect
-      .poll(() =>
-        app.evaluate(
-          ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('readOnlyModeMenuItem')?.checked
-        )
-      )
-      .toBe(true)
+    await expect.poll(async() => (await readApplicationMenu(app)).getMenuItemById('fileSaveMenuItem')?.enabled).toBe(false)
+    await expect.poll(async() => (await readApplicationMenu(app)).getMenuItemById('readOnlyModeMenuItem')?.checked).toBe(true)
     await page.locator('.mu-math-render').click()
     await page.keyboard.type('unwanted')
     await page.keyboard.press('Backspace')
@@ -140,7 +134,7 @@ test('a locked file retains rendering, refuses edits and saves, and follows exte
     await expect(page.locator('.mu-read-only')).toBeVisible()
     await expect(page.locator('.tabs-container li.unsaved')).toHaveCount(0)
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
@@ -164,7 +158,7 @@ test('dirty buffers survive locking and other tabs stay editable', async() => {
     await expect(page.locator('.mu-read-only')).toBeVisible()
     await expect(page.locator('.editor-component')).toContainText('retained edit')
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
@@ -178,18 +172,18 @@ test('unlocking default reading restores the preferred source mode without chang
     await toggleReadingMode(page)
     await expect(page.locator('.CodeMirror')).toBeVisible()
     await expect(page.locator('.mu-read-only')).toHaveCount(0)
-    await expect.poll(() => app.evaluate(({ Menu }) => {
-      const menu = Menu.getApplicationMenu()!
+    await expect.poll(async() => {
+      const menu = await readApplicationMenu(app)
       return ['sourceCodeModeMenuItem', 'focusModeMenuItem', 'typewriterModeMenuItem']
         .map((id) => menu.getMenuItemById(id)?.enabled)
-    })).toEqual([true, false, false])
-    const userData = await app.evaluate(({ app }) => app.getPath('userData'))
+    }).toEqual([true, false, false])
+    const userData = await profilePath(app)
     expect(JSON.parse(readFileSync(join(userData, 'preferences.json'), 'utf8')).sourceCodeModeEnabled).toBe(true)
     await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, 'new document\n')
     await expect(page.locator('.CodeMirror')).toBeVisible()
     await expect(page.locator('.mu-read-only')).toHaveCount(0)
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
@@ -210,9 +204,7 @@ test('reading temporarily hides source mode and unlocking restores its edits and
     await expect(page.locator('.CodeMirror')).toBeVisible()
     await expect(page.locator('.mu-read-only')).toHaveCount(0)
     await expect(page.locator('.editor-component')).toContainText('source edit')
-    await expect.poll(() => app.evaluate(({ Menu }) =>
-      Menu.getApplicationMenu()?.getMenuItemById('sourceCodeModeMenuItem')?.checked
-    )).toBe(true)
+    await expect.poll(async() => (await readApplicationMenu(app)).getMenuItemById('sourceCodeModeMenuItem')?.checked).toBe(true)
     await sendIpcToRenderer(app, 'mt::editor-edit-action', 'undo')
     await expect.poll(() => page.locator('.CodeMirror').evaluate(element => (element as unknown as Element & { CodeMirror: { getValue(): string } }).CodeMirror.getValue())).not.toContain('source edit')
     await exitSourceMode(page, app)
@@ -221,7 +213,7 @@ test('reading temporarily hides source mode and unlocking restores its edits and
     await expect(page.locator('.editor-component')).toContainText('live edit')
 
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
@@ -236,7 +228,7 @@ test('following a local Markdown link opens its new tab in reading mode', async(
     await expect(page.locator('.mu-read-only')).toBeVisible()
     await expect(page.locator('.tabs-container li')).toHaveCount(2)
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
@@ -247,21 +239,17 @@ test('closing a locked dirty tab honors Cancel, then explicitly unlocks and save
     await typeIntoEditor(page, ' retained edit')
     await toggleReadingMode(page)
     await expect(page.locator('.mu-read-only')).toBeVisible()
-    await app.evaluate(({ dialog }) => {
-      dialog.showMessageBox = async() => ({ response: 2, checkboxChecked: false })
-    })
+    const prompts = await sessionDialogs(app, { choices: [2, 0] })
     await page.locator('.tabs-container li .close-icon').click()
     await expect(page.locator('.mu-read-only')).toBeVisible()
     expect(readFileSync(filePath, 'utf8')).toBe('original\n')
-    await app.evaluate(({ dialog }) => {
-      dialog.showMessageBox = async() => ({ response: 0, checkboxChecked: false })
-    })
+    await expect.poll(prompts.count).toBe(1)
     await page.locator('.tabs-container li .close-icon').click()
     await expect(page.locator('.tabs-container li')).toHaveCount(0)
     await expect(page.locator('.recent-files-projects')).toBeVisible()
     expect(readFileSync(filePath, 'utf8')).toContain('retained edit')
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
@@ -301,21 +289,20 @@ test('source tabs with identical content keep independent undo histories', async
       )
       .toBe('original\n')
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
 test('save as and save share lock protection and keep the saved destination in sync', async() => {
   const { app, page, filePath } = await launchWithMarkdown('original\n')
-  const destination = join(dirname(filePath), 'saved-as.md')
+  const destination = join(await profilePath(app), 'saved-as.md')
   try {
-    await app.evaluate(({ dialog }, filePath) => {
-      dialog.showSaveDialog = async() => ({ canceled: false, filePath })
-    }, destination)
+    const dialogs = await sessionDialogs(app, { saves: [destination] })
     await toggleReadingMode(page)
     await sendIpcToRenderer(app, 'mt::editor-ask-file-save-as')
     await page.waitForTimeout(200)
     expect(existsSync(destination)).toBe(false)
+    expect(await dialogs.saveCount()).toBe(0)
     await toggleReadingMode(page)
     await typeIntoEditor(page, ' edit')
     await sendIpcToRenderer(app, 'mt::editor-ask-file-save-as')
@@ -329,19 +316,16 @@ test('save as and save share lock protection and keep the saved destination in s
     await expect.poll(() => readFileSync(destination, 'utf8')).toContain('more')
     expect(readFileSync(filePath, 'utf8')).toBe('original\n')
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
 test('the reading shortcut toggles the current document without changing its content', async() => {
   const { app, page, filePath } = await launchWithMarkdown('shortcut document\n')
-  const pressShortcut = () => app.evaluate(({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows()[0]
-    const modifiers: KeyboardInputEvent['modifiers'] = process.platform === 'darwin' ? ['meta', 'control'] : ['control', 'alt']
-    win.focus()
-    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'R', modifiers })
-    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'R', modifiers })
-  })
+  const pressShortcut = async() => {
+    await focusWindow(app, page)
+    await pressHostKey(app, page, 'R', process.platform === 'darwin' ? ['meta', 'control'] : ['control', 'alt'])
+  }
   try {
     await page.locator('.mu-paragraph .mu-content').click()
     await pressShortcut()
@@ -352,28 +336,25 @@ test('the reading shortcut toggles the current document without changing its con
     await expect(page.locator('.reading-lock')).toHaveCount(0)
     expect(readFileSync(filePath, 'utf8')).toBe('shortcut document\n')
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })
 
 test('native selection and copying retain Markdown and rich HTML while reading', async() => {
   const { app, page, filePath } = await launchWithMarkdown('**bold** and [link](https://example.com)\n')
   try {
+    const clipboard = await readingClipboard(app, page)
     await toggleReadingMode(page)
     await page.locator('.mu-read-only').focus()
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a')
     await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toContain('bold')
-    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c')
-    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('**bold**')
+    await clipboard.copy()
+    await expect.poll(clipboard.text).toContain('**bold**')
     await sendIpcToRenderer(app, 'mt::editor-edit-action', 'copyAsRich')
-    await expect.poll(() => app.evaluate(async({ clipboard }) => {
-      const items = await clipboard.read()
-      const item = items.find((entry) => entry.types.includes('text/html'))
-      return item ? (await item.getType('text/html')).text() : ''
-    })).toContain('<strong>bold</strong>')
+    await expect.poll(clipboard.html).toContain('<strong>bold</strong>')
     expect(readFileSync(filePath, 'utf8')).toBe('**bold** and [link](https://example.com)\n')
     await expect(page.locator('.tabs-container li.unsaved')).toHaveCount(0)
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })

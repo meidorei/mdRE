@@ -3,12 +3,19 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { delaySessionStateWrites, expectNoRendererErrors, launchElectron, openProjectFolder, sendIpcToRenderer } from './helpers'
+import {
+  delaySessionStateWrites, expectNoRendererErrors, forwardArguments, launchElectron, openProjectFolder,
+  profilePath, sendIpcToRenderer
+} from './helpers'
+import { state } from '../parity/editor'
+import { windowsSession } from '../parity/specHost'
+import { sessionDialogs } from '../parity/sessionDialogs'
 import type { IFileState } from '../../src/shared/types/files'
 import type { ApplicationState } from '../../src/shared/types/applicationState'
 import type * as ExtraFs from 'fs-extra'
 import type { MoveOptions } from 'fs-extra'
 
+let profile: string
 let directory: string
 let app: ElectronApplication
 let page: Page
@@ -24,14 +31,20 @@ const editorState = () => page.evaluate(() => {
     fileChangeNotifications: editor.tabs.filter(tab => tab.notifications.some(item => item.exclusiveType === 'file_changed')).map(tab => tab.pathname),
     tabs: editor.tabs.map(tab => ({ pathname: tab.pathname, saved: tab.isSaved })) }
 })
-const confirmMove = async(response: number) => {
+const confirmMove = async(response: 0 | 1) => {
+  if (windowsSession(app)) {
+    await sessionDialogs(app, { choices: [response, response, response] })
+    return
+  }
   await app.evaluate(({ dialog }, response) => {
     dialog.showMessageBox = async() => ({ response, checkboxChecked: false })
   }, response)
 }
 
 test.beforeEach(async() => {
-  directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mt-drag-move-')))
+  profile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mt-drag-move-')))
+  directory = path.join(profile, 'workspace-fixtures')
+  fs.mkdirSync(directory)
   fs.mkdirSync(path.join(directory, 'notes'))
   fs.mkdirSync(path.join(directory, 'chapter'))
   fs.writeFileSync(path.join(directory, 'draft.md'), 'Original text\n')
@@ -39,6 +52,7 @@ test.beforeEach(async() => {
   fs.writeFileSync(path.join(directory, 'chapter', 'other.md'), 'Other text\n')
   fs.writeFileSync(path.join(directory, 'chapter', '.hidden'), 'Hidden resource')
   const launched = await launchElectron([directory], {
+    userDataDir: profile,
     windowLayout: { showSideBar: true }, suppressErrorDialog: true,
     preferences: { language: 'en', autoSave: false, openFilesInPreviewMode: false, autoRevealInSidebar: false }
   })
@@ -50,7 +64,7 @@ test.beforeEach(async() => {
 })
 test.afterEach(async() => {
   if (app) await app.close()
-  fs.rmSync(directory, { recursive: true, force: true })
+  fs.rmSync(profile, { recursive: true, force: true })
 })
 
 test('native file drags preserve saved state and dirty edits and can return to the root', async() => {
@@ -145,10 +159,7 @@ test('moves a folder with clean and dirty open descendants and hidden resources'
 test('blocks a folder move while another window has an open descendant', async() => {
   const child = path.join(directory, 'chapter', 'child.md')
   const opened = app.waitForEvent('window')
-  await app.evaluate(({ app }, pathname) => {
-    const argv = ['marktext', '--new-window', pathname]
-    app.emit('second-instance', {}, argv, '/', { argv })
-  }, child)
+  await forwardArguments(app, '--new-window', child)
   const second = await opened
   await expect(second.getByRole('textbox', { name: 'Document', exact: true })).toContainText('Child text')
   await page.bringToFront()
@@ -187,6 +198,50 @@ test('moving two clean open descendants preserves saved state during slow sessio
     { pathname: path.join(destination, 'other.md'), saved: true }
   ], missing: [removed], fileChangeNotifications: [removed] })
   await expectNoRendererErrors(app)
+})
+
+test('junctions below the workspace stay opaque when moving through or carrying a link', async() => {
+  const draft = path.join(directory, 'draft.md')
+  const chapter = path.join(directory, 'chapter')
+  const notes = path.join(directory, 'notes')
+  const recipient = path.join(directory, 'recipient')
+  const link = path.join(notes, 'reference')
+  const moved = path.join(recipient, 'notes', 'reference')
+  fs.mkdirSync(recipient)
+  fs.mkdirSync(path.join(chapter, 'inner'))
+  fs.symlinkSync(chapter, link, 'junction')
+  try {
+    const rootKey = (await state(page)).roots[0].key
+    const move = (source: string, targetDirectory: string) => page.evaluate(
+      request => window.electron.ipcRenderer.invoke('mt::project-move-item', request),
+      { rootKey, source, targetDirectory }
+    )
+
+    // A link and its descendants may not serve as either endpoint, even
+    // when both the target and the link are inside the workspace.
+    for (const [source, target] of [
+      [draft, link], [draft, path.join(link, 'inner')],
+      [link, recipient], [path.join(link, 'child.md'), recipient]
+    ]) {
+      expect(await move(source, target)).toMatchObject({ status: 'failed' })
+    }
+    expect(fs.readFileSync(draft, 'utf8')).toBe('Original text\n')
+    expect(fs.readdirSync(recipient)).toEqual([])
+
+    // A physical parent is movable. Its contained junction must still be
+    // a link, with the original files untouched in their original folder.
+    expect(await move(notes, recipient)).toMatchObject({ status: 'moved', destination: path.dirname(moved) })
+    expect(fs.existsSync(notes)).toBe(false)
+    expect(fs.lstatSync(moved).isSymbolicLink()).toBe(true)
+    expect(fs.realpathSync(moved)).toBe(fs.realpathSync(chapter))
+    expect(fs.readFileSync(path.join(chapter, 'child.md'), 'utf8')).toBe('Child text\n')
+    expect(fs.readFileSync(path.join(moved, 'child.md'), 'utf8')).toBe('Child text\n')
+    await expectNoRendererErrors(app)
+  } finally {
+    for (const alias of [link, moved]) {
+      if (fs.lstatSync(alias, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(alias)
+    }
+  }
 })
 
 test('a document can be dragged back to a symlink workspace root', async() => {
@@ -244,7 +299,10 @@ test('a failed move reconciles a source deleted while watcher events are suppres
   const source = path.join(directory, 'draft.md')
   await row(source).click()
   await expect.poll(editorState).toMatchObject({ pathname: source, saved: true, missing: [] })
-  await app.evaluate(({ app }, source) => {
+  const control = windowsSession(app) && path.join(profile, 'test-dialogs-' + app.process().pid)
+  if (control) {
+    fs.writeFileSync(path.join(control, 'hold-move'), '')
+  } else await app.evaluate(({ app }, source) => {
     const modules = process.getBuiltinModule('module')
     const filesystem = process.getBuiltinModule('fs') as typeof fs
     const require = modules.createRequire(`${app.getAppPath()}/package.json`)
@@ -260,17 +318,22 @@ test('a failed move reconciles a source deleted while watcher events are suppres
     }) as typeof extra.move
   }, source)
   await row(source).dragTo(row(path.join(directory, 'notes')))
+  if (control) {
+    await expect.poll(() => fs.existsSync(path.join(control, 'move-1.requested'))).toBe(true)
+    fs.unlinkSync(source)
+    await page.waitForTimeout(700)
+    fs.writeFileSync(path.join(control, 'move-1.answer'), 'continue')
+  }
   await expect(page.locator('.tree-wrapper')).toHaveAttribute('aria-busy', 'false')
   await expect.poll(editorState).toMatchObject({ saved: false, missing: [source], fileChangeNotifications: [source] })
   expect(fs.existsSync(source)).toBe(false)
   expect(fs.existsSync(path.join(directory, 'notes', 'draft.md'))).toBe(false)
-  await expect.poll(() => app.evaluate(({ app }, source) => {
-    const filesystem = process.getBuiltinModule('fs') as typeof fs
-    const paths = process.getBuiltinModule('path') as typeof path
-    const state = JSON.parse(filesystem.readFileSync(paths.join(app.getPath('userData'), 'state', 'application-state.json'), 'utf8')) as ApplicationState
+  const stateFile = path.join(await profilePath(app), 'state', 'application-state.json')
+  await expect.poll(() => {
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as ApplicationState
     return state.session.windows.flatMap(window => window.documents).find(document =>
       document.resource.kind === 'file' && document.resource.location.path === source)?.content.kind
-  }, source)).toBe('recovery')
+  }).toBe('recovery')
   await expectNoRendererErrors(app)
 })
 

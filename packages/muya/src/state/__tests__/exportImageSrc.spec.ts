@@ -55,6 +55,32 @@ describe.each(renderers)('%s — image src resolution', (_name, render) => {
     });
 });
 
+it('uses display URLs only during live layout, including images inside headings', async () => {
+    const previous = window.resolveDisplayImage;
+    const observed: string[] = [];
+    const observer = new MutationObserver(() => {
+        const image = document.querySelector('.mu-render-container img');
+        if (image)
+            observed.push(image.getAttribute('src')!);
+    });
+    observer.observe(document.body, { childList: true });
+    window.resolveDisplayImage = src => src.startsWith('file://') ? 'host://preview' : src;
+    try {
+        const { html, headings } = await new MarkdownToHtml('# Title ![local](./image.png)').generateWithHeadings();
+        expect(observed).toContain('host://preview');
+        expect(observed).not.toContain('file:///docs/image.png');
+        for (const result of [html, headings[0].contentHtml]) {
+            expect(result).toContain('src="file:///docs/image.png"');
+            expect(result).not.toContain('host://');
+        }
+        expect(document.querySelector('.mu-render-container')).toBeNull();
+    }
+    finally {
+        observer.disconnect();
+        window.resolveDisplayImage = previous;
+    }
+});
+
 describe('the export image hook is scoped to export sanitizing', () => {
     it('does not resolve images when renderToStaticHTML skips sanitizing', () => {
         expect(renderToStaticHTML('![photo](./img/photo.png)', { sanitize: false })).toContain('src="./img/photo.png"');

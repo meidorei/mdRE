@@ -50,6 +50,11 @@ export function getImageSrc(src: string) {
                 src,
             };
         }
+        else if (!isAbsoluteLocal && !baseUrl && typeof window !== 'undefined' && window.resolveDisplayImage) {
+            // An untitled document has no directory. Keep the relative path
+            // intact so a native host cannot mistake its first part for a UNC server.
+            return { isUnknownType: false, src };
+        }
         else if (!isAbsoluteLocal && baseUrl) {
             return {
                 isUnknownType: false,
@@ -99,11 +104,20 @@ export function usesDefaultObjectSize(width?: number, height?: number): boolean 
     return width === DEFAULT_OBJECT_WIDTH || height === DEFAULT_OBJECT_HEIGHT;
 }
 
-export async function loadImage(url: string, detectContentType = false): Promise<{
+export function displayImageUrl(url: string): string {
+    return typeof window !== 'undefined' && window.resolveDisplayImage
+        ? window.resolveDisplayImage(url)
+        : url;
+}
+
+export async function loadImage(source: string, detectContentType = false): Promise<{
     url: string;
     width: number;
     height: number;
 }> {
+    const url = displayImageUrl(source);
+    if (!url)
+        throw new Error('Image has no display URL');
     if (detectContentType) {
         const isImage = await checkImageContentType(url);
         // An unavailable HEAD result is not proof of failure; img-src may still permit loading (#3837).

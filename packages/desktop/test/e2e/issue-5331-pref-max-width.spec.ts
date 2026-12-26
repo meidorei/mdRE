@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { launchWithMarkdown } from './helpers'
+import { launchWithMarkdown, openPreferencesWindow } from './helpers'
 
 // #5331: Preferences › Editor › Max width only accepts a number followed by
 // px, ch or %. A bare number used to turn red without saying why.
@@ -8,11 +8,7 @@ import { launchWithMarkdown } from './helpers'
 const MAX_WIDTH_INPUT = '.pref-editor .pref-text-box-item input'
 
 const openEditorPreferences = async(app: ElectronApplication): Promise<Page> => {
-  const settingsWindow = app.waitForEvent('window')
-  await app.evaluate(({ ipcMain }) => {
-    ipcMain.emit('app-create-settings-window')
-  })
-  const settings = await settingsWindow
+  const settings = await openPreferencesWindow(app)
   await settings.waitForSelector('.pref-container', { timeout: 15000 })
   await settings.evaluate(() => {
     location.hash = '#/preference/appearance'

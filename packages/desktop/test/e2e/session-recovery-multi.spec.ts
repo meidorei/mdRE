@@ -4,8 +4,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, readdirSyn
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { ElectronApplication, Page } from 'playwright'
+import { requestQuit, sessionDialogs } from '../parity/sessionDialogs'
+import { windowsSession } from '../parity/specHost'
 import {
   launchElectron,
+  focusWindow,
+  forwardArguments,
   getMarkdownContent,
   expectNoRendererErrors,
   sendIpcToRenderer,
@@ -21,7 +25,8 @@ const state = (directory: string) =>
   JSON.parse(readFileSync(join(directory, 'state', 'application-state.json'), 'utf8'))
 const createWindow = async(app: ElectronApplication): Promise<Page> => {
   const next = app.waitForEvent('window')
-  await app.evaluate(({ ipcMain }) => ipcMain.emit('app-create-editor-window'))
+  const current = await app.firstWindow()
+  await current.evaluate(() => window.electron.ipcRenderer.send('mt::cmd-new-editor-window'))
   const page = await next
   await expect(page.getByRole('textbox', { name: 'Document', exact: true })).toBeVisible()
   return page
@@ -96,18 +101,9 @@ test('a canceled application quit keeps every window and does not discard earlie
     await first.page.getByRole('textbox', { name: 'Document', exact: true }).fill('Keep first')
     const second = await createWindow(first.app)
     await second.getByRole('textbox', { name: 'Document', exact: true }).fill('Keep second')
-    await first.app.evaluate(({ dialog, app }) => {
-      const global = globalThis as unknown as { choices: number }
-      global.choices = 0
-      dialog.showMessageBox = async() => ({
-        response: ++global.choices === 1 ? 1 : 2,
-        checkboxChecked: false
-      })
-      app.quit()
-    })
-    await expect
-      .poll(() => first.app.evaluate(() => (globalThis as unknown as { choices: number }).choices))
-      .toBe(2)
+    const prompts = await sessionDialogs(first.app, { choices: [1, 2] })
+    await requestQuit(first.app)
+    await expect.poll(prompts.count).toBe(2)
     expect(first.app.windows()).toHaveLength(2)
     expect(
       state(directory).session.windows.every(
@@ -196,16 +192,12 @@ test('a successful application quit saves all windows and restores their members
     await second
       .getByRole('textbox', { name: 'Document', exact: true })
       .fill('Second saved on quit')
-    await first.app.evaluate(({ dialog }, directory) => {
-      let saves = 0
-      dialog.showMessageBox = async() => ({ response: 0, checkboxChecked: false })
-      dialog.showSaveDialog = async() => ({
-        canceled: false,
-        filePath: `${directory}/saved-${++saves}.md`
-      })
-    }, directory)
+    await sessionDialogs(first.app, {
+      choices: [0, 0],
+      saves: [join(directory, 'saved-1.md'), join(directory, 'saved-2.md')]
+    })
     const closed = first.app.waitForEvent('close')
-    await first.app.evaluate(({ app }) => app.quit())
+    await requestQuit(first.app)
     await closed
     running = null
     const before = state(directory)
@@ -241,12 +233,9 @@ test('closing one window removes it from restoreAll without reviving discarded c
     await first.page.getByRole('textbox', { name: 'Document', exact: true }).fill('Discard first')
     const second = await createWindow(first.app)
     await second.getByRole('textbox', { name: 'Document', exact: true }).fill('Retain second')
-    await first.app.evaluate(({ dialog }) => {
-      dialog.showMessageBox = async() => ({ response: 1, checkboxChecked: false })
-    })
+    await sessionDialogs(first.app, { choices: [1] })
     const closed = first.page.waitForEvent('close')
-    const native = await first.app.browserWindow(first.page)
-    await native.evaluate((window) => window.close())
+    await first.page.evaluate(() => window.electron.windowControl.close())
     await closed
     await expect.poll(() => state(directory).session.windows.length).toBe(1)
     await expect
@@ -284,10 +273,7 @@ test('stale ordinary-file windows collapse to one blank fallback and an explicit
     })
     running = first.app
     const next = first.app.waitForEvent('window')
-    await first.app.evaluate(({ app }, pathname) => {
-      const argv = ['marktext', '--new-window', pathname]
-      app.emit('second-instance', {}, argv, '/', { argv })
-    }, secondPath)
+    await forwardArguments(first.app, '--new-window', secondPath)
     const second = await next
     await expect(second.getByRole('textbox', { name: 'Document', exact: true })).toContainText(
       'Second disk file'
@@ -348,8 +334,7 @@ for (const policy of ['restoreLastWindow', 'blank'] as const) {
         .fill('First retained draft')
       const second = await createWindow(first.app)
       await second.getByRole('textbox', { name: 'Document', exact: true }).fill('Most recent draft')
-      const native = await first.app.browserWindow(second)
-      await native.evaluate((window) => window.focus())
+      await focusWindow(first.app, second)
       await expect
         .poll(
           () =>
@@ -534,10 +519,7 @@ test('two windows on the same workspace restore their own draft, document identi
       .poll(() => state(directory).session.windows[0].documents[0].content.kind)
       .toBe('recovery')
     const next = first.app.waitForEvent('window')
-    await first.app.evaluate(({ app }, root) => {
-      const argv = ['marktext', '--new-window', root]
-      app.emit('second-instance', {}, argv, '/', { argv })
-    }, root)
+    await forwardArguments(first.app, '--new-window', root)
     const second = await next
     await expect(second.getByRole('textbox', { name: 'Document', exact: true })).toContainText(
       'Original shared disk text'
@@ -613,21 +595,12 @@ test('ten normal startup, edit, save or discard and quit cycles do not accumulat
       await launched.page
         .getByRole('textbox', { name: 'Document', exact: true })
         .fill(`Cycle ${cycle} edited body`)
-      await launched.app.evaluate(
-        ({ dialog }, { cycle, directory }) => {
-          dialog.showMessageBox = async() => ({
-            response: cycle % 2 === 0 ? 0 : 1,
-            checkboxChecked: false
-          })
-          dialog.showSaveDialog = async() => ({
-            canceled: false,
-            filePath: `${directory}/saved-${cycle}.md`
-          })
-        },
-        { cycle, directory }
-      )
+      await sessionDialogs(launched.app, {
+        choices: [cycle % 2 === 0 ? 0 : 1],
+        saves: [join(directory, `saved-${cycle}.md`)]
+      })
       const closed = launched.app.waitForEvent('close')
-      await launched.app.evaluate(({ app }) => app.quit())
+      await requestQuit(launched.app)
       await closed
       running = null
       expect(state(directory).session.lifecycle).toBe('closed')
@@ -653,23 +626,38 @@ test('a new draft requested while workspace context is being refreshed is retain
   })
   try {
     await delaySessionStateWrites(launched.app, 150)
-    await launched.app.evaluate(({ BrowserWindow, ipcMain }) => {
-      const filesystem = process.getBuiltinModule('fs') as typeof FileSystem
-      let workspaceWrites = 0
-      ipcMain.on('test-session-state-write', (source: unknown) => {
-        const snapshot = JSON.parse(filesystem.readFileSync(String(source), 'utf8'))
-        if (!snapshot.session.windows.some((window: { workspace: unknown }) => window.workspace)) return
-        workspaceWrites++
-        if (workspaceWrites === 2) {
-          BrowserWindow.getAllWindows()[0].webContents.send(
-            'mt::new-untitled-tab', true, 'Draft during workspace change\n'
-          )
-        }
+    const session = windowsSession(launched.app)
+    let duringWrite: Promise<void> = Promise.resolve()
+    if (session) {
+      const directory = join(session.profile, 'test-workspace-' + launched.app.process().pid)
+      mkdirSync(directory)
+      writeFileSync(join(directory, '.mdre-test'), '')
+      duringWrite = expect.poll(
+        () => readdirSync(directory).filter(name => name.endsWith('.pending')).length,
+        { intervals: [10] }
+      ).toBe(2).then(() => sendIpcToRenderer(
+        launched.app, 'mt::new-untitled-tab', true, 'Draft during workspace change\n'
+      ))
+    } else {
+      await launched.app.evaluate(({ BrowserWindow, ipcMain }) => {
+        const filesystem = process.getBuiltinModule('fs') as typeof FileSystem
+        let workspaceWrites = 0
+        ipcMain.on('test-session-state-write', (source: unknown) => {
+          const snapshot = JSON.parse(filesystem.readFileSync(String(source), 'utf8'))
+          if (!snapshot.session.windows.some((window: { workspace: unknown }) => window.workspace)) return
+          workspaceWrites++
+          if (workspaceWrites === 2) {
+            BrowserWindow.getAllWindows()[0].webContents.send(
+              'mt::new-untitled-tab', true, 'Draft during workspace change\n'
+            )
+          }
+        })
       })
-    })
-    await openProjectFolder(
-      launched.app, launched.page, join(launched.filePath, '..'), launched.filePath
-    )
+    }
+    await Promise.all([
+      openProjectFolder(launched.app, launched.page, join(launched.filePath, '..'), launched.filePath),
+      duringWrite
+    ])
     await expect(launched.page.locator('.tabs-container > li')).toHaveCount(2)
     await expect(launched.page.getByRole('textbox', { name: 'Document', exact: true }))
       .toContainText('Draft during workspace change')

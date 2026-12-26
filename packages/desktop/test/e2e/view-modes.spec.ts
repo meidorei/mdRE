@@ -3,6 +3,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import {
   launchWithMarkdown,
   clickMenuById,
+  readApplicationMenu,
   enterSourceMode,
   exitSourceMode
 } from './helpers'
@@ -16,10 +17,10 @@ const viewModeMenuItem = async(
   app: ElectronApplication,
   id: string
 ): Promise<{ checked: boolean; enabled: boolean } | null> =>
-  app.evaluate(({ Menu }, menuId) => {
-    const item = Menu.getApplicationMenu()?.getMenuItemById(menuId)
+  readApplicationMenu(app).then(menu => {
+    const item = menu.getMenuItemById(id)
     return item ? { checked: !!item.checked, enabled: !!item.enabled } : null
-  }, id)
+  })
 
 // Poll the menu item until its `checked` flag matches `want` (the toggle ->
 // renderer -> `mt::view-layout-changed` -> main round-trip is async).

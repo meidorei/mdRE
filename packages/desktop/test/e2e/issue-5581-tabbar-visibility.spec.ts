@@ -3,21 +3,13 @@ import type { ElectronApplication, Page } from 'playwright'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { clickMenuById, launchElectron, openProjectFolder, sendIpcToRenderer } from './helpers'
+import { clickMenuById, launchElectron, openProjectFolder, sendIpcToRenderer, openInEditor as openFile, readApplicationMenu, clickMenuByLabel } from './helpers'
 
 const expectTabBar = async(app: ElectronApplication, page: Page, visible: boolean) => {
   await expect(page.locator('.editor-tabs')).toBeVisible({ visible })
-  await expect.poll(() => app.evaluate(({ Menu }) =>
-    Menu.getApplicationMenu()?.getMenuItemById('tabBarMenuItem')?.checked
-  )).toBe(visible)
+  await expect.poll(async() => (await readApplicationMenu(app)).getMenuItemById('tabBarMenuItem')?.checked).toBe(visible)
 }
 
-const openFile = async(app: ElectronApplication, pathname: string) => {
-  await app.evaluate(({ BrowserWindow, ipcMain }, target) => {
-    const win = BrowserWindow.getAllWindows()[0]
-    ipcMain.emit('app-open-file-by-id', win.id, target)
-  }, pathname)
-}
 
 test.describe('Issue #5581 tab bar visibility', () => {
   let app: ElectronApplication
@@ -77,13 +69,9 @@ test.describe('Issue #5581 tab bar visibility', () => {
     await clickMenuById(app, 'tabBarMenuItem')
     await expectTabBar(app, page, false)
 
-    await app.evaluate(({ Menu, BrowserWindow }) => {
-      const fileMenu = Menu.getApplicationMenu()?.items.find(item => item.label === 'File')
-      const newTab = fileMenu?.submenu?.items.find(item => item.label === 'New Tab')
-      if (!newTab) throw new Error('New Tab menu item is missing')
-      const win = BrowserWindow.getAllWindows()[0]
-      newTab.click(undefined, win, win.webContents)
-    })
+    const fileMenu = (await readApplicationMenu(app)).items.find(item => item.label === 'File')
+    expect(fileMenu?.submenu?.some(item => item.label === 'New Tab')).toBe(true)
+    await clickMenuByLabel(app, 'New Tab')
     await expect(page.locator('.tabs-container > li')).toHaveCount(2)
     await expectTabBar(app, page, false)
 

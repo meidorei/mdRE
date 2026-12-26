@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { launchElectron } from './helpers'
+import { forwardFrom, launchElectron, sendIpcToRenderer, sendToWindow } from './helpers'
+import { sessionDialogs } from '../parity/sessionDialogs'
 
 test('CLI opens a named buffer without writing until Save (#2143)', async() => {
   const directory = mkdtempSync(path.join(tmpdir(), 'marktext-2143-e2e-'))
@@ -15,9 +16,7 @@ test('CLI opens a named buffer without writing until Save (#2143)', async() => {
       1
     )
     expect(existsSync(pathname)).toBe(false)
-    await app.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows()[0].webContents.send('mt::editor-ask-file-save')
-    })
+    await sendIpcToRenderer(app, 'mt::editor-ask-file-save')
     await expect.poll(() => existsSync(pathname)).toBe(true)
     expect(readFileSync(pathname, 'utf8')).toBe('')
 
@@ -35,10 +34,7 @@ test('CLI opens a named buffer without writing until Save (#2143)', async() => {
         )
         .toEqual({ minimized: true, hidden: process.platform === 'darwin' })
     }
-    await app.evaluate(({ app }, workingDirectory) => {
-      const argv = ['marktext', 'second.md']
-      app.emit('second-instance', {}, argv, workingDirectory, { argv })
-    }, directory)
+    await forwardFrom(app, directory, 'second.md')
     await expect(page.locator('.tabs-container > li').filter({ hasText: 'second.md' })).toHaveCount(
       1
     )
@@ -54,25 +50,17 @@ test('CLI opens a named buffer without writing until Save (#2143)', async() => {
         )
         .toEqual({ minimized: false, hidden: false, active: true })
     }
-    await app.evaluate(({ app }, workingDirectory) => {
-      const argv = ['marktext', 'second.md']
-      app.emit('second-instance', {}, argv, workingDirectory, { argv })
-    }, directory)
+    await forwardFrom(app, directory, 'second.md')
     await expect(page.locator('.tabs-container > li').filter({ hasText: 'second.md' })).toHaveCount(
       1
     )
-    await app.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows()[0].webContents.send('mt::editor-close-tab')
-    })
+    await sendIpcToRenderer(app, 'mt::editor-close-tab')
     await expect(page.locator('.tabs-container > li').filter({ hasText: 'second.md' })).toHaveCount(
       0
     )
     expect(existsSync(path.join(directory, 'second.md'))).toBe(false)
 
-    await app.evaluate(({ app }, workingDirectory) => {
-      const argv = ['marktext', '--new-window', 'third.md']
-      app.emit('second-instance', {}, argv, workingDirectory, { argv })
-    }, directory)
+    await forwardFrom(app, directory, '--new-window', 'third.md')
     await expect.poll(() => app.windows().length).toBe(2)
     const newPage = app.windows().find((window) => window !== page)
     if (!newPage) throw new Error('Expected a new editor window')
@@ -82,27 +70,9 @@ test('CLI opens a named buffer without writing until Save (#2143)', async() => {
     const thirdPath = path.join(directory, 'third.md')
     expect(existsSync(thirdPath)).toBe(false)
     writeFileSync(thirdPath, 'external content')
-    await app.evaluate(({ dialog }) => {
-      const state = globalThis as typeof globalThis & { confirmations: number }
-      state.confirmations = 0
-      dialog.showMessageBox = async() => {
-        state.confirmations++
-        return { response: 1, checkboxChecked: false }
-      }
-    })
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows().find((window) =>
-        window.webContents.getTitle().includes('third.md')
-      )
-      win?.webContents.send('mt::editor-ask-file-save')
-    })
-    await expect
-      .poll(() =>
-        app.evaluate(
-          () => (globalThis as typeof globalThis & { confirmations: number }).confirmations
-        )
-      )
-      .toBe(1)
+    const prompts = await sessionDialogs(app, { choices: [1] })
+    await sendToWindow(app, newPage, 'mt::editor-ask-file-save')
+    await expect.poll(prompts.count).toBe(1)
     expect(readFileSync(thirdPath, 'utf8')).toBe('external content')
   } finally {
     await app.close()

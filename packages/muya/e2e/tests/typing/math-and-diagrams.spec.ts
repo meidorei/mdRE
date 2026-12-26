@@ -71,7 +71,9 @@ test.describe('math and diagrams', () => {
         // preview's data-start/data-end. That re-renders the token with the
         // caret *inside* it, dropping the `mu-hide` class and revealing the
         // editable `.mu-math-text` source span.
-        await page.locator(`${editor.mathRender} ${editor.katex}`).first().click();
+        // The preview is the actual pointer target. Its KaTeX descendants
+        // can redirect hit testing to the wrapper in Chromium on Windows.
+        await page.locator(editor.mathRender).first().click();
         await expect(mathWrapper).not.toHaveClass(/mu-hide/);
         await expect(page.locator(editor.inlineMathText).first()).toBeVisible();
 

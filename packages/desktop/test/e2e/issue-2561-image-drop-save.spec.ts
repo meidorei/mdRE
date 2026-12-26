@@ -11,6 +11,9 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { windowsSession } from '../parity/specHost'
+import { sessionDialogs } from '../parity/sessionDialogs'
+import { dropFiles } from '../parity/webview'
 import { join } from 'node:path'
 import { expectNoRendererErrors, launchElectron, typeIntoEditor, waitForEditor } from './helpers'
 
@@ -68,6 +71,7 @@ for (const outcome of ['prompt-cancel', 'native-cancel', 'saved', 'failed', 'cop
     const blocked = join(root, 'blocked')
     writeFileSync(blocked, 'not a directory')
     const { app, page } = await launchElectron([], {
+      userDataDir: root,
       suppressErrorDialog: true,
       preferences: {
         language: 'en',
@@ -82,21 +86,28 @@ for (const outcome of ['prompt-cancel', 'native-cancel', 'saved', 'failed', 'cop
       await waitForEditor(page)
       await typeIntoEditor(page, 'Draft')
       const original = await markdown(page)
-      await app.evaluate(
-        ({ dialog }, { outcome, document, blocked }) => {
-          dialog.showSaveDialog = async() => ({
-            canceled: outcome === 'native-cancel',
-            filePath:
-              outcome === 'native-cancel'
-                ? ''
-                : outcome === 'failed'
-                  ? `${blocked}/demo.md`
-                  : document
-          })
-        },
-        { outcome, document, blocked }
-      )
-      await dropImage(page, source)
+      const expectedFile = process.platform === 'win32' ? original.replaceAll('\n', '\r\n') : original
+      const onWindows = windowsSession(app)
+      if (onWindows) {
+        // Use an invalid Windows filename to make the real write fail
+        // without granting the test picker access outside its profile.
+        const target = outcome === 'failed' ? join(root, 'blocked?.md') : document
+        await sessionDialogs(app, { saves: [outcome === 'native-cancel' ? null : target] })
+        const location = await page.locator('.editor-component .mu-content').first().boundingBox()
+        if (!location) throw new Error('Missing drop target')
+        await dropFiles(page, location.x + 8, location.y + 2, [source])
+      } else {
+        await app.evaluate(
+          ({ dialog }, { outcome, document, blocked }) => {
+            dialog.showSaveDialog = async() => ({
+              canceled: outcome === 'native-cancel',
+              filePath: outcome === 'native-cancel' ? '' : outcome === 'failed' ? `${blocked}/demo.md` : document
+            })
+          },
+          { outcome, document, blocked }
+        )
+        await dropImage(page, source)
+      }
       const prompt = page.locator('.el-message-box')
       await expect(prompt).toBeVisible()
       await expect(prompt).toContainText(
@@ -113,19 +124,22 @@ for (const outcome of ['prompt-cancel', 'native-cancel', 'saved', 'failed', 'cop
         await expect(page.locator(outcome === 'failed' ? '.editor-notifications' : '.mt-notification')).toBeVisible()
         expect(await markdown(page)).toBe(original)
         expect(readdirSync(globalImages)).toEqual([])
-        if (outcome === 'copy-failed') expect(readFileSync(document, 'utf8')).toBe(original)
+        if (outcome === 'copy-failed') expect(readFileSync(document, 'utf8')).toBe(expectedFile)
       } else {
         await expect(page.locator('.editor-component .mu-image-success')).toHaveCount(1)
         const inserted = await markdown(page)
         expect(inserted).not.toContain('loading-')
+        const folder = outcome === 'saved' ? join(root, 'demo.assets') : globalImages
+        const copies = readdirSync(folder)
+        expect(copies).toHaveLength(1)
+        expect(readFileSync(join(folder, copies[0]))).toEqual(readFileSync(source))
+        const destination = join(outcome === 'saved' ? 'demo.assets' : globalImages, copies[0])
+        // The Markdown writer escapes each Windows path separator.
+        expect(inserted).toContain('![shot.png](' + destination.replaceAll('\\', '\\\\') + ')')
         if (outcome === 'saved') {
-          expect(readFileSync(document, 'utf8')).toBe(original)
-          expect(inserted).toContain('demo.assets/')
-          expect(readdirSync(join(root, 'demo.assets'))).toHaveLength(1)
+          expect(readFileSync(document, 'utf8')).toBe(expectedFile)
           expect(readdirSync(globalImages)).toEqual([])
         } else {
-          expect(inserted).toContain(globalImages)
-          expect(readdirSync(globalImages)).toHaveLength(1)
           expect(existsSync(document)).toBe(false)
         }
         await expect(page.locator('.title-bar .title .save-dot')).toHaveClass(/show/)

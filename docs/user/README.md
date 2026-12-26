@@ -4,6 +4,8 @@
 
 [快捷键](#常用快捷键) · [Markdown 语法](MARKDOWN_SYNTAX.md) · [应用数据目录](APPLICATION_DATA_DIRECTORY.md) · [便携模式](PORTABLE.md)
 
+从 Windows 旧版换到 `mdRE-Tauri` 时，请先退出旧版，核对[资料迁移与回退](APPLICATION_DATA_DIRECTORY.md#从-electron-版迁移到-rust-版)。如果原来把设置跟程序放在一起，见[旧便携资料迁移](PORTABLE.md#旧便携资料迁移)。
+
 ## 新建一份笔记
 
 1. 选择“文件 → 新建标签页”。在第一行输入 `#`，按一次空格，再写标题，按回车进入正文。

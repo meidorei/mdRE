@@ -1,9 +1,24 @@
 import type { IpcMainEventChannels } from '../../src/shared/types/ipc'
 import { expect } from '@playwright/test'
 import { _electron, type ElectronApplication, type Page } from 'playwright'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { clickWindowsMenu, launchWindowsSpec, windowsSession } from '../parity/specHost'
+
+// WebView2 displays a local URL through the dedicated image protocol.
+// Verify both the transport and the exact underlying file URL.
+export const localSource = (src: string): string => {
+  if (!process.env.MDRE_E2E_WINDOWS_PATH) return src
+  const display = new URL(src)
+  expect(display.origin + display.pathname).toBe('http://mdre.localhost/image')
+  expect(Array.from(display.searchParams.keys())).toEqual(['src'])
+  const raw = display.searchParams.get('src')
+  expect(raw).toMatch(/^file:\/\//)
+  return raw as string
+}
 
 const projectRoot = path.resolve(__dirname, '../..')
 
@@ -110,6 +125,11 @@ export const launchElectron = async(
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v
   if (options.suppressErrorDialog) env.MARKTEXT_ERROR_INTERACTION = '1'
   Object.assign(env, options.env)
+  if (process.env.MDRE_E2E_WINDOWS_PATH) {
+    const { app, page } = await launchWindowsSpec(process.env.MDRE_E2E_WINDOWS_PATH, userDataDir, userArgs, env)
+    await prepareWindow(app, page, options)
+    return { app, page }
+  }
   const app = await _electron.launch({
     executablePath,
     args,
@@ -126,6 +146,11 @@ export const launchElectron = async(
   }
   if (options.suppressErrorDialog) await installRendererErrorCounter(app)
   const page = await app.firstWindow()
+  await prepareWindow(app, page, options)
+  return { app, page }
+}
+
+const prepareWindow = async(app: ElectronApplication, page: Page, options: LaunchOptions): Promise<void> => {
   await page.waitForLoadState('domcontentloaded')
   await new Promise((resolve) => setTimeout(resolve, 500))
   if (options.windowLayout) {
@@ -139,7 +164,6 @@ export const launchElectron = async(
     })
     await sendIpcToRenderer(app, 'mt::set-view-layout', options.windowLayout)
   }
-  return { app, page }
 }
 
 // Capture renderer-process errors that would otherwise pop the "Unexpected
@@ -165,6 +189,8 @@ const installRendererErrorCounter = async(app: ElectronApplication): Promise<voi
 export const getRendererErrors = async(
   app: ElectronApplication
 ): Promise<Array<{ message?: string; name?: string; stack?: string }>> => {
+  const session = windowsSession(app)
+  if (session) return session.unhandled.concat(await session.page.evaluate(() => window.__mdreSpec.errors.slice()))
   return await app.evaluate(() => {
     const g = global as unknown as {
       __mt_renderer_errors__?: Array<{ message?: string; name?: string; stack?: string }>
@@ -174,6 +200,12 @@ export const getRendererErrors = async(
 }
 
 export const clearRendererErrors = async(app: ElectronApplication): Promise<void> => {
+  const session = windowsSession(app)
+  if (session) {
+    session.unhandled.length = 0
+    await session.page.evaluate(() => { window.__mdreSpec.errors.length = 0 })
+    return
+  }
   await app.evaluate(() => {
     const g = global as unknown as {
       __mt_renderer_errors__?: Array<unknown>
@@ -218,6 +250,11 @@ export const waitForMenuReady = async(
   app: ElectronApplication,
   timeout = 10000
 ): Promise<void> => {
+  const session = windowsSession(app)
+  if (session) {
+    await session.page.waitForFunction(async() => (await window.__mdreSpec.items()).length > 0, undefined, { timeout })
+    return
+  }
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
     const ready = await app.evaluate(({ Menu }) => !!Menu.getApplicationMenu())
@@ -227,7 +264,53 @@ export const waitForMenuReady = async(
   throw new Error('Application menu was not built within timeout')
 }
 
+export interface ApplicationMenuItem {
+  id?: string
+  type?: string
+  role?: string
+  label: string
+  accelerator?: string
+  enabled: boolean
+  checked: boolean
+  submenu?: ApplicationMenuItem[]
+}
+
+// Read what each desktop actually presents. Electron maintains a live Menu
+// object. Windows rebuilds its native popup from the current editor state.
+export const readApplicationMenu = async(app: ElectronApplication) => {
+  const session = windowsSession(app)
+  const items: ApplicationMenuItem[] = session
+    ? await session.page.evaluate(async() => JSON.parse(JSON.stringify(await window.__mdreSpec.items())))
+    : await app.evaluate(({ Menu }) => {
+      function copy(menu: Electron.Menu): ApplicationMenuItem[] {
+        return menu.items.map(item => ({
+          id: item.id,
+          type: item.type,
+          role: item.role,
+          label: item.label,
+          enabled: item.enabled,
+          checked: item.checked,
+          accelerator: item.accelerator ?? undefined,
+          submenu: item.submenu ? copy(item.submenu) : undefined
+        }))
+      }
+      const application = Menu.getApplicationMenu()
+      return application ? copy(application) : []
+    })
+  const index = new Map<string, ApplicationMenuItem>()
+  const visit = (entries: ApplicationMenuItem[]): void => {
+    for (const item of entries) {
+      if (item.id) index.set(item.id, item)
+      if (item.submenu) visit(item.submenu)
+    }
+  }
+  visit(items)
+  return { items, getMenuItemById: (id: string) => index.get(id) }
+}
+
 export const clickMenuById = async(app: ElectronApplication, id: string): Promise<void> => {
+  const session = windowsSession(app)
+  if (session) return await clickWindowsMenu(session.page, id)
   await app.evaluate(({ Menu, BrowserWindow }, menuId) => {
     const menu = Menu.getApplicationMenu()
     if (!menu) throw new Error('Application menu is not built yet')
@@ -251,6 +334,115 @@ export const clickMenuById = async(app: ElectronApplication, id: string): Promis
   }, id)
 }
 
+export const clickMenuByLabel = async(app: ElectronApplication, label: string): Promise<void> => {
+  const session = windowsSession(app)
+  if (session) {
+    await session.page.evaluate(async label => {
+      const groups = await window.__mdreSpec.items()
+      const item = groups.flatMap(entry => entry.submenu ?? []).find(item => item.label === label)
+      if (!item?.click) throw new Error('Menu item missing: ' + label)
+      item.click()
+    }, label)
+    return
+  }
+  await app.evaluate(({ Menu, BrowserWindow }, label) => {
+    const menu = Menu.getApplicationMenu()
+    const item = menu?.items.flatMap(entry => entry.submenu?.items ?? []).find(item => item.label === label)
+    if (!item) throw new Error('Menu item missing: ' + label)
+    const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    item.click(undefined, target, target?.webContents)
+  }, label)
+}
+
+// Resolve the renderer's serialized popup without relying on OS focus.
+// This exercises the real popup callbacks and keeps native dialog tests separate.
+export const choosePopupItem = async(
+  app: ElectronApplication, prefix: string, delayMs = 30
+): Promise<void> => {
+  const session = windowsSession(app)
+  if (session) {
+    await session.page.evaluate(({ prefix, delayMs }) => {
+      window.__mdreSpec.mocks.set('mt::menu::popup', template => {
+        const items = [...template as ApplicationMenuItem[]]
+        for (const item of items) {
+          if (item.submenu) items.push(...item.submenu)
+        }
+        const id = items.find(item => item.id?.startsWith(prefix))?.id
+        if (!id) throw new Error('Missing popup item ' + prefix)
+        setTimeout(() => {
+          window.__mdreSpec.dispatch({ channel: 'mt::menu::click', args: [{ id }] })
+          window.__mdreSpec.dispatch({ channel: 'mt::menu::closed', args: [] })
+        }, delayMs)
+      })
+    }, { prefix, delayMs })
+    return
+  }
+  await app.evaluate(({ ipcMain }, { prefix, delayMs }) => {
+    ipcMain.removeAllListeners('mt::menu::popup')
+    ipcMain.on('mt::menu::popup', (event, template: ApplicationMenuItem[]) => {
+      const items = [...template]
+      for (const item of items) {
+        if (item.submenu) items.push(...item.submenu)
+      }
+      const id = items.find(item => item.id?.startsWith(prefix))?.id
+      if (!id) throw new Error('Missing popup item ' + prefix)
+      setTimeout(() => {
+        if (event.sender.isDestroyed()) return
+        event.sender.send('mt::menu::click', { id })
+        event.sender.send('mt::menu::closed')
+      }, delayMs)
+    })
+  }, { prefix, delayMs })
+}
+
+export const openPreferencesWindow = async(app: ElectronApplication): Promise<Page> => {
+  const editor = await app.firstWindow()
+  const opened = app.waitForEvent('window')
+  await editor.evaluate(() => window.electron.ipcRenderer.send('mt::open-setting-window'))
+  return opened
+}
+
+export const openInEditor = async(app: ElectronApplication, path: string): Promise<void> => {
+  const session = windowsSession(app)
+  if (session) {
+    await session.page.evaluate(file => window.electron.ipcRenderer.send('mt::open-file', file), path)
+    return
+  }
+  await app.evaluate(({ BrowserWindow, ipcMain }, target) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    ipcMain.emit('app-open-file-by-id', win.id, target)
+  }, path)
+}
+
+export const profilePath = async(app: ElectronApplication): Promise<string> =>
+  windowsSession(app)?.profile ?? app.evaluate(({ app }) => app.getPath('userData'))
+
+export const forwardArguments = async(app: ElectronApplication, ...args: string[]): Promise<void> =>
+  forwardFrom(app, '/', ...args)
+
+export const forwardFrom = async(app: ElectronApplication, workingDirectory: string, ...args: string[]): Promise<void> => {
+  const session = windowsSession(app)
+  if (session) {
+    const exe = process.env.MDRE_E2E_WINDOWS_PATH
+    if (!exe) throw new Error('Missing Windows executable')
+    await promisify(execFile)(exe, ['--user-data-dir', session.profile, ...args], {
+      cwd: workingDirectory === '/' ? projectRoot : workingDirectory,
+      timeout: 20000, windowsHide: true, env: { ...process.env, MDRE_TEST_DISABLE_SHELL_HISTORY: '1' }
+    })
+  } else {
+    await app.evaluate(({ app }, { args, workingDirectory }) => {
+      const argv = ['marktext', ...args]
+      app.emit('second-instance', {}, argv, workingDirectory, { argv })
+    }, { args, workingDirectory })
+  }
+}
+
+export const focusWindow = async(app: ElectronApplication, page: Page): Promise<void> => {
+  if (windowsSession(app)) return page.bringToFront()
+  const native = await app.browserWindow(page)
+  await native.evaluate(window => window.focus())
+}
+
 export const waitForEditor = async(page: Page, timeout = 15000): Promise<void> => {
   await page.waitForSelector('.editor-component', { state: 'attached', timeout })
   await page.waitForFunction(
@@ -264,6 +456,11 @@ export const waitForEditor = async(page: Page, timeout = 15000): Promise<void> =
 }
 
 export const delaySessionStateWrites = async(app: ElectronApplication, delayMs: number): Promise<void> => {
+  const session = windowsSession(app)
+  if (session) {
+    fs.writeFileSync(path.join(session.profile, 'test-metadata-delay-ms'), String(delayMs))
+    return
+  }
   await app.evaluate(({ ipcMain }, milliseconds) => {
     const filesystem = process.getBuiltinModule('fs') as typeof fs
     const rename = filesystem.rename
@@ -293,11 +490,15 @@ export const openProjectFolder = async(
   marker: string,
   timeout = 20000
 ): Promise<void> => {
-  await app.evaluate(({ BrowserWindow, ipcMain }, target) => {
-    const win = BrowserWindow.getAllWindows()[0]
-    if (!win) throw new Error('no editor window')
-    ipcMain.emit('app-open-directory-by-id', win.id, target, true)
-  }, root)
+  if (windowsSession(app)) {
+    await page.evaluate(folder => window.electron.ipcRenderer.send('mt::open-file', folder), root)
+  } else {
+    await app.evaluate(({ BrowserWindow, ipcMain }, target) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (!win) throw new Error('no editor window')
+      ipcMain.emit('app-open-directory-by-id', win.id, target, true)
+    }, root)
+  }
   await page.locator('.tree-wrapper').getByTitle(marker, { exact: true }).waitFor({ timeout })
 }
 
@@ -452,11 +653,27 @@ export const launchWithMarkdown = async(
   return { app, page, filePath }
 }
 
+export const sendToWindow = async<K extends keyof IpcMainEventChannels>(
+  app: ElectronApplication, page: Page, channel: K, ...args: IpcMainEventChannels[K]
+): Promise<void> => {
+  if (windowsSession(app)) {
+    await page.evaluate(payload => window.__mdreSpec.dispatch(payload), { channel, args })
+  } else {
+    const native = await app.browserWindow(page)
+    await native.evaluate((win, { channel, args }) => win.webContents.send(channel, ...args), { channel, args })
+  }
+}
+
 export const sendIpcToRenderer = async<K extends keyof IpcMainEventChannels>(
   app: ElectronApplication,
   channel: K,
   ...args: IpcMainEventChannels[K]
 ): Promise<void> => {
+  const session = windowsSession(app)
+  if (session) {
+    await session.page.evaluate(payload => window.__mdreSpec.dispatch(payload), { channel, args })
+    return
+  }
   await app.evaluate(
     ({ BrowserWindow }, payload) => {
       const win = BrowserWindow.getAllWindows()[0]
@@ -466,10 +683,48 @@ export const sendIpcToRenderer = async<K extends keyof IpcMainEventChannels>(
   )
 }
 
-export const makeRoomForOutline = async(app: ElectronApplication, page: Page): Promise<void> => {
+export const reportExternalChange = async(
+  app: ElectronApplication,
+  pathname: string,
+  markdown: string
+): Promise<void> => {
+  // Both hosts verify checkpoint content against an observed disk baseline.
+  // A fabricated change event leaves the old file and its baseline intact.
+  if (!createdTempDirs.has(path.dirname(pathname)) || path.basename(pathname) !== 'note.md')
+    throw new Error('Expected a temporary note')
+  const editor = windowsSession(app)?.page ?? await app.firstWindow()
+  const { state } = await import('../parity/editor')
+  fs.writeFileSync(pathname, markdown, 'utf8')
+  await expect.poll(async() => (await state(editor)).text).toBe(markdown)
+  expect(fs.readFileSync(pathname, 'utf8')).toBe(markdown)
+}
+
+export const sizeEditor = async(
+  app: ElectronApplication, page: Page, width: number, height: number
+): Promise<void> => {
+  if (windowsSession(app)) return page.setViewportSize({ width, height })
   const window = await app.browserWindow(page)
-  await window.evaluate((window) => {
-    const [, height] = window.getContentSize()
-    window.setContentSize(1600, height)
-  })
+  await window.evaluate((native, size) => native.setContentSize(size.width, size.height), { width, height })
+}
+
+// Electron intercepts accelerators before input reaches the DOM. WebView2
+// dispatches them to the real capture handler on the editor window.
+export const pressHostKey = async(
+  app: ElectronApplication, page: Page, keyCode: string, modifiers: string[]
+): Promise<void> => {
+  if (windowsSession(app)) {
+    const keys = modifiers.map(key => key[0].toUpperCase() + key.slice(1))
+    const code = /^[A-Z]$/.test(keyCode) ? 'Key' + keyCode : keyCode
+    await page.keyboard.press([...keys, code].join('+'))
+    return
+  }
+  const window = await app.browserWindow(page)
+  await window.evaluate((native, chord) => {
+    native.webContents.sendInputEvent({ type: 'keyDown', ...chord })
+    native.webContents.sendInputEvent({ type: 'keyUp', ...chord })
+  }, { keyCode, modifiers })
+}
+
+export const makeRoomForOutline = async(app: ElectronApplication, page: Page): Promise<void> => {
+  await sizeEditor(app, page, 1600, await page.evaluate(() => globalThis.innerHeight))
 }

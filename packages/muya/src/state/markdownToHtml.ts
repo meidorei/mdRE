@@ -31,6 +31,36 @@ const SOFT_NEWLINE_AS_SPACE_OVERRIDE = `
 }
 `;
 
+// The temporary layout uses the host's image loader. Parse and restore
+// file URLs in an inert document so the live webview never requests them
+// and the standalone HTML never contains host-only addresses.
+function prepareExportImages(container: HTMLElement, html: string) {
+    const resolveImage = typeof window !== 'undefined' && window.resolveDisplayImage;
+    if (!resolveImage || !html.includes('<img')) {
+        container.innerHTML = html;
+        return;
+    }
+
+    const template = document.createElement('template');
+    template.content.appendChild(container);
+    container.innerHTML = html;
+    const originals = new Map<HTMLImageElement, string>();
+    for (const image of container.querySelectorAll<HTMLImageElement>('img[src]')) {
+        const src = image.getAttribute('src')!;
+        const display = resolveImage(src);
+        if (display !== src) {
+            originals.set(image, src);
+            image.setAttribute('src', display);
+        }
+    }
+
+    return () => {
+        template.content.appendChild(container);
+        for (const [image, src] of originals)
+            image.setAttribute('src', src);
+    };
+}
+
 export interface IExportHeading {
     lvl: number;
     content: string;
@@ -221,7 +251,8 @@ export class MarkdownToHtml {
         const exportContainer = (this._exportContainer
             = document.createElement('div'));
         exportContainer.classList.add('mu-render-container');
-        exportContainer.innerHTML = html;
+
+        const restoreImages = prepareExportImages(exportContainer, html);
         document.body.appendChild(exportContainer);
 
         let result: string;
@@ -229,6 +260,8 @@ export class MarkdownToHtml {
         try {
             await this._renderMermaid();
             await this._renderDiagram();
+
+            restoreImages?.();
 
             // Exported TOC links require matching heading IDs; spec conformance rendering omits this pass.
             headings = this._injectHeadingIds(exportContainer);

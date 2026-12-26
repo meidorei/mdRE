@@ -8,17 +8,14 @@
 
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
-import pathe from 'pathe'
-import { createPlatformPath } from 'common/filesystem/platformPath'
+import { createDesktopBridge } from '@shared/host/bridge'
 
 import type {
   IpcInvokeChannels,
   IpcSendChannels,
   IpcSyncChannels,
   IpcMainEventChannels,
-  BootInfo,
-  SaveDialogRequest,
-  ClipboardImageWriteOptions
+  BootInfo
 } from '@shared/types/ipc'
 
 type RendererEventListener<K extends keyof IpcMainEventChannels> = (
@@ -70,25 +67,6 @@ const ipcWrapper = {
   }
 }
 
-const shellAPI = {
-  openExternal: (url: string) => invoke('mt::shell::open-external', url),
-  showItemInFolder: (fullPath: string) => send('mt::shell::show-item', fullPath),
-  openPath: (fullPath: string) => invoke('mt::shell::open-path', fullPath)
-}
-
-const clipboardAPI = {
-  writeText: (text: string) => invoke('mt::clipboard::write-text', text),
-  readText: () => invoke('mt::clipboard::read-text'),
-  guessFilePath: () => invoke('mt::clipboard::guess-file-path'),
-  writeImage: (
-    png: Uint8Array,
-    options?: ClipboardImageWriteOptions
-  ) => invoke('mt::clipboard::write-image', png, options),
-  beginImageCopy: (marker?: string) => invoke('mt::clipboard::begin-image-copy', marker),
-  cancelImageCopy: (ticket: number) => invoke('mt::clipboard::cancel-image-copy', ticket),
-  readImageSource: (src: string) => invoke('mt::clipboard::read-image-source', src)
-}
-
 const webFrameAPI = {
   setZoomFactor: (factor: number): void => {
     if (typeof factor === 'number' && factor > 0) webFrame.setZoomFactor(factor)
@@ -102,200 +80,13 @@ const webUtilsAPI = {
   getPathForFile: (file: File): string => webUtils.getPathForFile(file)
 }
 
-const windowControlAPI = {
-  minimize: () => send('mt::win::minimize'),
-  maximize: () => send('mt::win::maximize'),
-  unmaximize: () => send('mt::win::unmaximize'),
-  toggleMaximize: () => send('mt::win::toggle-maximize'),
-  close: () => send('mt::win::close'),
-  setFullScreen: (flag: boolean) => send('mt::win::set-fullscreen', flag),
-  toggleFullScreen: () => send('mt::win::toggle-fullscreen'),
-  isMaximized: () => invoke('mt::win::is-maximized'),
-  isFullScreen: () => invoke('mt::win::is-fullscreen'),
-  popupMenu: (template: unknown, position?: { x: number; y: number }) =>
-    send('mt::menu::popup', template as never, position),
-  popupApplicationMenu: (position?: { x: number; y: number }) =>
-    send('mt::menu::popup-application', position)
-}
-
-// Keep pure path predicates synchronous for tab matching without filesystem IPC.
-const MARKDOWN_EXTENSIONS = [
-  'markdown',
-  'mdown',
-  'mkdn',
-  'md',
-  'mkd',
-  'mdwn',
-  'mdtxt',
-  'mdtext',
-  'mdx',
-  'text',
-  'txt'
-] as const
-
-const hasMarkdownExtension = (filename: string): boolean => {
-  if (!filename || typeof filename !== 'string') return false
-  return MARKDOWN_EXTENSIONS.some((ext) => filename.toLowerCase().endsWith(`.${ext}`))
-}
-
-const isChildOfDirectory = (dir: string, child: string): boolean => {
-  if (!dir || !child) return false
-  const relative = pathe.relative(dir, child)
-  return !!relative && relative !== '..' && !relative.startsWith('../') && !pathe.isAbsolute(relative)
-}
-
-const isSamePathSync = (pathA: string, pathB: string, isNormalized: boolean = false): boolean => {
-  if (!pathA || !pathB) return false
-  const a = isNormalized ? pathA : pathe.normalize(pathA)
-  const b = isNormalized ? pathB : pathe.normalize(pathB)
-  if (a.length !== b.length) return false
-  if (a === b) return true
-  if (a.toLowerCase() === b.toLowerCase()) {
-    // Case-insensitive filesystem fallback — block briefly on a sync IPC
-    // because callers (tab matching) need a boolean answer right now.
-    try {
-      return ipcRenderer.sendSync('mt::paths::is-same-sync', a, b)
-    } catch {
-      return false
-    }
-  }
-  return false
-}
-
-const fileUtilsAPI = {
-  isFile: (p: string) => invoke('mt::fs::is-file', p),
-  isDirectory: (p: string) => invoke('mt::fs::is-directory', p),
-  emptyDir: (p: string) => invoke('mt::fs::empty-dir', p),
-  copy: (src: string, dest: string) => invoke('mt::fs::copy', src, dest),
-  copyWithContentHash: (src: string, outputDir: string) =>
-    invoke('mt::fs::copy-with-content-hash', src, outputDir),
-  ensureDir: (p: string) => invoke('mt::fs::ensure-dir', p),
-  outputFile: (p: string, data: string | Uint8Array) => invoke('mt::fs::output-file', p, data),
-  move: (src: string, dest: string) => invoke('mt::fs::move', src, dest),
-  stat: (p: string) => invoke('mt::fs::stat', p),
-  writeFile: (p: string, data: string | Uint8Array) => invoke('mt::fs::write-file', p, data),
-  readFile: (p: string, encoding?: string) => invoke('mt::fs::read-file', p, encoding),
-  pathExists: (p: string) => invoke('mt::fs::path-exists', p),
-  unlink: (p: string) => invoke('mt::fs::unlink', p),
-  readdir: (p: string) => invoke('mt::fs::readdir', p),
-  isExecutable: (p: string) => invoke('mt::fs::is-executable', p),
-  isChildOfDirectory,
-  hasMarkdownExtension,
-  isSamePathSync,
-  // isImageFile needs an fs.statSync; keep it async via IPC.
-  isImageFile: (p: string) => invoke('mt::paths::is-image', p),
-  MARKDOWN_INCLUSIONS: bootInfo?.MARKDOWN_INCLUSIONS || []
-}
-
-const commandAPI = {
-  exists: (name: string) => invoke('mt::cmd::exists', name)
-}
-
-const i18nAPI = {
-  loadTranslations: (language: string) => invoke('mt::i18n::load', language)
-}
-
-type RipgrepHandler = (payload: unknown) => void
-const ripgrepAPI = {
-  start: (req: unknown) => invoke('mt::rg::start', req),
-  cancel: (searchId: string) => send('mt::rg::cancel', searchId),
-  onMatch: (handler: RipgrepHandler) => {
-    const sub = (_e: IpcRendererEvent, payload: unknown) => handler(payload)
-    ipcRenderer.on('mt::rg::match', sub)
-    return () => ipcRenderer.removeListener('mt::rg::match', sub)
-  },
-  onProgress: (handler: RipgrepHandler) => {
-    const sub = (_e: IpcRendererEvent, payload: unknown) => handler(payload)
-    ipcRenderer.on('mt::rg::progress', sub)
-    return () => ipcRenderer.removeListener('mt::rg::progress', sub)
-  },
-  onDone: (handler: RipgrepHandler) => {
-    const sub = (_e: IpcRendererEvent, payload: unknown) => handler(payload)
-    ipcRenderer.on('mt::rg::done', sub)
-    return () => ipcRenderer.removeListener('mt::rg::done', sub)
-  },
-  onError: (handler: RipgrepHandler) => {
-    const sub = (_e: IpcRendererEvent, payload: unknown) => handler(payload)
-    ipcRenderer.on('mt::rg::error', sub)
-    return () => ipcRenderer.removeListener('mt::rg::error', sub)
-  },
-  onCancelled: (handler: RipgrepHandler) => {
-    const sub = (_e: IpcRendererEvent, payload: unknown) => handler(payload)
-    ipcRenderer.on('mt::rg::cancelled', sub)
-    return () => ipcRenderer.removeListener('mt::rg::cancelled', sub)
-  }
-}
-
-const uploaderAPI = {
-  uploadImage: (req: unknown) => invoke('mt::uploader::upload', req)
-}
-
-const fontsAPI = {
-  list: () => invoke('mt::fonts::list')
-}
-
-const dialogAPI = {
-  showSave: (request: SaveDialogRequest) => invoke('mt::dialog::show-save', request)
-}
-
-const diagramAPI = {
-  fetchPlantuml: (server: string, encoded: string, format: 'svg' | 'png') =>
-    invoke('mt::diagram::fetch-plantuml', server, encoded, format)
-}
-
-const electronAPI = {
-  ipcRenderer: ipcWrapper,
-  shell: shellAPI,
-  clipboard: clipboardAPI,
-  fetchLinkHtml: (url: string) => invoke('mt::link::fetch-html', url),
-  webFrame: webFrameAPI,
-  webUtils: webUtilsAPI,
-  process: {
-    platform: bootInfo?.platform || process.platform,
-    arch: bootInfo?.arch,
-    versions: bootInfo?.versions || {},
-    env: bootInfo?.env || {},
-    resourcesPath: bootInfo?.paths?.resources,
-    cwd: bootInfo?.paths?.cwd
-  },
-  paths: bootInfo?.paths || {},
-  windowControl: windowControlAPI,
-  dialog: dialogAPI
-}
-
-// The sandboxed renderer cannot load node's `path`, so the bridge supplies a
-// platform-correct one (POSIX-only `pathe` would make the renderer build `/`
-// paths while the watcher/main/OS use `\` on Windows, #5683).
-// `pathe.posix` / `pathe.win32` stay unexposed: each self-references
-// (`pathe.posix.posix === pathe.posix`), which breaks `contextBridge` cloning.
-const pathAPI = createPlatformPath((bootInfo?.platform || process.platform) === 'win32')
-
-// Shared keyboard helpers and bundled packages read `process.platform` at module
-// load time. Expose a minimal browser-safe `process` global so those imports
-// don't throw before the Vue app can mount.
-const processShim = {
-  platform: bootInfo?.platform || process.platform,
-  arch: bootInfo?.arch,
-  versions: bootInfo?.versions || {},
-  env: bootInfo?.env || {},
-  resourcesPath: bootInfo?.paths?.resources,
-  cwd: () => bootInfo?.paths?.cwd,
-  nextTick: (fn: (...args: unknown[]) => void, ...args: unknown[]) =>
-    Promise.resolve().then(() => fn(...args))
-}
-
 try {
-  contextBridge.exposeInMainWorld('electron', electronAPI)
-  contextBridge.exposeInMainWorld('process', processShim)
-  contextBridge.exposeInMainWorld('rgPath', bootInfo?.paths?.ripgrepBinary || '')
-  contextBridge.exposeInMainWorld('fileUtils', fileUtilsAPI)
-  contextBridge.exposeInMainWorld('path', pathAPI)
-  contextBridge.exposeInMainWorld('commandExists', commandAPI)
-  contextBridge.exposeInMainWorld('i18nUtils', i18nAPI)
-  contextBridge.exposeInMainWorld('ripgrep', ripgrepAPI)
-  contextBridge.exposeInMainWorld('uploader', uploaderAPI)
-  contextBridge.exposeInMainWorld('fonts', fontsAPI)
-  contextBridge.exposeInMainWorld('diagram', diagramAPI)
+  const bridge = createDesktopBridge(
+    bootInfo, bootInfo?.platform || process.platform, ipcWrapper, webFrameAPI, webUtilsAPI
+  )
+  for (const [name, api] of Object.entries(bridge)) {
+    contextBridge.exposeInMainWorld(name, api)
+  }
 } catch (error) {
   console.error(error)
 }

@@ -1,0 +1,20 @@
+{
+  "productName": "mdRE",
+  "identifier": "app.mdre.editor.windows",
+  "version": "../package.json",
+  "build": {
+    "beforeBuildCommand": "pnpm run build:tauri-ui",
+    "frontendDist": "../dist/tauri-ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["../static/icon.ico"]
+  }
+}

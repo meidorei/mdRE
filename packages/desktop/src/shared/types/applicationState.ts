@@ -334,6 +334,7 @@ export interface StateIpcMainEvents {
   'mt::state::documents-ended': [documentIds: string[]]
   'mt::state::document-saved': [result: Extract<ManagedSaveResult, { status: 'saved' }>]
   'mt::preferences::changed': [preferences: UserPreferences]
+  'mt::state::watch-close': [token: string | null]
   'mt::state::prepare-close': [request: { contextToken: string; transactionId: string }]
   'mt::state::context-changed': [initialization: WindowInitialization]
 }

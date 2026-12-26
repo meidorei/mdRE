@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { SyntheticHistory } from '@/components/editorWithTabs/syntheticHistory'
+import { hashContent, SyntheticHistory } from '@/components/editorWithTabs/syntheticHistory'
 
 // Mirror of the store's PG15 dirty/clean decision (store/editor.ts): a tab is
 // clean iff the current synthetic history entry id equals the saved id. We feed
@@ -9,6 +9,22 @@ const isClean = (entryId: number, lastSavedHistoryId: number): boolean =>
   entryId === lastSavedHistoryId
 
 describe('SyntheticHistory (saved/clean indicator id allocator)', () => {
+  it('retains the original 64-bit UTF-16 keys including whitespace and surrogate pairs', () => {
+    const reference = (text: string): bigint => {
+      let hash = 0xcbf29ce484222325n
+      const normalized = text.replace(/[\r\n]+$/, '')
+      for (let i = 0; i < normalized.length; i++) {
+        hash ^= BigInt(normalized.charCodeAt(i))
+        hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn
+      }
+      return hash
+    }
+    const units = Array.from({ length: 65536 }, (_, index) => String.fromCharCode(index)).join('')
+    for (const text of ['', '文档\r\n', '📔 🇨🇳', 'a\r\n \r\n', units, units.repeat(4)]) {
+      expect(hashContent(text)).toBe(reference(text))
+    }
+  })
+
   it('seeds the loaded/baseline content to id 0', () => {
     const h = new SyntheticHistory('A\n')
     expect(h.idFor('A\n')).toBe(0)

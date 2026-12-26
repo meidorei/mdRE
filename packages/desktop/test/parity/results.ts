@@ -1,0 +1,99 @@
+// Read the two measurement files produced by bench.ts and search.ts.
+// Refuse partial runs instead of accidentally comparing unlike samples.
+import { strict as assert } from 'node:assert'
+import { readFileSync } from 'node:fs'
+import type { Measurement } from './bench'
+import type { Row } from './search'
+
+type Statistic = 'median' | 'p95' | 'mean'
+const summarize = (samples: number[]) => {
+  assert(samples.length && samples.every(value => Number.isFinite(value) && value >= 0))
+  const sorted = [...samples].sort((a, b) => a - b)
+  const n = sorted.length
+  return {
+    count: n,
+    median: (sorted[Math.floor((n - 1) / 2)] + sorted[Math.floor(n / 2)]) / 2,
+    p95: sorted[Math.ceil(n * 0.95) - 1],
+    mean: sorted.reduce((sum, value) => sum + value, 0) / n,
+    min: sorted[0],
+    max: sorted[n - 1]
+  }
+}
+
+function compare<T extends { edition: string }>(rows: T[], values: (row: T) => number[], statistic: Statistic) {
+  const sample = (edition: string) => summarize(rows.filter(row => row.edition === edition).flatMap(values))
+  const electron = sample('electron')
+  const tauri = sample('tauri')
+  assert.equal(electron.count, tauri.count)
+  const delta = tauri[statistic] - electron[statistic]
+  const percent = electron[statistic] === 0 ? null : 100 * delta / electron[statistic]
+  return { statistic, electron, tauri, delta, percent }
+}
+
+function checkPairs<T extends { edition: string; round: number }>(rows: T[], labels: string[], key: (r: T) => string) {
+  const rounds = rows.length / (2 * labels.length)
+  assert(Number.isInteger(rounds) && rounds > 0, 'Missing benchmark samples')
+  let index = 0
+  for (let round = 0; round < rounds; round++) {
+    const order = round % 2 ? ['tauri', 'electron'] : ['electron', 'tauri']
+    for (const edition of order) {
+      for (const label of labels) {
+        const row = rows[index++]
+        assert.deepEqual([row.round, row.edition, key(row)], [round, edition, label])
+      }
+    }
+  }
+  return rounds
+}
+
+const [benchFile, searchFile] = process.argv.slice(2)
+assert(benchFile && searchFile, 'Supply measurements.json from bench and UI search')
+const bench: Measurement[] = JSON.parse(readFileSync(benchFile, 'utf8'))
+const searches: Row[] = JSON.parse(readFileSync(searchFile, 'utf8'))
+const rounds = checkPairs(bench, ['fresh', 'repeat'], row => row.launch)
+const modes = ['quick', 'sidebar']
+const queries = ['some', 'none', 'limited', 'replaced']
+const searchRounds = checkPairs(searches, modes.flatMap(mode => queries.map(q => mode + '-' + q)), row => row.mode + '-' + row.query)
+const metrics: Record<string, ReturnType<typeof compare>> = {}
+const desktop = (name: string, values: (row: Measurement) => number[], statistic: Statistic = 'median') => {
+  metrics[name] = compare(bench, values, statistic)
+}
+
+const refreshHz = bench[0].values.refreshHz
+assert(Number.isFinite(refreshHz) && refreshHz > 0)
+for (const row of bench) assert.equal(row.values.refreshHz, refreshHz)
+for (const state of ['all', 'fresh', 'repeat']) {
+  desktop('startup-' + state, row => state === 'all' || row.launch === state ? [row.values.startupMs] : [])
+}
+for (const key of ['processes', 'workingSet', 'privateWorkingSet', 'privateBytes', 'multiWorkingSet',
+  'multiPrivateWorkingSet', 'longPrivateWorkingSet', 'openPlainMs', 'openTablesMs', 'open10kMs',
+  'saveMs', 'save10kMs', 'longFramesPercent', 'overTwoRoundedFramesPercent', 'over33msPercent']) {
+  const repeatOnly = !['processes', 'workingSet', 'privateWorkingSet', 'privateBytes'].includes(key)
+  const divisor = /WorkingSet|workingSet|Bytes/.test(key) ? 1024 ** 2 : 1
+  desktop(key, row => repeatOnly && row.launch === 'fresh' ? [] : [row.values[key] / divisor],
+    key.endsWith('Percent') ? 'mean' : 'median')
+}
+
+const repetitions = {
+  switchPlain: 10, switchTables: 10, filesFirst: 5, filesAll: 5, textFirst: 5, textAll: 5,
+  input: 27, inputDispatch: 27, input10k: 12, input10kDispatch: 12, frames: 120
+}
+for (const [key, count] of Object.entries(repetitions)) {
+  desktop(key, row => {
+    if (row.launch === 'fresh') return []
+    assert.equal(row.events[key].length, count, 'Unexpected event count for ' + key)
+    return row.events[key]
+  }, /^(input|frames)/.test(key) ? 'p95' : 'median')
+}
+
+for (const row of searches) {
+  const cap = row.mode === 'quick' ? 30 : 100
+  assert.equal(row.count, row.query === 'limited' ? cap : row.query === 'none' ? 0 : 8)
+}
+for (const mode of modes) {
+  for (const query of [...queries, 'all']) {
+    metrics[mode + '-' + query] = compare(searches, row =>
+      row.mode === mode && (query === 'all' || row.query === query) ? [row.elapsed] : [], 'median')
+  }
+}
+console.log(JSON.stringify({ rounds, searchRounds, refreshHz, metrics }, null, 2))

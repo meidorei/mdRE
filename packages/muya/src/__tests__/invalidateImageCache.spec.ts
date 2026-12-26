@@ -2,6 +2,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Muya } from '../muya';
+import { resolveExportImageSrc } from '../utils/fileUrl';
+import { displayImageUrl, getImageSrc } from '../utils/image';
 
 const bootedHosts: HTMLElement[] = [];
 let originalVersion: string | undefined;
@@ -38,6 +40,20 @@ function renderer(muya: Muya) {
 }
 
 describe('muya.invalidateImageCache()', () => {
+    it('keeps host display URLs out of source and export paths', () => {
+        const file = 'file:///tmp/pic.png';
+        expect(displayImageUrl(file)).toBe(file);
+        window.resolveDisplayImage = url => `display:${url}`;
+        try {
+            expect(displayImageUrl(file)).toBe(`display:${file}`);
+            expect(getImageSrc(file).src).toBe(file);
+            expect(resolveExportImageSrc('/tmp/pic.png')).toBe(file);
+        }
+        finally {
+            delete window.resolveDisplayImage;
+        }
+    });
+
     it('exposes the method on the Muya instance', () => {
         const muya = bootMuya('# hi');
         expect(typeof muya.invalidateImageCache).toBe('function');

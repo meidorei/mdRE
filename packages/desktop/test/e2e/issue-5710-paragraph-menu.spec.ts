@@ -1,12 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { clickMenuById, getMarkdownContent, launchWithMarkdown } from './helpers'
+import { clickMenuById, getMarkdownContent, launchWithMarkdown, sizeEditor } from './helpers'
 
 test('paragraph menu stays inside the window with the sidebar hidden (#5710)', async() => {
   const { app, page } = await launchWithMarkdown('Paragraph menu regression\n')
   try {
-    await app.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows()[0].setSize(800, 600)
-    })
+    await sizeEditor(app, page, 800, 600)
     if (await page.locator('.side-bar').isVisible()) {
       await clickMenuById(app, 'sideBarMenuItem')
     }

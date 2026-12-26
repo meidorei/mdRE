@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication } from 'playwright'
 import type * as FileSystem from 'node:fs'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -9,6 +9,8 @@ import type {
   WindowCheckpointRequest
 } from '../../src/shared/types/applicationState'
 import { launchElectron, makeRoomForOutline, sendIpcToRenderer } from './helpers'
+import { windowsSession } from '../parity/specHost'
+import { sessionDialogs } from '../parity/sessionDialogs'
 
 let directory: string
 let profile: string
@@ -55,7 +57,17 @@ for (const dirty of [false, true]) {
       const before = state().session.windows[0]
       const firstId = before.documents[0].id
       const secondId = before.documents[1].id
-      await app.evaluate(
+      const testDir = join(profile, 'test-close-' + app.process().pid)
+      const windows = windowsSession(app)
+      if (windows) {
+        await sessionDialogs(app, { choices: [1] })
+        mkdirSync(testDir)
+        writeFileSync(join(testDir, 'expected.json'), JSON.stringify({
+          documentId: secondId, markdown: 'New draft during close'
+        }))
+        writeFileSync(join(testDir, stage), '')
+        writeFileSync(join(testDir, '.mdre-test'), '')
+      } else await app.evaluate(
         ({ ipcMain, dialog }, { firstId, secondId, windowId, stage }) => {
           const audit = globalThis as unknown as {
             held: boolean
@@ -133,15 +145,20 @@ for (const dirty of [false, true]) {
         root.__vue_app__.config.globalProperties.$pinia._s.get('editor')?.CLOSE_ALL_TABS()
       })
       await expect
-        .poll(() => app.evaluate(() => (globalThis as unknown as { held: boolean }).held))
+        .poll(() => windows
+          ? existsSync(join(testDir, 'held'))
+          : app.evaluate(() => (globalThis as unknown as { held: boolean }).held))
         .toBe(true)
       await page
         .getByRole('textbox', { name: 'Document', exact: true })
         .fill('New draft during close')
       await expect
-        .poll(() => app.evaluate(() => (globalThis as unknown as { received: boolean }).received))
+        .poll(() => windows
+          ? existsSync(join(testDir, 'received'))
+          : app.evaluate(() => (globalThis as unknown as { received: boolean }).received))
         .toBe(true)
-      await app.evaluate(() => (globalThis as unknown as { release: () => void }).release())
+      if (windows) writeFileSync(join(testDir, 'release'), '')
+      else await app.evaluate(() => (globalThis as unknown as { release: () => void }).release())
       await expect
         .poll(() => {
           try {
@@ -172,9 +189,51 @@ for (const dirty of [false, true]) {
       )
       expect(body.status).toBe('dirty')
       expect(body.markdown).toContain('New draft during close')
+      await app.close()
+      running = null
+      const restored = await launchElectron([], { userDataDir: profile, suppressErrorDialog: true })
+      running = restored.app
+      await expect(restored.page.locator('.tabs-container > li')).toHaveCount(2)
+      await expect(restored.page.getByRole('textbox', { name: 'Document', exact: true })).toContainText(
+        'New draft during close'
+      )
     })
   }
 }
+
+test('Windows close cancels for IME input before the next checkpoint', async() => {
+  test.skip(!process.env.MDRE_E2E_WINDOWS_PATH, 'Native WebView2 close guard')
+  const { app, page } = await launch('First clean file', 'Second clean file')
+  const paragraph = page.locator('.mu-editor .mu-paragraph-content').first()
+  await paragraph.click()
+  await page.keyboard.press('End')
+  const testDir = join(profile, 'test-close-' + app.process().pid)
+  mkdirSync(testDir)
+  writeFileSync(join(testDir, 'metadata'), '')
+  writeFileSync(join(testDir, '.mdre-test'), '')
+  await page.evaluate(() => window.electron.windowControl.close())
+  await expect.poll(() => existsSync(join(testDir, 'held'))).toBe(true)
+  const session = await page.context().newCDPSession(page)
+  try {
+    await session.send('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 })
+    await expect.poll(() => existsSync(join(testDir, 'input'))).toBe(true)
+    writeFileSync(join(testDir, 'release'), '')
+    // The close must roll back before the user commits a single character.
+    await expect.poll(() => state().session.windows[0]?.documents.length).toBe(2)
+    await session.send('Input.insertText', { text: '你' })
+  } finally {
+    await session.detach()
+  }
+  await expect(paragraph).toContainText('First clean file你')
+  await expect.poll(() => state().session.windows[0]?.documents[0].content.kind).toBe('recovery')
+  expect(readFileSync(join(directory, 'first.md'), 'utf8')).toBe('First clean file')
+  await app.close()
+  running = null
+  const restored = await launchElectron([], { userDataDir: profile, suppressErrorDialog: true })
+  running = restored.app
+  await expect(restored.page.locator('.tabs-container > li')).toHaveCount(2)
+  await expect(restored.page.locator('.mu-editor .mu-paragraph-content').first()).toContainText('First clean file你')
+})
 
 test('interaction while restore hashing is delayed preserves current outline folds', async() => {
   const markdown = '# A\n\n## B\n\n### Child\n\n## C\n'

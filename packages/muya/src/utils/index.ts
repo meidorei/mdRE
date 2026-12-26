@@ -244,20 +244,44 @@ export function escapeInBlockHtml(html: string) {
     );
 }
 
+// Count UTF-16 units just as String.length does. Chinese characters each
+// contribute a word, but removing them must not split the surrounding token.
+// A run of two or more LF characters separates non-empty paragraphs.
 export function wordCount(markdown: string) {
-    const paragraph = markdown.split(/\n{2,}/).filter(line => line).length;
+    let paragraph = 0;
     let word = 0;
     let character = 0;
-    let all = 0;
+    let inParagraph = false;
+    let inToken = false;
+    const space = /\s/;
 
-    const removedChinese = markdown.replace(/[\u4E00-\u9FA5]/g, '');
-    const tokens = removedChinese.split(/\s+/).filter(t => t);
-    const chineseWordLength = markdown.length - removedChinese.length;
-    word += chineseWordLength + tokens.length;
-    character += tokens.reduce((acc, t) => acc + t.length, 0) + chineseWordLength;
-    all += markdown.length;
+    for (let i = 0; i < markdown.length; i++) {
+        const code = markdown.charCodeAt(i);
+        if (code === 10 && (markdown.charCodeAt(i - 1) === 10 || markdown.charCodeAt(i + 1) === 10)) {
+            inParagraph = false;
+            inToken = false;
+            continue;
+        }
+        if (!inParagraph) {
+            inParagraph = true;
+            paragraph++;
+        }
+        if (code >= 0x4E00 && code <= 0x9FA5) {
+            word++;
+            character++;
+        }
+        else if (code === 32 || (code >= 9 && code <= 13) || (code >= 0xA0 && space.test(markdown[i]))) {
+            inToken = false;
+        }
+        else {
+            if (!inToken)
+                word++;
+            inToken = true;
+            character++;
+        }
+    }
 
-    return { word, paragraph, character, all };
+    return { word, paragraph, character, all: markdown.length };
 }
 
 export function sanitize(html: string, purifyOptions: Config, disableHtml: boolean) {

@@ -9,17 +9,21 @@ const stripTrailingNewlines = (content: string): string =>
 
 // Use compact 64-bit content keys instead of retaining every document snapshot.
 // The wider hash reduces collisions that could incorrectly mark divergent content clean.
-const FNV64_OFFSET = 0xcbf29ce484222325n
-const FNV64_PRIME = 0x100000001b3n
-const MASK64 = 0xffffffffffffffffn
-const hashContent = (content: string): bigint => {
+// Keep exactly the original FNV-1a result over UTF-16 code units. Split
+// the 64-bit multiplication by 2^40 + 435 into two 32-bit halves so each
+// keystroke allocates only the final BigInt, even on very long documents.
+export const hashContent = (content: string): bigint => {
   const normalized = stripTrailingNewlines(content)
-  let hash = FNV64_OFFSET
+  let high = 0xcbf29ce4
+  let low = 0x84222325
   for (let i = 0; i < normalized.length; i++) {
-    hash ^= BigInt(normalized.charCodeAt(i))
-    hash = (hash * FNV64_PRIME) & MASK64
+    low = (low ^ normalized.charCodeAt(i)) >>> 0
+    const product = low * 435
+    const carry = Math.floor(product / 0x100000000)
+    high = (Math.imul(high, 435) + (low << 8) + carry) >>> 0
+    low = product >>> 0
   }
-  return hash
+  return (BigInt(high) << 32n) | BigInt(low)
 }
 
 export interface IFileHistoryLike {

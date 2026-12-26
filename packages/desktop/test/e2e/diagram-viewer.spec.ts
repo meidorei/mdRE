@@ -4,6 +4,8 @@ import { mkdtemp, readFile, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { launchWithMarkdown, expectNoRendererErrors, clearRendererErrors } from './helpers'
+import { sessionDialogs } from '../parity/sessionDialogs'
+import { windowsSession } from '../parity/specHost'
 
 const DOC = [
   'Diagrams below.',
@@ -41,6 +43,10 @@ const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47]
 let savePath = ''
 
 const stubSaveDialog = async(app: ElectronApplication, filePath: string): Promise<void> => {
+  if (windowsSession(app)) {
+    await sessionDialogs(app, { saves: [filePath] })
+    return
+  }
   await app.evaluate(async({ dialog }, target) => {
     const g = globalThis as typeof globalThis & {
       __mt_orig_showSaveDialog__?: typeof dialog.showSaveDialog
@@ -56,6 +62,7 @@ const stubSaveDialog = async(app: ElectronApplication, filePath: string): Promis
 }
 
 const restoreSaveDialog = async(app: ElectronApplication): Promise<void> => {
+  if (windowsSession(app)) return
   await app.evaluate(({ dialog }) => {
     const g = globalThis as typeof globalThis & {
       __mt_orig_showSaveDialog__?: typeof dialog.showSaveDialog
@@ -230,7 +237,7 @@ test.describe('diagram viewer', () => {
 
   test.beforeAll(async() => {
     savePath = await mkdtemp(join(tmpdir(), 'mt-diagram-'))
-    const launched = await launchWithMarkdown(DOC, { suppressErrorDialog: true })
+    const launched = await launchWithMarkdown(DOC, { userDataDir: savePath, suppressErrorDialog: true })
     app = launched.app
     page = launched.page
     await page.waitForSelector('.editor-component figure.mu-diagram-block .mu-diagram-preview svg', {
@@ -342,7 +349,8 @@ test.describe('diagram viewer', () => {
     // Writing into a directory that is not there fails in main and rejects the
     // invoke, which is what puts the viewer on its error branch. That notice
     // rejects on dismissal just as the success one does.
-    await stubSaveDialog(app, join(savePath, 'not-a-directory', 'x.svg'))
+    const failing = windowsSession(app) ? join(savePath, 'invalid?.svg') : join(savePath, 'not-a-directory', 'x.svg')
+    await stubSaveDialog(app, failing)
     await openDiagram(page)
 
     try {
@@ -463,7 +471,15 @@ test.describe('diagram viewer', () => {
   test('the save notice offers to reveal the file', async() => {
     const target = join(savePath, 'reveal.svg')
     await stubSaveDialog(app, target)
-    await app.evaluate(({ shell }) => {
+    const windows = windowsSession(app)
+    if (windows) {
+      await page.evaluate(() => {
+        const paths: string[] = []
+        const probe = window as typeof window & { __revealed?: string[] }
+        probe.__revealed = paths
+        window.__mdreSpec.mocks.set('mt::shell::show-item', path => paths.push(String(path)))
+      })
+    } else await app.evaluate(({ shell }) => {
       const g = globalThis as typeof globalThis & { __revealed?: string[] }
       g.__revealed = []
       ;(shell as unknown as { showItemInFolder: unknown }).showItemInFolder = (p: string) => {
@@ -487,10 +503,9 @@ test.describe('diagram viewer', () => {
 
     await expect
       .poll(
-        () =>
-          app.evaluate(
-            () => (globalThis as typeof globalThis & { __revealed?: string[] }).__revealed ?? []
-          ),
+        () => windows
+          ? page.evaluate(() => (window as typeof window & { __revealed?: string[] }).__revealed ?? [])
+          : app.evaluate(() => (globalThis as typeof globalThis & { __revealed?: string[] }).__revealed ?? []),
         { timeout: 10000 }
       )
       .toContain(target)

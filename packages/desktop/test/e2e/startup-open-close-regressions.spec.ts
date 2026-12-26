@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ElectronApplication } from 'playwright'
 import type { ApplicationState } from '../../src/shared/types/applicationState'
-import { launchElectron, sendIpcToRenderer } from './helpers'
+import { forwardArguments, launchElectron, sendIpcToRenderer } from './helpers'
+import { holdFinalCheckpoint, requestQuit, sessionDialogs } from '../parity/sessionDialogs'
 
 let directory: string
 let profile: string
@@ -32,14 +33,13 @@ const launch = async(args: string[], preferences: Record<string, unknown> = {}) 
 
 test('Save As writes the exact extensionless dialog path without overwriting its md sibling', async() => {
   const original = join(directory, 'original.md')
-  const destination = join(directory, 'notes')
+  const destination = join(profile, 'notes')
+  mkdirSync(profile)
   const sibling = `${destination}.md`
   writeFileSync(original, 'Original editor text')
   writeFileSync(sibling, 'Unrelated file must survive')
   const { app, page } = await launch([original])
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showSaveDialog = async() => ({ canceled: false, filePath })
-  }, destination)
+  await sessionDialogs(app, { saves: [destination] })
   await sendIpcToRenderer(app, 'mt::editor-ask-file-save-as')
   await expect.poll(() => state().session.windows[0].documents[0].title).not.toBe('original.md')
   expect(readFileSync(sibling, 'utf8')).toBe('Unrelated file must survive')
@@ -122,10 +122,7 @@ for (const initialDirty of [false, true]) {
     writeFileSync(secondPath, 'Second clean file')
     const { app, page } = await launch([firstPath], { startUpAction: 'blank' })
     const opened = app.waitForEvent('window')
-    await app.evaluate(({ app }, pathname) => {
-      const argv = ['marktext', '--new-window', pathname]
-      app.emit('second-instance', {}, argv, '/', { argv })
-    }, secondPath)
+    await forwardArguments(app, '--new-window', secondPath)
     const second = await opened
     await expect(second.getByRole('textbox', { name: 'Document', exact: true })).toContainText(
       'Second clean file'
@@ -137,42 +134,10 @@ for (const initialDirty of [false, true]) {
         .fill('Earlier consented draft')
       await expect.poll(() => state().session.windows[0].documents[0].content.kind).toBe('recovery')
     }
-    const secondNativeId = await (await app.browserWindow(second)).evaluate((window) => window.id)
-    await app.evaluate(
-      ({ app, BrowserWindow, dialog }, { secondNativeId, initialDirty }) => {
-        const audit = globalThis as unknown as {
-          held: boolean
-          release: () => void
-          prompts: number
-        }
-        audit.held = false
-        audit.prompts = 0
-        dialog.showMessageBox = async() => {
-          audit.prompts++
-          return { response: initialDirty && audit.prompts === 1 ? 1 : 2, checkboxChecked: false }
-        }
-        const native = BrowserWindow.fromId(secondNativeId)
-        if (!native) throw new Error('Missing second editor window')
-        const send = native.webContents.send.bind(native.webContents)
-        let checkpoints = 0
-        native.webContents.send = (channel, ...args) => {
-          if (channel === 'mt::state::prepare-close') {
-            checkpoints++
-            if (checkpoints === 2) {
-              audit.held = true
-              audit.release = () => send(channel, ...args)
-              return
-            }
-          }
-          send(channel, ...args)
-        }
-        app.quit()
-      },
-      { secondNativeId, initialDirty }
-    )
-    await expect
-      .poll(() => app.evaluate(() => (globalThis as unknown as { held: boolean }).held))
-      .toBe(true)
+    const dialogs = await sessionDialogs(app, { choices: initialDirty ? [1, 2] : [2] })
+    const last = await holdFinalCheckpoint(app, second)
+    await requestQuit(app)
+    await expect.poll(last.held).toBe(true)
     const before = state().session.windows[0]
     const firstWindowId = before.id
     const content = before.documents[0].content
@@ -187,19 +152,13 @@ for (const initialDirty of [false, true]) {
         return latest?.kind === 'recovery' && latest.contentRevision > previousRevision
       })
       .toBe(true)
-    await app.evaluate(() => (globalThis as unknown as { release: () => void }).release())
-    await expect
-      .poll(async() =>
-        app.evaluate(
-          ({ app }, expected) => {
-            const audit = globalThis as unknown as { prompts: number }
-            if (audit.prompts < expected) app.quit()
-            return audit.prompts
-          },
-          initialDirty ? 2 : 1
-        )
-      )
-      .toBe(initialDirty ? 2 : 1)
+    await last.release()
+    const expected = initialDirty ? 2 : 1
+    await expect.poll(async() => {
+      const count = await dialogs.count()
+      if (count < expected) await requestQuit(app)
+      return count
+    }).toBe(expected)
     expect(app.windows()).toHaveLength(2)
     expect(state().session.lifecycle).toBe('running')
     expect(

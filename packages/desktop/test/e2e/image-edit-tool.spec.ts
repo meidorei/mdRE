@@ -1,11 +1,14 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import type { Muya } from '@muyajs/core'
+import { windowsSession } from '../parity/specHost'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   launchWithMarkdown,
+  localSource,
   clickMenuById,
   placeCaretInEditor,
   sendIpcToRenderer,
@@ -117,9 +120,12 @@ test.describe('Format -> Image edit tool wiring', () => {
     await expect.poll(() => toolShown(page), { timeout: 5000 }).toBe(true)
     await expect.poll(() => isSrcInputFocused(page), { timeout: 5000 }).toBe(true)
 
-    const crashed = await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].webContents.isCrashed()
-    )
+    const session = windowsSession(app)
+    const crashed = session
+      ? session.unhandled.some(error => error.name === 'Crash')
+      : await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0].webContents.isCrashed()
+      )
     expect(crashed).toBe(false)
     await expectNoRendererErrors(app)
   })
@@ -179,7 +185,11 @@ test('choosing a local image hides the selector after closing and reopening all 
       await expect.poll(currentId).toBeTruthy()
       await expect(page.locator('.editor-component')).toHaveCount(1)
     }
-    await app.evaluate(({ dialog }, selected) => {
+    if (windowsSession(app)) {
+      await page.evaluate(selected => {
+        window.__mdreSpec.mocks.set('mt::ask-for-image-path', () => selected)
+      }, imagePath)
+    } else await app.evaluate(({ dialog }, selected) => {
       dialog.showOpenDialog = async() => ({
         canceled: false,
         filePaths: [selected]
@@ -191,10 +201,11 @@ test('choosing a local image hides the selector after closing and reopening all 
     const selector = page.locator('.mu-image-selector').last()
     await selector.locator('.header li').first().click()
     await selector.locator('button.select').click()
-    await expect(page.locator('.editor-component .mu-image-container img')).toHaveAttribute(
-      'src',
-      /selected\.svg(?:\?|$)/
-    )
+    const selected = page.locator('.editor-component .mu-image-container img')
+    await expect.poll(() => selected.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(300)
+    const src = localSource(await selected.getAttribute('src') ?? '')
+    expect(src).toMatch(/selected\.svg(?:\?|$)/)
+    expect(fileURLToPath(src)).toBe(imagePath)
     await expect.poll(() => toolShown(page)).toBe(false)
     await expect(page.locator('.mu-image-selector')).toHaveCount(1)
     await expectNoRendererErrors(app)

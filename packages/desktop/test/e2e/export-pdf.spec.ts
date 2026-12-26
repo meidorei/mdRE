@@ -1,65 +1,23 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
+import { join } from 'node:path'
+import { sessionDialogs } from '../parity/sessionDialogs'
 import {
   launchWithMarkdown,
+  profilePath,
   waitForMenuReady,
   sendIpcToRenderer
 } from './helpers'
 
-// Item 231 — PDF export to a real file via the Electron menu (smoke).
-//
-// The full path is: File › Export › Export PDF →
-//   main `exportFile()` sends `mt::show-export-dialog` →
-//   renderer export-settings dialog → confirm →
-//   renderer renders styled HTML into the hidden print webview and sends
-//   `mt::response-export` (store/editor.ts EXPORT) →
-//   main `handleResponseForExport` → showSaveDialog → webContents.printToPDF →
-//   writeFile → `mt::export-success`.
-//
-// The native save dialog is the only non-headless seam: we stub
-// `electron.dialog.showSaveDialog` in the MAIN process to return a temp path,
-// then drive the REAL renderer export pipeline. We assert a non-empty file
-// beginning with the `%PDF-` magic bytes is written and that `mt::export-success`
-// fires back to the renderer. Pixel/layout fidelity stays a manual check.
+// Drive the same export dialog and document in both hosts. Only the OS
+// destination picker is replaced. Output stays in the disposable profile.
 
 const PDF_DOC =
   '# Export Smoke\n\n' +
   'First paragraph with **bold** and *italic* text.\n\n' +
   'Second paragraph for a multi-block document.\n\n' +
   '- list item one\n- list item two\n'
-
-// Install a main-process stub for `dialog.showSaveDialog` that returns the
-// supplied path (no native picker). Returns nothing; the renderer success
-// listener and on-disk polling confirm the rest.
-const stubSaveDialog = async(app: ElectronApplication, targetPath: string): Promise<void> => {
-  await app.evaluate(async({ dialog }, savePath) => {
-    const g = global as unknown as {
-      __mt_orig_showSaveDialog__?: typeof dialog.showSaveDialog
-    }
-    if (!g.__mt_orig_showSaveDialog__) {
-      g.__mt_orig_showSaveDialog__ = dialog.showSaveDialog.bind(dialog)
-    }
-    // Override with a resolved temp path so handleResponseForExport proceeds
-    // straight to printToPDF + writeFile.
-    ;(dialog as unknown as { showSaveDialog: unknown }).showSaveDialog = async() => ({
-      canceled: false,
-      filePath: savePath
-    })
-  }, targetPath)
-}
-
-const restoreSaveDialog = async(app: ElectronApplication): Promise<void> => {
-  await app.evaluate(({ dialog }) => {
-    const g = global as unknown as {
-      __mt_orig_showSaveDialog__?: typeof dialog.showSaveDialog
-    }
-    if (g.__mt_orig_showSaveDialog__) {
-      ;(dialog as unknown as { showSaveDialog: unknown }).showSaveDialog =
-        g.__mt_orig_showSaveDialog__
-    }
-  })
-}
 
 // Attach a renderer-side listener on `mt::export-success` recording the payload
 // into a window global the spec can read back. Mirrors the app's own
@@ -132,17 +90,14 @@ test.describe('PDF export to a real file (item 231)', () => {
   })
 
   test.afterAll(async() => {
-    if (app) {
-      await restoreSaveDialog(app)
-      await app.close()
-    }
+    if (app) await app.close()
   })
 
   test('writes a non-empty file beginning with the %PDF- magic bytes', async() => {
-    const out = '/tmp/marktext-e2e-export-' + Date.now() + '-a.pdf'
-    if (fs.existsSync(out)) fs.rmSync(out)
+    const out = join(await profilePath(app), 'export-a.pdf')
+    expect(fs.existsSync(out)).toBe(false)
     await clearExportSuccesses(page)
-    await stubSaveDialog(app, out)
+    await sessionDialogs(app, { saves: [out] })
 
     await triggerPdfExportViaDialog(app, page)
 
@@ -154,10 +109,10 @@ test.describe('PDF export to a real file (item 231)', () => {
   })
 
   test('fires mt::export-success with type "pdf" and the written file path', async() => {
-    const out = '/tmp/marktext-e2e-export-' + Date.now() + '-b.pdf'
-    if (fs.existsSync(out)) fs.rmSync(out)
+    const out = join(await profilePath(app), 'export-b.pdf')
+    expect(fs.existsSync(out)).toBe(false)
     await clearExportSuccesses(page)
-    await stubSaveDialog(app, out)
+    await sessionDialogs(app, { saves: [out] })
 
     await triggerPdfExportViaDialog(app, page)
 
@@ -176,16 +131,11 @@ test.describe('PDF export to a real file (item 231)', () => {
   })
 
   test('canceling the save dialog writes no file and fires no export-success', async() => {
-    const out = '/tmp/marktext-e2e-export-' + Date.now() + '-c.pdf'
-    if (fs.existsSync(out)) fs.rmSync(out)
+    const out = join(await profilePath(app), 'export-c.pdf')
+    expect(fs.existsSync(out)).toBe(false)
     await clearExportSuccesses(page)
     // Stub the save dialog to report cancellation — main must skip printToPDF.
-    await app.evaluate(({ dialog }) => {
-      ;(dialog as unknown as { showSaveDialog: unknown }).showSaveDialog = async() => ({
-        canceled: true,
-        filePath: undefined
-      })
-    })
+    const dialogs = await sessionDialogs(app, { saves: [null] })
 
     await triggerPdfExportViaDialog(app, page)
 
@@ -194,16 +144,17 @@ test.describe('PDF export to a real file (item 231)', () => {
 
     expect(fs.existsSync(out)).toBe(false)
     const successes = await getExportSuccesses(page)
-    expect(successes.find((s) => s.filePath === out)).toBeFalsy()
+    expect(await dialogs.saveCount()).toBe(1)
+    expect(successes).toEqual([])
   })
 
   test('the renderer EXPORT path round-trips a second export to a fresh path', async() => {
     // Re-export to a different path to prove the print service is re-armed and
     // the wiring is not single-shot.
-    const out = '/tmp/marktext-e2e-export-' + Date.now() + '-d.pdf'
-    if (fs.existsSync(out)) fs.rmSync(out)
+    const out = join(await profilePath(app), 'export-d.pdf')
+    expect(fs.existsSync(out)).toBe(false)
     await clearExportSuccesses(page)
-    await stubSaveDialog(app, out)
+    await sessionDialogs(app, { saves: [out] })
 
     await triggerPdfExportViaDialog(app, page)
 

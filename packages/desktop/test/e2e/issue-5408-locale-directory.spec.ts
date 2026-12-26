@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launchElectron } from './helpers'
+import { launchElectron, readApplicationMenu } from './helpers'
 
 // #5408: the locale directory was picked from the build mode, so a built app
 // looked for `static/locales` next to Electron's own resources unless
@@ -8,10 +8,7 @@ import { launchElectron } from './helpers'
 test('a built app finds the locale files next to the app', async() => {
   const { app } = await launchElectron()
   try {
-    const labels = await app.evaluate(({ Menu }) => {
-      const menu = Menu.getApplicationMenu()
-      return menu ? menu.items.map((item) => item.label) : []
-    })
+    const labels = (await readApplicationMenu(app)).items.map(item => item.label)
     expect(labels.length).toBeGreaterThanOrEqual(5)
     expect(labels.filter((label) => /^[a-z]+(\.[a-zA-Z]+)+$/.test(label))).toEqual([])
   } finally {

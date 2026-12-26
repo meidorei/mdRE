@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
-import { launchWithMarkdown, waitForMenuReady, sendIpcToRenderer } from './helpers'
+import { join } from 'node:path'
+import { sessionDialogs } from '../parity/sessionDialogs'
+import { profilePath, launchWithMarkdown, waitForMenuReady, sendIpcToRenderer } from './helpers'
 
 const LONG_DOC = Array.from(
   { length: 200 },
@@ -41,15 +43,6 @@ const readContainerSamples = async(page: Page): Promise<ContainerSample[]> =>
     return (w.__mt_container_samples__ ?? []).slice()
   })
 
-const stubSaveDialog = async(app: ElectronApplication, targetPath: string): Promise<void> => {
-  await app.evaluate(async({ dialog }, savePath) => {
-    ;(dialog as unknown as { showSaveDialog: unknown }).showSaveDialog = async() => ({
-      canceled: false,
-      filePath: savePath
-    })
-  }, targetPath)
-}
-
 const waitForFile = async(filePath: string, timeoutMs = 30000): Promise<void> => {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -75,8 +68,8 @@ test.describe('#5541: the export render container stays out of the page layout',
   })
 
   test('exporting does not grow the host document', async() => {
-    const out = '/tmp/marktext-e2e-5541-' + Date.now() + '.pdf'
-    await stubSaveDialog(app, out)
+    const out = join(await profilePath(app), 'layout.pdf')
+    await sessionDialogs(app, { saves: [out] })
     await installContainerProbe(page)
 
     await sendIpcToRenderer(app, 'mt::show-export-dialog', 'pdf')

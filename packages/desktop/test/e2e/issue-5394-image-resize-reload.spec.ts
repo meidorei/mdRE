@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   launchElectron,
+  clickMenuByLabel,
   waitForEditor,
   waitForMenuReady,
   expectNoRendererErrors,
@@ -64,14 +65,7 @@ for (const scenario of ['reload-auto-save', 'reload-no-auto-save', 'undo'] as co
       await expect(image).toHaveAttribute('width', '360')
 
       if (scenario === 'undo') {
-        await app.evaluate(({ Menu, BrowserWindow }) => {
-          const undo = Menu.getApplicationMenu()
-            ?.items.flatMap((item) => item.submenu?.items ?? [])
-            .find((item) => item.label === 'Undo')
-          if (!undo) throw new Error('Undo menu item not found')
-          const win = BrowserWindow.getAllWindows()[0]
-          undo.click(undefined, win, win.webContents)
-        })
+        await clickMenuByLabel(app, 'Undo')
       } else {
         // Writing the file exercises the real watcher while the mouse stays held.
         fs.writeFileSync(filePath, changed)

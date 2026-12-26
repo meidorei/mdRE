@@ -3,7 +3,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { launchElectron, openProjectFolder, clickMenuById } from './helpers'
+import { launchElectron, openProjectFolder, clickMenuById, choosePopupItem } from './helpers'
 
 // #528 — the fixture overflows the list on purpose: the folder of many files
 // sorts above the folder holding the deep file, pushing that row below the fold.
@@ -38,13 +38,13 @@ const createFixture = (): Fixture => {
 }
 
 const treeRow = (page: Page, filePath: string) =>
-  page.locator(`.tree-wrapper .side-bar-file[title="${filePath}"]`)
+  page.locator(`.tree-wrapper .side-bar-file[title=${JSON.stringify(filePath)}]`)
 
 const folderHeader = (page: Page, folderPath: string) =>
-  page.locator(`.tree-wrapper .folder-name[title="${folderPath}"]`)
+  page.locator(`.tree-wrapper .folder-name[title=${JSON.stringify(folderPath)}]`)
 
 const tab = (page: Page, filePath: string) =>
-  page.locator(`.editor-tabs .tabs-container li[title="${filePath}"]`)
+  page.locator(`.editor-tabs .tabs-container li[title=${JSON.stringify(filePath)}]`)
 
 const sideBarWidth = (page: Page): Promise<number> =>
   page.evaluate(() => {
@@ -65,7 +65,7 @@ const isFolderCollapsed = (page: Page, folderPath: string): Promise<boolean> =>
   page.evaluate((selector) => {
     const arrow = document.querySelector(`${selector} .icon-arrow`)
     return !!arrow && arrow.classList.contains('fold')
-  }, `.tree-wrapper .folder-name[title="${folderPath}"]`)
+  }, `.tree-wrapper .folder-name[title=${JSON.stringify(folderPath)}]`)
 
 const setFolderExpanded = async(
   page: Page,
@@ -84,7 +84,7 @@ const isRowVisible = (page: Page, filePath: string): Promise<boolean> =>
     const rowRect = row.getBoundingClientRect()
     const containerRect = container.getBoundingClientRect()
     return rowRect.top >= containerRect.top - 1 && rowRect.bottom <= containerRect.bottom + 1
-  }, `.tree-wrapper .side-bar-file[title="${filePath}"]`)
+  }, `.tree-wrapper .side-bar-file[title=${JSON.stringify(filePath)}]`)
 
 const openProject = async(app: ElectronApplication, page: Page, root: string): Promise<void> => {
   await page.waitForSelector('.side-bar', { timeout: 15000 })
@@ -94,36 +94,6 @@ const openProject = async(app: ElectronApplication, page: Page, root: string): P
 const openFileFromTree = async(page: Page, filePath: string): Promise<void> => {
   await treeRow(page, filePath).click()
   await tab(page, filePath).waitFor({ timeout: 10000 })
-}
-
-const clickNextPopupItem = async(
-  app: ElectronApplication,
-  menuItemId: string
-): Promise<void> => {
-  await app.evaluate(({ ipcMain }, wanted) => {
-    const findId = (items: Array<{ id?: string; submenu?: unknown }>): string | null => {
-      for (const item of items || []) {
-        if (item?.id && String(item.id).startsWith(wanted)) return item.id
-        if (item?.submenu) {
-          const nested = findId(item.submenu as Array<{ id?: string }>)
-          if (nested) return nested
-        }
-      }
-      return null
-    }
-    ipcMain.removeAllListeners('mt::menu::popup')
-    ipcMain.on('mt::menu::popup', (event, template) => {
-      const id = findId(template as Array<{ id?: string }>)
-      if (!id) return
-      setTimeout(() => {
-        try {
-          event.sender.send('mt::menu::click', { id })
-        } catch {
-          /* window gone */
-        }
-      }, 30)
-    })
-  }, menuItemId)
 }
 
 test.describe('#528 reveal active file in the side bar', () => {
@@ -221,7 +191,7 @@ test.describe('#528 reveal with autoRevealInSidebar turned off', () => {
   })
 
   test('the tab context menu reveals the file anyway', async() => {
-    await clickNextPopupItem(app, 'showInSideBar')
+    await choosePopupItem(app, 'showInSideBar')
 
     await clickMenuById(app, 'sideBarMenuItem')
     await expect(page.locator('.side-bar')).toBeHidden()

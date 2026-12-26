@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { _electron, type ElectronApplication, type Page } from 'playwright'
+import type { ElectronApplication, Page } from 'playwright'
+import { windowsSession } from '../parity/specHost'
+import { sessionDialogs } from '../parity/sessionDialogs'
 import * as path from 'node:path'
 import { readFileSync } from 'node:fs'
-import { clickMenuById, getElectronPath, launchWithMarkdown, openProjectFolder, sendIpcToRenderer, waitForEditor } from './helpers'
+import { clickMenuById, launchElectron, launchWithMarkdown, openProjectFolder, profilePath, sendIpcToRenderer, waitForEditor } from './helpers'
 
 const rowSelector = '.side-bar .opened-files-list .opened-file'
 const resizeSelector = '.side-bar .opened-files-resize'
@@ -35,16 +37,24 @@ const dragHandleBy = async(page: Page, dy: number): Promise<void> => {
   await page.mouse.up()
 }
 
-const setWindowHeight = (app: ElectronApplication, height: number): Promise<void> =>
-  app.evaluate(({ BrowserWindow }, h) => {
+const setWindowHeight = async(app: ElectronApplication, height: number): Promise<void> => {
+  const windows = windowsSession(app)
+  if (windows) {
+    const width = await windows.page.evaluate(() => innerWidth)
+    await windows.page.setViewportSize({ width, height })
+    return
+  }
+  await app.evaluate(({ BrowserWindow }, h) => {
     for (const win of BrowserWindow.getAllWindows()) {
       const [width] = win.getContentSize()
       win.setContentSize(width, h)
     }
   }, height)
+}
 
 const windowHeight = (app: ElectronApplication): Promise<number> =>
-  app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize()[1])
+  windowsSession(app)?.page.evaluate(() => innerHeight) ??
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize()[1])
 
 const addTabs = async(app: ElectronApplication, page: Page, total: number): Promise<void> => {
   for (let i = await rowCount(page); i < total; i++) {
@@ -66,17 +76,13 @@ test.describe('#5685 sidebar opened files resize', () => {
   test.beforeEach(async() => {
     const launched = await launchWithMarkdown('# Doc\n')
     app = launched.app
-    await app.evaluate(({ dialog }) => { dialog.showMessageBox = async() => ({ response: 1, checkboxChecked: false }) })
     page = launched.page
     await openProjectFolder(app, page, path.dirname(launched.filePath), launched.filePath)
     await page.waitForSelector(rowSelector, { state: 'visible', timeout: 5000 })
   })
 
   test.afterEach(async() => {
-    if (app) {
-      await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
-      await app.close()
-    }
+    if (app) await app.close()
   })
 
   test('the resize handle only appears with more than four rows', async() => {
@@ -254,16 +260,12 @@ test.describe('#5685 sidebar opened files resize', () => {
   test('an app restart restores the chosen height', async() => {
     await addTabs(app, page, 7)
     await dragHandleBy(page, 56)
-    const userData = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'))
+    const userData = await profilePath(app)
     await expect.poll(() => JSON.parse(readFileSync(path.join(userData, 'state', 'application-state.json'), 'utf8')).session.windows[0].layout.sidebar.openedFiles.preferredHeightPx).toBe(168)
     await app.close()
-    const projectRoot = path.resolve(__dirname, '../..')
-    app = await _electron.launch({
-      executablePath: getElectronPath(),
-      args: [projectRoot, '--user-data-dir', userData],
-      cwd: projectRoot
-    })
-    page = await app.firstWindow()
+    const restored = await launchElectron([], { userDataDir: userData })
+    app = restored.app
+    page = restored.page
     await waitForEditor(page)
     await expect.poll(() => rowCount(page)).toBe(7)
     await expect.poll(() => listHeight(page)).toBe(168)
@@ -276,9 +278,7 @@ test.describe('#5685 sidebar opened files resize', () => {
     const ids = await page.locator('.tabs-container > li').evaluateAll(elements =>
       elements.slice(4).map(el => el.getAttribute('data-id'))
     )
-    await app.evaluate(({ dialog }) => {
-      dialog.showMessageBox = async() => ({ response: 1, checkboxChecked: false })
-    })
+    await sessionDialogs(app, { choices: [1, 1, 1] })
     await page.evaluate(ids => {
       const root = document.querySelector('#app') as Element & {
         __vue_app__: { config: { globalProperties: { $pinia: {
@@ -311,7 +311,7 @@ test.describe('#5685 sidebar opened files resize', () => {
     await page.mouse.up()
     expect(await listHeight(page)).toBe(140)
     expect(await page.evaluate(() => localStorage.getItem('side-bar-opened-files-height'))).toBeNull()
-    const userData = await app.evaluate(({ app }) => app.getPath('userData'))
+    const userData = await profilePath(app)
     await expect.poll(() => JSON.parse(readFileSync(path.join(userData, 'state', 'application-state.json'), 'utf8')).session.windows[0].layout.sidebar.openedFiles.preferredHeightPx).toBe(140)
   })
 })

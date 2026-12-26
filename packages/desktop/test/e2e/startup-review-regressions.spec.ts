@@ -6,7 +6,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ApplicationState } from '../../src/shared/types/applicationState'
-import { enterSourceMode, exitSourceMode, launchElectron, sendIpcToRenderer } from './helpers'
+import { enterSourceMode, exitSourceMode, forwardArguments, launchElectron, sendIpcToRenderer } from './helpers'
+import { windowsSession } from '../parity/specHost'
+import { sessionDialogs } from '../parity/sessionDialogs'
+import { windowMetrics } from '../parity/geometry'
 
 let directory: string
 let profile: string
@@ -47,10 +50,8 @@ const restart = async(app: ElectronApplication) => {
 
 test('Save As releases the original path so a second-instance request can reopen it', async() => {
   const { app, pathname } = await launch('Original disk text', { openFilesInNewWindow: false })
-  const destination = join(directory, 'renamed.md')
-  await app.evaluate(({ dialog }, destination) => {
-    dialog.showSaveDialog = async() => ({ canceled: false, filePath: destination })
-  }, destination)
+  const destination = join(windowsSession(app) ? profile : directory, 'renamed.md')
+  await sessionDialogs(app, { saves: [destination] })
   await sendIpcToRenderer(app, 'mt::editor-ask-file-save-as')
   await expect
     .poll(() => readState().session.windows[0].documents[0].resource)
@@ -62,18 +63,12 @@ test('Save As releases the original path so a second-instance request can reopen
   const other = join(directory, 'other.md')
   writeFileSync(other, 'Another editor window')
   const opened = app.waitForEvent('window')
-  await app.evaluate(({ app }, pathname) => {
-    const argv = ['marktext', '--new-window', pathname]
-    app.emit('second-instance', {}, argv, '/', { argv })
-  }, other)
+  await forwardArguments(app, '--new-window', other)
   const second = await opened
   await expect(second.getByRole('textbox', { name: 'Document', exact: true })).toContainText(
     'Another editor window'
   )
-  await app.evaluate(({ app }, pathname) => {
-    const argv = ['marktext', pathname]
-    app.emit('second-instance', {}, argv, '/', { argv })
-  }, pathname)
+  await forwardArguments(app, pathname)
   await expect
     .poll(() =>
       readState().session.windows.flatMap((window) =>
@@ -172,8 +167,11 @@ test('switching editing modes retains each mode reading position across restart'
 test('a fast resize before maximizing retains normal bounds across restart', async() => {
   test.skip(process.platform === 'linux' && process.env.CI === 'true',
     'The CI Xvfb session has no window manager for native maximization.')
-  const { app } = await launch('Geometry state')
-  await app.evaluate(({ BrowserWindow }) => {
+  const { app, page } = await launch('Geometry state')
+  if (windowsSession(app)) {
+    await windowMetrics(app, { x: 20, y: 20, width: 875, height: 700 })
+    await page.evaluate(() => window.electron.windowControl.maximize())
+  } else await app.evaluate(({ BrowserWindow }) => {
     const native = BrowserWindow.getAllWindows()[0]
     const normalBounds = native.getNormalBounds.bind(native)
     native.getNormalBounds = () => native.isMaximized()
@@ -188,9 +186,7 @@ test('a fast resize before maximizing retains normal bounds across restart', asy
     normalBounds: { width: 875, height: 700 }, maximized: true
   })
   const restored = await restart(app)
-  await restored.app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0].unmaximize()
-  })
+  await restored.page.evaluate(() => window.electron.windowControl.unmaximize())
   await expect.poll(() => readState().session.windows[0].geometry).toMatchObject({
     normalBounds: { width: 875, height: 700 }, maximized: false
   })

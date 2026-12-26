@@ -3,7 +3,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getSupportedLanguages } from '../../src/common/i18n'
-import { launchWithMarkdown, sendIpcToRenderer, waitForMenuReady } from './helpers'
+import { launchWithMarkdown, sendIpcToRenderer, waitForMenuReady, readApplicationMenu } from './helpers'
 
 // Checklist item 278 — switching the UI language must re-translate the Vue
 // shell (menu bar / command palette / preferences tabs), not just the engine
@@ -25,9 +25,8 @@ for (const language of getSupportedLanguages()) {
     })
     try {
       await expect(page.locator('.mu-read-only')).toBeVisible()
-      await expect.poll(() => app.evaluate(({ Menu }) =>
-        Menu.getApplicationMenu()?.getMenuItemById('readOnlyModeMenuItem')?.label
-      )).toBe(locale.readingMode.title)
+      await expect.poll(async() => (await readApplicationMenu(app)).getMenuItemById('readOnlyModeMenuItem')?.label)
+        .toBe(locale.readingMode.title)
       await expect(page.locator('.tabs-container .reading-lock')).toHaveAttribute('aria-label', locale.readingMode.title)
       await page.locator('.document-statistics-trigger').hover()
       const panel = page.locator('.document-statistics-popover')
@@ -59,7 +58,7 @@ for (const language of getSupportedLanguages()) {
       }
       await page.keyboard.press('Escape')
     } finally {
-      await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+      await app.close()
     }
   })
 }
@@ -121,9 +120,8 @@ for (const { profile, preferences, language, palettePlaceholder, readingMode } o
     })
     try {
       await expect(page.locator('html')).toHaveAttribute('lang', language)
-      await expect.poll(() => app.evaluate(({ Menu }) =>
-        Menu.getApplicationMenu()?.getMenuItemById('readOnlyModeMenuItem')?.label
-      )).toBe(readingMode)
+      await expect.poll(async() => (await readApplicationMenu(app)).getMenuItemById('readOnlyModeMenuItem')?.label)
+        .toBe(readingMode)
       await openPalette(app, page)
       await expect(page.locator(SEARCH_INPUT).first()).toHaveAttribute('placeholder', palettePlaceholder)
     } finally {

@@ -60,3 +60,59 @@ describe('getLegalOffset', () => {
         p.remove();
     });
 });
+
+describe('nested inline cursor lookup', () => {
+    it('reads each subtree once and discards its lengths before the next edit', () => {
+        const p = document.createElement('p');
+        let span = p as HTMLElement;
+        for (let i = 0; i < 120; ++i) {
+            const child = document.createElement('span');
+            span.append('x', child, 'y');
+            span = child;
+        }
+        const leaf = document.createTextNode('中文📝');
+        span.append(leaf);
+        let reads = 0;
+        Object.defineProperty(leaf, 'textContent', {
+            get() {
+                ++reads;
+                return leaf.data;
+            },
+        });
+
+        const point = getNodeAndOffset(p, 123);
+        expect(point.node).toBe(leaf);
+        expect(point.offset).toBe(3);
+        expect(reads).toBeLessThanOrEqual(2);
+
+        leaf.data = 'changed';
+        const updated = getNodeAndOffset(p, 126);
+        expect(updated.node).toBe(leaf);
+        expect(updated.offset).toBe(6);
+    });
+
+    it('keeps the after-break affinity and ignores rendered previews in nested spans', () => {
+        const p = document.createElement('p');
+        p.innerHTML = '<b><i>ab</i><i><span>\n</span></i><em>文</em>'
+            + '<span class="mu-math-render">math</span>'
+            + '<span class="mu-ruby-render">ruby</span><u>尾</u></b>';
+        const start = getNodeAndOffset(p, 3);
+        expect(start.node).toBe(p.querySelector('em')!.firstChild);
+        expect(start.offset).toBe(0);
+        const end = getNodeAndOffset(p, 5);
+        expect(end.node).toBe(p.querySelector('u')!.firstChild);
+        expect(end.offset).toBe(1);
+    });
+
+    it('uses the raw image length and its following element at the right boundary', () => {
+        const p = document.createElement('p');
+        p.innerHTML = '<b><i class="mu-inline-image" data-raw="![a](x)">'
+            + '<span class="mu-image-container"><img></span></i><em>after</em></b>';
+        const before = getNodeAndOffset(p, 0);
+        expect(before.node).toBe(p.querySelector('.mu-image-container'));
+        expect(before.offset).toBe(0);
+        const after = getNodeAndOffset(p, '![a](x)'.length);
+        expect(after.node).toBe(p.querySelector('em'));
+        expect(after.offset).toBe(0);
+    });
+});

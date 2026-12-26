@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 import en from '../../static/locales/en.json'
+import { windowsSession } from '../parity/specHost'
 import type { ElectronApplication, Page } from 'playwright'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { expectNoRendererErrors, launchWithMarkdown } from './helpers'
+import { expectNoRendererErrors, launchWithMarkdown, profilePath } from './helpers'
 
 const openSettings = async(app: ElectronApplication, editor: Page): Promise<Page> => {
   const opened = app.waitForEvent('window')
@@ -14,15 +15,14 @@ const openSettings = async(app: ElectronApplication, editor: Page): Promise<Page
   return settings
 }
 
-const closeSettings = async(app: ElectronApplication, settings: Page): Promise<void> => {
-  const window = await app.browserWindow(settings)
+const closeSettings = async(settings: Page): Promise<void> => {
   const closed = settings.waitForEvent('close')
-  await window.evaluate(window => window.close())
+  await settings.evaluate(() => window.electron.windowControl.close())
   await closed
 }
 
 const preferences = async(app: ElectronApplication): Promise<Record<string, unknown>> => {
-  const directory = await app.evaluate(({ app }) => app.getPath('userData'))
+  const directory = await profilePath(app)
   return JSON.parse(readFileSync(join(directory, 'preferences.json'), 'utf8'))
 }
 
@@ -146,7 +146,24 @@ test('Pandoc and PicGo share explicit checking, found, missing and failed states
     preferences: { language: 'en', imageInsertAction: 'upload' }, suppressErrorDialog: true
   })
   try {
-    const probes = await app.evaluateHandle(({ ipcMain }) => {
+    const settings = await openSettings(app, page)
+    const probes = windowsSession(app) ? await settings.evaluateHandle(() => {
+      const state = {
+        picgo: false,
+        pandoc: null as string | null,
+        fail: false,
+        block: false,
+        release: undefined as ((found: boolean) => void) | undefined
+      }
+      window.__mdreSpec.mocks.set('mt::pandoc::command', () => ({ command: state.pandoc }))
+      window.__mdreSpec.mocks.set('mt::cmd::exists', name => {
+        if (name !== 'picgo') return true
+        if (state.fail) throw new Error('Simulated command detection failure')
+        if (state.block) return new Promise<boolean>(resolve => { state.release = resolve })
+        return state.picgo
+      })
+      return state
+    }) : await app.evaluateHandle(({ ipcMain }) => {
       const state = {
         picgo: false,
         pandoc: null as string | null,
@@ -165,7 +182,6 @@ test('Pandoc and PicGo share explicit checking, found, missing and failed states
       })
       return state
     })
-    const settings = await openSettings(app, page)
     await settings.getByRole('button', { name: 'Images & export', exact: true }).click()
     const pandoc = settings.locator('.pref-general .command-detection')
     const picgo = settings.locator('.picgo .command-detection')
@@ -209,7 +225,7 @@ test('uploader keeps its complete offline guide and persists a custom script', a
     await settings.getByRole('option', { name: 'CLI Script', exact: true }).click()
     const script = settings.locator('#setting-cliScript input')
     await script.fill(process.execPath)
-    const dataDirectory = await app.evaluate(({ app }) => app.getPath('userData'))
+    const dataDirectory = await profilePath(app)
     const savedScript = () => JSON.parse(readFileSync(join(dataDirectory, 'dataCenter.json'), 'utf8')).cliScript
     await expect.poll(savedScript).toBe(process.execPath)
     await expect(settings.locator('#setting-imageUploader').getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
@@ -219,7 +235,7 @@ test('uploader keeps its complete offline guide and persists a custom script', a
     await expect(settings.locator('#setting-cliScript [role="alert"]')).toBeVisible()
     expect(savedScript()).toBe(process.execPath)
     await expect.poll(async() => (await preferences(app)).imageInsertAction).toBe('path')
-    await closeSettings(app, settings)
+    await closeSettings(settings)
     await expect.poll(() => app.windows().length).toBe(1)
     settings = await openSettings(app, page)
     await settings.locator('.pref-sidebar input').fill('imageUploader')
@@ -294,7 +310,7 @@ test('file-tree rule tags retain glob commas when adding and reopening settings'
     await rules.locator('.el-tag__close').first().click()
     await expect.poll(async() => (await preferences(app)).treePathExcludePatterns)
       .toEqual([' **/{cache,backup}/** '])
-    await closeSettings(app, settings)
+    await closeSettings(settings)
     await expect.poll(() => app.windows().length).toBe(1)
     settings = await openSettings(app, page)
     await settings.locator('.pref-sidebar input').fill('treePathExcludePatterns')
@@ -364,9 +380,15 @@ test('startup settings use shared controls and persist policy, switches and fold
     await restoreFiles.locator('..').click()
     await expect(restoreFiles).not.toBeChecked()
     await expect.poll(async() => (await preferences(app)).restoreEditors).toBe(false)
-    await app.evaluate(({ dialog }, folder) => {
-      dialog.showOpenDialog = async() => ({ canceled: false, filePaths: [folder] })
-    }, dirname(filePath))
+    if (windowsSession(app)) {
+      await settings.evaluate(folder => {
+        window.__mdreSpec.mocks.set('mt::preferences::choose-directory', () => folder)
+      }, dirname(filePath))
+    } else {
+      await app.evaluate(({ dialog }, folder) => {
+        dialog.showOpenDialog = async() => ({ canceled: false, filePaths: [folder] })
+      }, dirname(filePath))
+    }
     await startup.locator('.el-select__wrapper').click()
     await settings.getByRole('option', { name: 'Open the selected folder', exact: true }).click()
     await expect(startup.locator('.startup-directory')).toBeVisible()

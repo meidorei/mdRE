@@ -3,7 +3,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { launchElectron } from './helpers'
+import { choosePopupItem, launchElectron } from './helpers'
 
 // #3439 — invoking "New File" (sidebar context menu) on a COLLAPSED folder did
 // nothing: the create <input> only renders inside the folder's expanded
@@ -40,29 +40,7 @@ test.describe('New File on a collapsed folder (#3439)', () => {
     // template to the "New File" item and dispatch its click straight back to
     // the renderer, driving the real context-menu → bus → store → tree-folder
     // path.
-    await app.evaluate(({ ipcMain }) => {
-      const findId = (items: Array<{ id?: string, submenu?: unknown }>): string | null => {
-        for (const it of items || []) {
-          if (it?.id && String(it.id).startsWith('newFileMenuItem')) return it.id
-          if (it?.submenu) {
-            const r = findId(it.submenu as Array<{ id?: string }>)
-            if (r) return r
-          }
-        }
-        return null
-      }
-      ipcMain.removeAllListeners('mt::menu::popup')
-      ipcMain.on('mt::menu::popup', (event, template) => {
-        const id = findId(template as Array<{ id?: string }>)
-        if (id) {
-          setTimeout(() => {
-            try {
-              event.sender.send('mt::menu::click', { id })
-            } catch { /* window gone */ }
-          }, 30)
-        }
-      })
-    })
+    await choosePopupItem(app, 'newFileMenuItem')
   })
 
   test.afterAll(async() => {

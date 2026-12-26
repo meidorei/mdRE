@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication } from 'playwright'
-import { launchElectron, waitForMenuReady } from './helpers'
+import { launchElectron, waitForMenuReady, readApplicationMenu } from './helpers'
 
 test.describe('Application menu wiring', () => {
   let app: ElectronApplication
@@ -16,10 +16,7 @@ test.describe('Application menu wiring', () => {
   })
 
   test('Top-level menu has the expected categories', async() => {
-    const labels = await app.evaluate(({ Menu }) => {
-      const menu = Menu.getApplicationMenu()
-      return menu ? menu.items.map((i) => i.label) : []
-    })
+    const labels = (await readApplicationMenu(app)).items.map(item => item.label)
     expect(labels.length).toBeGreaterThanOrEqual(5)
   })
 
@@ -57,11 +54,8 @@ test.describe('Application menu wiring', () => {
       'dracula',
       'nord'
     ]
-    const present = await app.evaluate(({ Menu }, ids) => {
-      const menu = Menu.getApplicationMenu()
-      if (!menu) return ids.map(() => false)
-      return ids.map((id) => !!menu.getMenuItemById(id))
-    }, expected)
+    const menu = await readApplicationMenu(app)
+    const present = expected.map((id) => !!menu.getMenuItemById(id))
     expected.forEach((id, idx) => {
       expect(present[idx], `menu id "${id}" should exist`).toBe(true)
     })

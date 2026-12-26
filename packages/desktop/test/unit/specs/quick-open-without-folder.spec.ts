@@ -1,7 +1,8 @@
 import path from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-const { fileSearchMock } = vi.hoisted(() => ({ fileSearchMock: vi.fn() }))
+const { fileSearchMock, notify } = vi.hoisted(() => ({ fileSearchMock: vi.fn(), notify: vi.fn() }))
+vi.mock('@/services/notification', () => ({ default: { notify } }))
 
 vi.mock('@/node/fileSearcher', () => ({
   default: class {
@@ -15,6 +16,12 @@ import { setLanguage } from '@/i18n'
 const RECENT = '/home/user/notes/todo.md'
 const TAB = '/home/user/notes/open-tab.md'
 const FOLDER = '/home/user/notes'
+
+const pendingSearch = () => {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, resolve }
+}
 
 const makeCommand = (
   options: {
@@ -53,6 +60,7 @@ describe('QuickOpenCommand recent files', () => {
       }
     })
     fileSearchMock.mockReset()
+    notify.mockClear()
   })
 
   afterEach(() => {
@@ -142,6 +150,52 @@ describe('QuickOpenCommand recent files', () => {
     const pathQuery = command.search('notes/')
     await vi.advanceTimersByTimeAsync(300)
     expect((await pathQuery).map((item) => item.id)).toEqual([RECENT])
+  })
+
+  it('keeps the first 30 file matches and cancels only on the first extra path', async() => {
+    vi.useFakeTimers()
+    const cancel = vi.fn()
+    const pending = pendingSearch()
+    fileSearchMock.mockReturnValue(Object.assign(pending.promise, { cancel }))
+    const command = makeCommand({ projectTree: { pathname: FOLDER } })
+    const search = command.search('notes')
+    await vi.advanceTimersByTimeAsync(299)
+    expect(fileSearchMock).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    const [, , options] = fileSearchMock.mock.calls[0]
+    const names = Array.from({ length: 30 }, (_, index) => FOLDER + '/notes-' + index + '.md')
+    names.forEach((name, index) => {
+      options.didSearchPaths(index + 1)
+      options.didMatch(name)
+    })
+    expect(cancel).not.toHaveBeenCalled()
+    options.didSearchPaths(31)
+    options.didMatch(FOLDER + '/notes-extra.md')
+    options.didSearchPaths(32)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(options.stopAfterPaths).toBe(31)
+    pending.resolve()
+    expect((await search).map(item => item.id)).toEqual(names)
+  })
+
+  it('cancels an in-flight folder search when the query is replaced or the palette closes', async() => {
+    vi.useFakeTimers()
+    const running = [vi.fn(), vi.fn()]
+    running.forEach(cancel => {
+      const pending = pendingSearch()
+      cancel.mockImplementation(() => pending.resolve())
+      fileSearchMock.mockReturnValueOnce(Object.assign(pending.promise, { cancel }))
+    })
+    const command = makeCommand({ projectTree: { pathname: FOLDER } })
+    const first = expect(command.search('one')).rejects.toBeInstanceOf(Error)
+    await vi.advanceTimersByTimeAsync(300)
+    const next = expect(command.search('two')).rejects.toBeInstanceOf(Error)
+    expect(running[0]).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(300)
+    command.unload()
+    expect(running[1]).toHaveBeenCalledTimes(1)
+    await Promise.all([first, next])
   })
 
   it('puts recent matches before folder search results and removes duplicates', async() => {

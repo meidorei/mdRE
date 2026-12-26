@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { clickMenuById, getMarkdownContent, launchElectron, launchWithMarkdown } from './helpers'
+import {
+  clickMenuById, getMarkdownContent, launchElectron, launchWithMarkdown, readApplicationMenu,
+  type ApplicationMenuItem
+} from './helpers'
+import { windowsSession } from '../parity/specHost'
 
 for (const side of ['before', 'after']) {
   test('deleting the whole table keeps typing in the paragraph ' + side, async() => {
@@ -68,15 +72,31 @@ test('right-click commands use the current selection and window menu', async() =
       'mt::keybinding-save-user-keybindings', new Map([['format.strong', 'F8']])
     ))
     expect(saved).toBe(true)
-    await expect.poll(() => app.evaluate(({ Menu }) =>
-      Menu.getApplicationMenu()?.getMenuItemById('strongMenuItem')?.accelerator
-    )).toBe('F8')
+    await expect.poll(async() =>
+      (await readApplicationMenu(app)).getMenuItemById('strongMenuItem')?.accelerator
+    ).toBe('F8')
     const paragraph = page.locator('.mu-paragraph-content').first()
     const position = { x: 8, y: 8 }
     await paragraph.dblclick({ position })
     await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('word')
     for (const id of ['strongMenuItem', 'heading2MenuItem']) {
-      await app.evaluate(({ Menu, BrowserWindow }, command) => {
+      if (windowsSession(app)) {
+        const expected = (await readApplicationMenu(app)).getMenuItemById(id)
+        if (!expected) throw new Error('Missing application command: ' + id)
+        await page.evaluate(({ command, expected }) => {
+          window.__mdreSpec.mocks.set('mt::menu::popup', template => {
+            const entries = [...template as ApplicationMenuItem[]]
+            for (const item of entries) if (item.submenu) entries.push(...item.submenu)
+            const entry = entries.find(item => item.id?.startsWith(command + '-mi-'))
+            if (!entry?.enabled) throw new Error('Missing or disabled command: ' + command)
+            for (const key of ['label', 'enabled', 'checked', 'accelerator'] as const) {
+              if (entry[key] !== expected[key]) throw new Error('Menu state differs: ' + key)
+            }
+            window.__mdreSpec.dispatch({ channel: 'mt::menu::click', args: [{ id: entry.id }] })
+            window.__mdreSpec.dispatch({ channel: 'mt::menu::closed', args: [] })
+          })
+        }, { command: id, expected })
+      } else await app.evaluate(({ Menu, BrowserWindow }, command) => {
         const popup = Menu.prototype.popup
         Menu.prototype.popup = function(options) {
           Menu.prototype.popup = popup
@@ -172,7 +192,8 @@ for (const theme of ['light', 'dark']) {
       windowLayout: { showSideBar: false }
     })
     try {
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(800, 600))
+      if (windowsSession(app)) await page.setViewportSize({ width: 800, height: 600 })
+      else await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(800, 600))
       const table = page.locator('.mu-table')
       const cell = table.locator('td').last()
       await cell.click()

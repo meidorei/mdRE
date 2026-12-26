@@ -205,7 +205,10 @@ const startResize = (event: PointerEvent): void => {
 }
 const resize = (event: PointerEvent): void => {
   if (!dragStart) return
-  setWidth(dragStart.width + (event.clientX - dragStart.x) * dragStart.direction)
+  // Pointer coordinates and devicePixelRatio both contain rounding noise
+  // at fractional zoom. Keep subpixel movement at CSS layout precision.
+  const next = dragStart.width + (event.clientX - dragStart.x) * dragStart.direction
+  setWidth(Math.round(next * 64) / 64)
 }
 const finishResize = (): void => {
   if (!dragStart) return

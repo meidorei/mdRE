@@ -46,6 +46,6 @@ test('Mermaid connectors and arrowheads follow dark themes on startup and switch
       )).toEqual([expected, expected, expected])
     }
   } finally {
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close()
   }
 })

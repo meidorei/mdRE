@@ -9,7 +9,7 @@ const DOC = [
   '',
   '## Inline `code` and :ok: end',
   '',
-  '## a [link](https://example.com) and ![alt](https://example.com/i.png)',
+  '## a [link](https://example.com) and ![alt](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==)',
   '',
   'Body.',
   ''

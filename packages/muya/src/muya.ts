@@ -5,7 +5,7 @@ import type { Listener, TEventListener } from './event/types';
 import type { ILocale } from './i18n/types';
 import type { IReplaceOption, ISearchOption } from './search/types';
 import type { IIndexCursor } from './selection/offsetCursor';
-import type { TSelectionState } from './selection/types';
+import type { ITextSelectionState, TSelectionState } from './selection/types';
 import type { ITocItem } from './state/getTOC';
 import type { IBulletListState, IOrderListState, ITableState, ITaskListState, TState } from './state/types';
 import type { IMuyaOptions, Nullable } from './types';
@@ -31,7 +31,7 @@ import {
     locateSentinelOffsets,
     resolveSentinelCursor,
 } from './selection/offsetCursor';
-import { createTextSelectionState } from './selection/state';
+import { createTextSelectionState, resolveContent } from './selection/state';
 import { atxHeadingBody, atxHeadingBodyRange } from './state/headings';
 import { isAnyListState, isAtxHeadingState, isCodeBlockState, isSetextHeadingState, markdownListMarker } from './state/types';
 import { ChangeSource } from './types';
@@ -1115,23 +1115,39 @@ export class Muya {
         if (!scrollPage)
             return false;
 
-        const cleanMarkdown = this.getMarkdown();
-        const sentinelMarkdown = injectSentinels(cleanMarkdown, indexCursor);
-        if (sentinelMarkdown == null)
+        // The host restores this position on every newly opened document.
+        // Plain paragraphs and headings have a direct first text endpoint.
+        const { anchor, focus } = indexCursor;
+        if (anchor?.line === 0 && anchor.ch === 0 && focus?.line === 0 && focus.ch === 0) {
+            const block = scrollPage.firstContentInDescendant();
+            const parent = block?.parent?.blockName;
+            if (block?.parent?.parent === scrollPage && (parent === 'paragraph' || parent === 'atx-heading' || parent === 'setext-heading')) {
+                const point = { block, path: block.path, offset: 0 };
+                return this._restoreOffsetCursor(createTextSelectionState(point, point));
+            }
+        }
+
+        const markdown = injectSentinels(this.getMarkdown(), indexCursor);
+        if (markdown == null)
             return false;
 
-        // The tree has no source-line map; a synchronous sentinel rebuild resolves it
-        // without an intermediate paint. setContent clears history, so preserve it here.
-        const savedHistory = this.getHistory();
+        const cursor = resolveSentinelCursor(this.editor.jsonState.markdownToState(markdown));
+        return cursor !== null && this._restoreOffsetCursor(cursor);
+    }
 
-        this.editor.setContent(sentinelMarkdown);
-        const cursor = resolveSentinelCursor(this.editor.scrollPage!);
-        this.editor.setContent(cleanMarkdown);
-        this.setHistory(savedHistory);
-
-        if (!cursor)
-            return false;
-
+    private _restoreOffsetCursor(cursor: ITextSelectionState): boolean {
+        // A source handoff used to rebuild the entire view without active
+        // Markdown markers. Reset just the affected inline projections before
+        // assigning the native range. User input can reveal the markers again.
+        const blocks = new Set([
+            this.editor.activeContentBlock,
+            resolveContent(this, cursor.anchor.path),
+            resolveContent(this, cursor.focus.path),
+        ]);
+        for (const block of blocks) {
+            if (block instanceof Format && block.domNode?.isConnected)
+                block.update();
+        }
         return this.setSelection(cursor);
     }
 

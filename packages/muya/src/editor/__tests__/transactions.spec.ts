@@ -5,6 +5,7 @@ import type { IBulletListState, TState } from '../../state/types';
 import * as json1 from 'ot-json1';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import History from '../../history';
+import { ImageResources } from '../../inline/resources/images';
 import { Muya } from '../../muya';
 import JSONState, { asDoc } from '../../state';
 import { MarkdownToState } from '../../state/markdownToState';
@@ -63,6 +64,32 @@ describe('completed edit transactions', () => {
             apply();
         expect(liveState(muya)).toEqual(muya.getState());
         expect(muya.domNode.querySelector('a')?.getAttribute('href')).toBe('https://example.com');
+    });
+
+    it('does not repaint the outgoing image against the next document directory', () => {
+        const request = vi.spyOn(ImageResources.prototype, 'request').mockResolvedValue(null);
+        const muya = boot('![old](outgoing.png)\n');
+        expect(request).toHaveBeenCalledWith(expect.stringContaining('outgoing.png'), false);
+        request.mockClear();
+
+        muya.setContent('![new](incoming.png)\n');
+
+        expect(request).not.toHaveBeenCalledWith(expect.stringContaining('outgoing.png'), expect.anything());
+        expect(request).toHaveBeenCalledWith(expect.stringContaining('incoming.png'), false);
+        expect(muya.editor.activeContentBlock).toBeNull();
+        expect(muya.getSelectionState()).toBeNull();
+        expect(muya.getMarkdown()).toBe('![new](incoming.png)\n');
+    });
+
+    it('still repaints inline syntax when the caret leaves a block in the same document', () => {
+        const muya = boot('**bold**\n\nnext\n');
+        const first = muya.editor.scrollPage!.firstContentInDescendant()!;
+        const last = muya.editor.scrollPage!.lastContentInDescendant()!;
+        const update = vi.spyOn(first, 'update');
+
+        last.setCursor(1, 1, true);
+        expect(update).toHaveBeenCalled();
+        expect(muya.editor.activeContentBlock).toBe(last);
     });
 
     it('rejects setContent inside a scope before changing the document or history', () => {

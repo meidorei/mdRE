@@ -201,47 +201,38 @@ class QuickOpenCommand {
       return items
     }
 
-    return new Promise<QuickOpenSubcommand[]>((resolve, reject) => {
-      let canceled = false
-      const promises: Promise<void> & { cancel?: () => void } = this._directorySearcher
-        .search(rootPaths, '', {
-          didMatch: (result: unknown) => {
-            if (canceled || sequence !== this._sequence) return
-            push(result as string, fileGroup, false)
-          },
-          didSearchPaths: (numPathsFound: unknown) => {
-            // Cancel when more than 30 files were found. User should specify the search query.
-            if (sequence === this._sequence && !canceled && (numPathsFound as number) > 30) {
-              canceled = true
-              notice.notify({ title: this.description, type: 'info', message: t('search.searchLimited', { count: 30 }) })
-              if (promises.cancel) {
-                promises.cancel()
-              }
-            }
-          },
-
-          inclusions: this._getInclusions(query)
-        })
-        .then(() => {
-          if (sequence === this._sequence) this._cancelFn = null
-          resolve(items)
-        })
-        .catch((error: unknown) => {
-          if (sequence !== this._sequence) { reject(new Error('')); return }
-          this._cancelFn = null
-          if (items.length) {
-            notice.notify({ title: this.description, type: 'warning', message: t('sideBar.search.partialSearch') })
-            resolve(items)
-          } else reject(error)
-        })
-
-      this._cancelFn = () => {
-        this._cancelFn = null
+    // Keep the original search handle. Chaining then/catch creates a plain
+    // Promise without cancel(), so stale queries would keep scanning the tree.
+    let canceled = false
+    const limit = 30
+    const running = this._directorySearcher.search(rootPaths, '', {
+      didMatch: (result: unknown) => {
+        if (canceled || sequence !== this._sequence) return
+        push(result as string, fileGroup, false)
+      },
+      didSearchPaths: (count: unknown) => {
+        if (sequence !== this._sequence || canceled || typeof count !== 'number' || count <= limit) return
         canceled = true
-        if (promises.cancel) {
-          promises.cancel()
-        }
-      }
+        notice.notify({ title: this.description, type: 'info', message: t('search.searchLimited', { count: limit }) })
+        running.cancel()
+      },
+      // The extra path distinguishes an exact fit from truncated results.
+      stopAfterPaths: limit + 1,
+      inclusions: this._getInclusions(query)
+    })
+    this._cancelFn = () => {
+      if (canceled) return
+      canceled = true
+      running.cancel()
+    }
+
+    return running.then(() => items, (error: unknown) => {
+      if (sequence !== this._sequence) throw new Error('')
+      if (!items.length) throw error
+      notice.notify({ title: this.description, type: 'warning', message: t('sideBar.search.partialSearch') })
+      return items
+    }).finally(() => {
+      if (sequence === this._sequence) this._cancelFn = null
     })
   }
 

@@ -135,4 +135,35 @@ describe('muya.setCursorByOffset() (PG2)', () => {
         const after = muya.getHistory();
         expect(after.stack.undo.length).toBe(before.stack.undo.length);
     });
+
+    it.each([
+        ['paragraph', 'plain text\n', 0, 3, 0, 1],
+        ['initial heading', '# Title\n\ntext\n', 0, 0, 0, 0],
+        ['heading body', '# Title\n\ntext\n', 0, 5, 2, 2],
+        ['nested', '> - abcdef\n> - ghijk\n', 1, 7, 0, 5],
+        ['fenced code', '```ts\nconst x = 3;\n```\n', 1, 2, 1, 9],
+        ['code language', '```ts\nconst x = 3;\n```\n', 0, 4, 0, 5],
+        ['table', '| a | b |\n| - | - |\n| one | two |\n', 2, 3, 2, 9],
+        ['Unicode', '👋🏽甲乙\n\n📝字\n', 2, 2, 0, 4],
+    ] as const)('matches the DOM resolver without rebuilding the live tree: %s', (_, source, a, b, c, d) => {
+        const muya = bootMuya(source);
+        const cursor = { anchor: { line: a, ch: b }, focus: { line: c, ch: d } };
+        const markdown = muya.getMarkdown();
+        const marked = injectSentinels(markdown, cursor);
+        expect(marked).not.toBeNull();
+        const original = bootMuya(marked!);
+        const expected = resolveSentinelCursor(original.editor.scrollPage!);
+        expect(expected).not.toBeNull();
+        expect(resolveSentinelCursor(muya.editor.jsonState.markdownToState(marked!))).toEqual(expected);
+        const block = muya.editor.scrollPage!.firstContentInDescendant();
+        const revision = muya.editor.jsonState.revision;
+        const set = vi.spyOn(muya, 'setSelection');
+        const rebuild = vi.spyOn(muya.editor, 'setContent');
+        muya.setCursorByOffset(cursor);
+        expect(set).toHaveBeenCalledWith(expected);
+        expect(rebuild).not.toHaveBeenCalled();
+        expect(muya.editor.scrollPage!.firstContentInDescendant()).toBe(block);
+        expect(muya.editor.jsonState.revision).toBe(revision);
+        expect(muya.getMarkdown()).toBe(markdown);
+    });
 });

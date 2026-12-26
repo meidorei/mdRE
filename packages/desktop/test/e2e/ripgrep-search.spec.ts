@@ -26,7 +26,8 @@ test.describe('Ripgrep IPC streaming', () => {
 
   test.beforeAll(async() => {
     fixtureDir = writeFixtureTree()
-    const launched = await launchElectron()
+    // Windows restricts the search engine to the editor's open roots.
+    const launched = await launchElectron(process.env.MDRE_E2E_WINDOWS_PATH ? [fixtureDir] : [])
     app = launched.app
     page = launched.page
   })

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import {
+  pressHostKey,
   launchWithMarkdown,
   setSourceMarkdown,
   placeCaretInEditor,
@@ -35,11 +36,7 @@ test.describe('Quick-insert accelerators (item 49)', () => {
   })
 
   const pressDesktopShortcut = async(keyCode: string) => {
-    const window = await app.browserWindow(page)
-    await window.evaluate((win, chord) => {
-      win.webContents.sendInputEvent({ type: 'keyDown', ...chord })
-      win.webContents.sendInputEvent({ type: 'keyUp', ...chord })
-    }, { keyCode, modifiers })
+    await pressHostKey(app, page, keyCode, modifiers)
   }
 
   test('the desktop code-block shortcut converts the empty paragraph', async() => {
