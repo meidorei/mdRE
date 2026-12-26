@@ -1,6 +1,6 @@
 use crate::{
     markdown::{self, Format},
-    storage::{Baseline, Location, Result, digest, id, now, read_json, write_json},
+    storage::{Baseline, Location, Result, atomic_write, digest, id, now, read_json},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -171,6 +171,18 @@ pub struct Recovery {
     markdown: Option<Arc<str>>,
     content_sha256: Option<String>,
     baseline: Option<Baseline>,
+}
+
+// Serialize the body by reference. Building a JSON Value for it would copy
+// the entire draft before the final JSON buffer is allocated.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DirtyRecord<'a> {
+    #[serde(flatten)]
+    metadata: Value,
+    markdown: &'a str,
+    content_sha256: &'a str,
+    baseline: Option<&'a Baseline>,
 }
 
 pub fn recovery_path(dir: &Path, owner: &str, document: &str) -> Result<PathBuf> {
@@ -565,30 +577,54 @@ impl Document {
 
     pub fn record(&self, dir: &Path, owner: &str, discard: bool) -> Result<PathBuf> {
         let file = recovery_path(dir, owner, &self.snapshot.id)?;
+        let bytes = self
+            .recovery_bytes(owner, discard)
+            .map_err(|e| e.to_string())?;
+        atomic_write(&file, &bytes, None).map_err(|e| e.to_string())?;
+        Ok(file)
+    }
+
+    fn recovery_bytes(&self, owner: &str, discard: bool) -> serde_json::Result<Vec<u8>> {
         let mut fields = json!({
             "schemaVersion": 1, "ownerWindowId": owner, "documentId": self.snapshot.id,
             "contentRevision": self.revision, "updatedAtMs": now(),
         });
         if discard || matches!(self.snapshot.content, Content::Empty) {
             fields["status"] = json!("discarded");
-        } else {
-            fields["document"] = json!(self.snapshot);
-            if self.snapshot.dirty() {
-                fields["status"] = json!("dirty");
-                fields["markdown"] = json!(self.body);
-                fields["contentSha256"] = json!(self.hash);
-                fields["baseline"] = json!(self.original);
-            } else {
-                fields["status"] = json!("saved");
-            }
+            return serde_json::to_vec(&fields);
         }
-        write_json(&file, &fields).map_err(|e| e.to_string())?;
-        Ok(file)
+        fields["document"] = json!(self.snapshot);
+        if !self.snapshot.dirty() {
+            fields["status"] = json!("saved");
+            return serde_json::to_vec(&fields);
+        }
+        fields["status"] = json!("dirty");
+        let draft = DirtyRecord {
+            metadata: fields,
+            markdown: &self.body,
+            content_sha256: &self.hash,
+            baseline: self.original.as_ref(),
+        };
+        // Leave room for metadata. Escaped text may grow the buffer further.
+        let mut bytes = Vec::with_capacity(self.body.len() + 1024);
+        serde_json::to_writer(&mut bytes, &draft)?;
+        Ok(bytes)
+    }
+
+    // Only send counts with the exact text they describe. They are derived
+    // on demand, never part of checkpoints, file contents or recovery records.
+    pub(crate) fn word_count(&self) -> Value {
+        let count = muya_text::word_count(self.body.encode_utf16());
+        json!({
+            "word": count.word, "paragraph": count.paragraph,
+            "character": count.character, "all": count.all,
+        })
     }
 
     pub fn payload(&self, selected: bool, options: &Value, replaced: Vec<String>) -> Value {
         json!({
             "document": self.snapshot, "markdown": self.body, "contentRevision": self.revision,
+            "wordCount": self.word_count(),
             "selected": selected, "options": options, "replacedDocumentIds": replaced,
         })
     }
@@ -610,4 +646,52 @@ fn sanitized_view(mut view: Value) -> Value {
         view["collapsedOutlineKeys"] = json!([]);
     }
     view
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Compare with the version 1 JSON shape, including absent fields vs null.
+    fn check_record(dir: &Path, owner: &str, doc: &Document, discard: bool, status: &str) {
+        let file = doc.record(dir, owner, discard).unwrap();
+        let bytes = std::fs::read(file).unwrap();
+        let record = Recovery::read(dir, owner, &doc.snapshot.id)
+            .unwrap()
+            .unwrap();
+        let mut expected = json!({
+            "schemaVersion": 1, "ownerWindowId": owner, "documentId": doc.snapshot.id,
+            "contentRevision": doc.revision, "updatedAtMs": record.updated_at_ms,
+        });
+        if status != "discarded" {
+            expected["document"] = json!(doc.snapshot);
+        }
+        expected["status"] = json!(status);
+        if status == "dirty" {
+            expected["markdown"] = json!(doc.body);
+            expected["contentSha256"] = json!(digest(doc.body.as_bytes()));
+            expected["baseline"] = json!(doc.original);
+        }
+        assert_eq!(record.status, status);
+        assert_eq!(bytes, serde_json::to_vec(&expected).unwrap());
+    }
+
+    #[test]
+    fn draft_and_tombstone_bytes_match_version_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = id();
+        let prefs = json!({});
+        let body = "# 中文📝\r\n\n\"\\\t\0\u{1f} \n".repeat(10_000);
+        let draft = Document::blank("未命名".into(), body.into(), &prefs);
+        check_record(dir.path(), &owner, &draft, false, "dirty");
+        check_record(dir.path(), &owner, &draft, true, "discarded");
+        let blank = Document::blank("empty".into(), "".into(), &prefs);
+        check_record(dir.path(), &owner, &blank, false, "discarded");
+        let file = dir.path().join("saved.md");
+        std::fs::write(&file, "saved\n").unwrap();
+        let mut saved = Document::open(&file, &prefs, false, None).unwrap();
+        check_record(dir.path(), &owner, &saved, false, "saved");
+        assert!(saved.observe(&file, None).unwrap());
+        check_record(dir.path(), &owner, &saved, false, "dirty");
+    }
 }

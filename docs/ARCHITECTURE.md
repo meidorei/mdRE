@@ -8,6 +8,7 @@ mdRE 在一个窗口中管理多个标签。每个标签有独立的文档标识
 
 ```text
 编辑窗口（Muya 正文或 CodeMirror 源码）与设置窗口
+    │    └─ Muya 调用本窗口内的 Rust WebAssembly 模块（Tauri 构建）
     Vue / Pinia
          │
     共享桌面接口与 mt:: 消息
@@ -29,7 +30,7 @@ mdRE 在一个窗口中管理多个标签。每个标签有独立的文档标识
 
 ## 从现象定位入口
 
-Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 Vue 页面。Electron 版保留自己的主进程和 preload。**正文解析、编辑事务、选区、历史和界面渲染仍在前端。** Rust 的 [markdown.rs](../packages/desktop/src-tauri/src/markdown.rs) 处理文件编码、BOM 和换行，Markdown 语法的入口见[三条处理路径](#markdown-的三条处理路径)。
+Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 Vue 页面。Electron 版保留自己的主进程和 preload。Muya 在窗口内同步调用 [Rust 文本计算](#muya-的-rust-计算)，继续管理编辑事务、选区、历史和渲染。宿主的 [markdown.rs](../packages/desktop/src-tauri/src/markdown.rs) 处理文件编码、BOM 和换行，Markdown 语法的入口见[三条处理路径](#markdown-的三条处理路径)。
 
 | 场景                           | 共享或前端入口                                                                                                                                                                    | Windows Rust 入口                                                                                                                                                                                                              |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -99,6 +100,16 @@ Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 V
 - **打开与保存**　[MarkdownToState](../packages/muya/src/state/markdownToState.ts) 将块解析为文档状态，[StateToMarkdown](../packages/muya/src/state/stateToMarkdown.ts) 序列化。引用定义以原文段落保留，行内引擎从候选快照只读收集定义。
 - **实时编辑**　[行内引擎](../packages/muya/src/inline/)解析、投影和渲染行内内容。[标题数据](../packages/muya/src/state/getTOC.ts)中的 `slug` 绑定当前块，供编辑器定位。`githubSlug` 来自标题文本，用于复制链接和导出锚点。
 - **导出**　[MarkdownToHtml](../packages/muya/src/state/markdownToHtml.ts) 异步生成 HTML 和标题信息，桌面层插入 `[TOC]` 目录、处理本地链接和打印选项。[renderToStaticHTML](../packages/muya/src/state/renderToStaticHTML.ts) 是同步正文输出，保留图表代码占位。静态规范测试与实时词法测试覆盖不同路径。
+
+### Muya 的 Rust 计算
+
+[muya-text](../packages/muya/rust/src/lib.rs) 是工作区内的纯 Rust 库。Windows 宿主在打开、恢复和重新挂载时，随同一版正文传递可选的 `wordCount`。它不进入恢复记录或用户文件。缺少字段时沿用编辑器计算。正常编辑在窗口内处理，无须逐键向宿主请求解析。
+
+- **块解析**　[Rust 扫描器](../packages/muya/rust/src/blocks.rs)按 UTF-16 半开区间描述段落、两类标题、分隔线、代码围栏、[缩进代码、简单引用定义和闭合的 HTML 块](../packages/muya/rust/src/blocks/isolated.rs)。[容器解析](../packages/muya/rust/src/blocks/containers.rs)覆盖常用嵌套列表与引用、任务项和带对齐及转义竖线的表格。每次调用按当前选项识别文档头、数学公式、GitHub 提示和多行引用。
+- **状态构造**　前端[核对范围、间隔和子项](../packages/muya/src/state/blockSpans.ts)，再用共享构造函数生成原有的 `TState[]`。列表沿用 `splitIntoRuns` 的任务分组与编号规则，链接定义仍是原文段落。遇到无法确定的缩进、跨行定义、复杂扩展、超过 16 层的列表或引用，或索引不完整，整篇交给原有 `lexBlock`。两套解析结果不会拼成一份文档。
+- **行内解析**　先识别当前块的前缀。[Rust](../packages/muya/rust/src/inline.rs)标出纯文本区间，为每串反引号计算完整及首字符被转义时的闭合位置。[代码片段读取器](../packages/muya/src/inline/parser/codeSpan.ts)按当前子范围限制配对。其余标记和优先级仍按原[行内规则](../packages/muya/src/inline/parser/lexer.ts)处理。嵌套解析前复制会重复使用的索引，保留父数组、UTF-16 范围、尾随空白和换行语义。
+- **编辑与保存**　[analyzeText](../packages/muya/src/utils/text.ts)对同一份 Markdown 一次计算四项统计和原有的 64 位内容标识。标识按 UTF-16 计算，只忽略末尾 CR 和 LF。[SyntheticHistory](../packages/desktop/src/renderer/src/components/editorWithTabs/syntheticHistory.ts)据此判断撤销回已保存状态，真正的撤销操作仍由编辑器事务处理。
+- **调用边界**　[构建脚本](../packages/desktop/src-tauri/scripts/muya.ts)将无外部导入的 WebAssembly 嵌入 Tauri 前端。每个窗口首次使用时实例化，Rust 管理[工作缓冲区](../packages/muya/rust/src/wasm.rs)。[适配层](../packages/muya/src/utils/rustText.ts)按 ASCII 或 UTF-16 传入原文，在分配后重新取内存视图。单次输入超过 8,388,608 个 UTF-16 单元或单种索引超过 32,768 条时，相关调用回到 TypeScript。模块加载或执行失败时本窗口停用模块，编辑和保存仍可继续。独立 Muya 和 Electron 沿用 TypeScript 路径。
 
 ## 改动如何跨层传递
 

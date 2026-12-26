@@ -51,7 +51,8 @@ test.describe('Loose/tight list-item toggle', () => {
   // gains/loses the blank line. Passes on a headed display. The toggle ACTION
   // itself is unit-covered in packages/muya/src/__tests__/updateParagraph.spec.ts
   // ('toggles loose/tight on the current list').
-  test.fixme('menu click toggles a tight list loose (blank line) and back to tight', async() => {
+  test.fixme(!process.env.MDRE_E2E_WINDOWS_PATH, 'The original headless driver cannot establish the active item')
+  test('menu click toggles a tight list loose (blank line) and back to tight', async() => {
     await setSourceMarkdown(page, app, '- one\n- two\n')
     await expect(page.locator('.mu-bullet-list .mu-paragraph-content').first()).toBeAttached()
 

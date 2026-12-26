@@ -4,7 +4,7 @@
 
 mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按需切到源码查看 Markdown。两种模式编辑同一份文件，界面默认使用简体中文。
 
-**本分支继续开发 Windows x64 的 Tauri 2 + Rust 版。** Rust 已接管桌面窗口、文件、会话恢复与工作区搜索。页面沿用 Vue 3 和 Pinia，正文仍由 Muya 编辑，源码模式仍用 CodeMirror。后续迁移以保持现有功能、布局、快捷键和文档兼容性为前提。原 Electron 版保留用于对照和回退。
+**本分支继续开发 Windows x64 的 Tauri 2 + Rust 版。** Rust 已接管桌面窗口、文件、会话恢复与工作区搜索。页面沿用 Vue 3 和 Pinia，正文仍由 Muya 编辑，源码模式仍用 CodeMirror。[Muya 的 Rust 模块](docs/ARCHITECTURE.md#muya-的-rust-计算)处理常见 Markdown 块、行内纯文本扫描、字数和保存状态计算。原有解析器处理其余语法。原 Electron 版保留用于对照和回退。
 
 [用户指南](docs/user/README.md) · [Markdown 语法](docs/user/MARKDOWN_SYNTAX.md) · [Windows 构建](packages/desktop/src-tauri/README.md) · [工程文档](#工程文档) · [重构交接](docs/HANDOFF.md)
 

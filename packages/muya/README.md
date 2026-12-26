@@ -190,6 +190,16 @@ Runtime selections contain live blocks and DOM nodes. Store `getSelectionState()
 
 Live editing uses the [inline parser](src/inline/parser/lexer.ts), [projection](src/inline/projection.ts) and [renderer](src/inline/renderer/). [HTML paste](src/state/htmlToMarkdown.ts), [full HTML export](src/state/markdownToHtml.ts) and [static rendering](src/state/renderToStaticHTML.ts) are separate paths. Check each affected path when changing extensions or link handling.
 
+### Rust text operations in the Windows host
+
+The [local Rust library](rust/src/lib.rs) shares UTF-16 word counts between the native host and the editor. The [Tauri build](../desktop/src-tauri/scripts/muya.ts) also compiles the same source to an import-free WebAssembly module. It runs synchronously in the current WebView. Standalone and Electron builds keep their TypeScript implementations.
+
+- [Block scanning](rust/src/blocks.rs) recognizes paragraphs, headings, rules, fences, [indented code and simple definitions](rust/src/blocks/isolated.rs), [nested lists, quotes and aligned tables](rust/src/blocks/containers.rs). It reads front matter, math, alert and fenced quote options on each call. [Validation](src/state/blockSpans.ts) checks the complete index before returning editor states. Ambiguous syntax, invalid spans and excessive nesting send the whole document to the existing lexer.
+- [Inline scanning](rust/src/inline.rs) identifies literal runs after the block prefix and pairs backtick runs by width. The [code span reader](src/inline/parser/codeSpan.ts) limits matches to the active child window. Existing token constructors preserve raw syntax, parents, ranges and whitespace. The original lexer handles delimiter precedence, nested content and ambiguous autolinks.
+- [Text analysis](src/utils/text.ts) computes counts and the save identity together. Only trailing CR and LF are insignificant for the identity. Counts include the full original string.
+
+The [adapter](src/utils/rustText.ts) borrows Rust memory for synchronous block decoding and copies mixed inline ranges and backtick indices before nested parsing. Reacquire views after any allocation. Module failure or oversized input must leave the normal parser available. Edit transactions, selection ownership, events, undo and `flush()` continue to use the existing engine.
+
 ### Appearance
 
 [Editor defaults](src/config/index.ts) apply to standalone hosts. mdRE supplies its own [desktop preferences](../desktop/static/preference.json). Update typography with `setOptions`. The [block](src/assets/styles/blockSyntax.css) and [inline](src/assets/styles/inlineSyntax.css) styles consume these values.
@@ -222,6 +232,7 @@ Run from the mdRE workspace root. Root `dev`, `build` and `test` target the desk
 | --- | --- |
 | `pnpm -C packages/muya test` | Co-located unit tests under `src/**/__tests__/` |
 | `pnpm -C packages/muya test:spec` | CommonMark, GFM, the comparison harness and round trips |
+| `pnpm -C packages/muya test:rust` | [Build the Windows UI first](../desktop/src-tauri/README.md#muya-对照检查). Exercise the actual module, differential fixtures and existing conformance suites. |
 | `pnpm -C packages/muya test:inline-spec` | Live inline lexer against an independent baseline |
 | `pnpm -C packages/muya test:inline-spec:types` | Inline harness types |
 | `pnpm -C packages/muya lint` | ESLint over `src` and `test` |

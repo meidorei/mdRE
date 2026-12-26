@@ -1,30 +1,10 @@
+import { hashContent } from '@muyajs/core/utils/text'
+
+export { hashContent }
+
 // Save tracking uses content IDs because engine undo depth is reused for divergent edits.
 // Each distinct document gets a fresh ID; revisiting saved content restores its saved ID.
 // The store consumes a single-entry history containing that ID, separately from engine undo.
-
-// Ignore trailing newlines: save normalizes them and engine round-trips may change them
-// without an edit, which would otherwise prevent undo-to-saved from reading as clean.
-const stripTrailingNewlines = (content: string): string =>
-  content.replace(/[\r\n]+$/, '')
-
-// Use compact 64-bit content keys instead of retaining every document snapshot.
-// The wider hash reduces collisions that could incorrectly mark divergent content clean.
-// Keep exactly the original FNV-1a result over UTF-16 code units. Split
-// the 64-bit multiplication by 2^40 + 435 into two 32-bit halves so each
-// keystroke allocates only the final BigInt, even on very long documents.
-export const hashContent = (content: string): bigint => {
-  const normalized = stripTrailingNewlines(content)
-  let high = 0xcbf29ce4
-  let low = 0x84222325
-  for (let i = 0; i < normalized.length; i++) {
-    low = (low ^ normalized.charCodeAt(i)) >>> 0
-    const product = low * 435
-    const carry = Math.floor(product / 0x100000000)
-    high = (Math.imul(high, 435) + (low << 8) + carry) >>> 0
-    low = product >>> 0
-  }
-  return (BigInt(high) << 32n) | BigInt(low)
-}
 
 export interface IFileHistoryLike {
   stack: Array<{ id: number | string; [key: string]: unknown }>
@@ -44,7 +24,10 @@ export class SyntheticHistory {
 
   // Revisiting content reuses its original ID, including after undo or redo.
   idFor(content: string): number {
-    const key = hashContent(content)
+    return this.idForKey(hashContent(content))
+  }
+
+  private idForKey(key: bigint): number {
     let id = this.idByContent.get(key)
     if (id === undefined) {
       id = ++this.counter
@@ -55,8 +38,12 @@ export class SyntheticHistory {
 
   // Only stack[lastEditIndex].id is read for save tracking; other fields preserve its contract.
   build(content: string): IFileHistoryLike {
+    return this.buildFromKey(hashContent(content))
+  }
+
+  buildFromKey(key: bigint): IFileHistoryLike {
     return {
-      stack: [{ id: this.idFor(content) }],
+      stack: [{ id: this.idForKey(key) }],
       index: 0,
       lastEditIndex: 0,
       lastInitIndex: -1

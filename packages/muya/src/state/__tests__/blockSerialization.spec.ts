@@ -61,6 +61,29 @@ function findCodeBlock(muya: Muya): CodeBlock {
     return node as CodeBlock;
 }
 
+describe('stateToMarkdown — paragraph text and separators', () => {
+    it('keeps soft breaks, trailing spaces, an empty paragraph and a final line break verbatim', () => {
+        const output = new ExportMarkdown().generate([
+            { name: 'paragraph', text: '中文📝  \nnext\t\n' },
+            { name: 'paragraph', text: '' },
+            { name: 'thematic-break', text: '  * * *' },
+            { name: 'paragraph', text: 'last  ' },
+        ]);
+        expect(output).toBe('中文📝  \nnext\t\n\n\n\n\n  * * *\n\nlast  \n');
+    });
+
+    it('prefixes each quoted line, including blank lines and a multiline Setext heading', () => {
+        const output = new ExportMarkdown().generate([{
+            name: 'block-quote',
+            children: [
+                { name: 'paragraph', text: 'line one\n\nline three' },
+                { name: 'setext-heading', text: 'title\ncontinued', meta: { level: 2 }, syntax: { underline: '----' } },
+            ],
+        }]);
+        expect(output).toBe('> line one\n> \n> line three\n>\n> title\n> continued\n> ----\n');
+    });
+});
+
 describe('stateToMarkdown — heading round-trip', () => {
     it('round-trips an atx heading at every level', () => {
         const md = `# h1

@@ -89,14 +89,14 @@ function normalizeEmptyTaskItem(item: ListItemToken) {
 
 // A run of same-kind items inside a marked list token; each run becomes one
 // muya list block, so one markdown list can expand into several runs.
-interface IListRun extends Pick<ListToken, 'style' | 'delimiter'> {
+interface IListRun<Item> extends Pick<ListToken, 'style' | 'delimiter'> {
     type: 'list';
     listType: 'order' | 'bullet' | 'task';
     raw: string;
     ordered: boolean;
     start: number | '';
     loose: boolean;
-    items: ListItemToken[];
+    items: Item[];
 }
 
 // Classifies the item, computing its marker fields as a side effect.
@@ -146,11 +146,11 @@ function firstMarkerNumber(items: ListItemToken[], fallback: number | ''): numbe
     return typeof fallback === 'number' && Number.isFinite(fallback) ? fallback : 1;
 }
 
-function splitIntoRuns(
-    base: Omit<IListRun, 'listType' | 'items'>,
-    classified: Array<{ item: ListItemToken; listItemType: IListRun['listType'] }>,
-): IListRun[] {
-    const runs: IListRun[] = [];
+export function splitIntoRuns<Item>(
+    base: Omit<IListRun<Item>, 'listType' | 'items'>,
+    classified: Array<{ item: Item; listItemType: IListRun<Item>['listType'] }>,
+): IListRun<Item>[] {
+    const runs: IListRun<Item>[] = [];
     for (const [index, { item, listItemType }] of classified.entries()) {
         const last = runs[runs.length - 1];
         if (last && last.listType === listItemType) {

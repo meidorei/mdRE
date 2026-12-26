@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { hashContent, SyntheticHistory } from '@/components/editorWithTabs/syntheticHistory'
+import { analyzeText } from '@muyajs/core/utils/text'
 
 // Mirror of the store's PG15 dirty/clean decision (store/editor.ts): a tab is
 // clean iff the current synthetic history entry id equals the saved id. We feed
@@ -9,6 +10,17 @@ const isClean = (entryId: number, lastSavedHistoryId: number): boolean =>
   entryId === lastSavedHistoryId
 
 describe('SyntheticHistory (saved/clean indicator id allocator)', () => {
+  it('shares ids between measured edits, undo, reload and source handoff', () => {
+    const tracker = new SyntheticHistory('原文📝\n')
+    const measured = (text: string) => tracker.buildFromKey(analyzeText(text).contentKey).stack[0].id
+    expect(measured('原文📝\r\n')).toBe(0)
+    const edited = measured('编辑📝')
+    expect(edited).not.toBe(0)
+    expect(tracker.build('编辑📝\n').stack[0].id).toBe(edited)
+    expect(measured('原文📝')).toBe(0)
+    expect(measured('编辑📝 ')).not.toBe(edited)
+  })
+
   it('retains the original 64-bit UTF-16 keys including whitespace and surrogate pairs', () => {
     const reference = (text: string): bigint => {
       let hash = 0xcbf29ce484222325n

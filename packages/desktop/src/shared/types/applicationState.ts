@@ -1,7 +1,7 @@
 import type { ProjectRootsSnapshot } from './project'
 
 import type { PreferenceUpdateResult, UserPreferences, UserPreferencesPatch } from './preferences'
-import type { DocumentViewState, DiskBaseline, SaveFormatState } from './files'
+import type { DocumentViewState, DiskBaseline, FileWordCount, SaveFormatState } from './files'
 /** UUID of a native editor window; independent of Electron process IDs. */
 export type WindowStateId = string
 /** UUID shared by windows belonging to one application launch. */
@@ -270,13 +270,18 @@ export type PersistResult =
   | { status: 'persisted'; receipt: PersistReceipt }
   | { status: 'failed'; reason: PersistenceFailure }
 
+/** Derived only from the exact Markdown sent with an open or a restore. */
+interface OpenedTextInfo {
+  wordCount?: FileWordCount
+}
+
 /** Initial state delivered through IPC after the main process attaches a renderer. */
 export interface WindowInitialization {
   context: RuntimeWindowContext
   preferences: UserPreferences
   snapshot: WindowSnapshot
   // Runtime text also includes clean documents whose revisions survived a renderer reload.
-  documentContents: DirtyContentUpdate[]
+  documentContents: Array<DirtyContentUpdate & OpenedTextInfo>
   projectRoots?: ProjectRootsSnapshot
   persistenceAvailable?: boolean
   startupWarning?: string
@@ -284,7 +289,7 @@ export interface WindowInitialization {
 }
 
 /** Native document registration delivered before the renderer can edit or checkpoint it. */
-export interface ManagedDocumentPayload {
+export interface ManagedDocumentPayload extends OpenedTextInfo {
   document: DocumentSnapshot
   markdown: string
   contentRevision: number

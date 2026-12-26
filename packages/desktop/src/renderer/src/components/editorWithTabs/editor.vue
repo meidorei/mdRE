@@ -104,6 +104,7 @@ import {
   TableColumnToolbar,
   TableDragBar,
   TableRowColumMenu,
+  analyzeText,
   wordCount as muyaWordCount,
   type TSelectionState,
   type ISelectionChangePayload,
@@ -1949,16 +1950,17 @@ onMounted(() => {
     const { id } = currentFile.value
     if (!id) return
     const markdown = editor.value.getMarkdown()
+    const { wordCount, contentKey } = analyzeText(markdown)
     renderedDocumentId = id
     renderedMarkdown = markdown
     editorStore.LISTEN_FOR_CONTENT_CHANGE({
       id,
       markdown,
-      wordCount: muyaWordCount(markdown),
+      wordCount,
       cursor: editor.value.getSelectionState(),
       // Synthetic, desktop-shaped history so the store's save/dirty tracking
       // keeps working (the engine history shape is incompatible).
-      history: makeSyntheticHistory(id, markdown),
+      history: getSyntheticHistory(id, markdown).buildFromKey(contentKey),
       toc: editor.value.getTOC()
     })
   })

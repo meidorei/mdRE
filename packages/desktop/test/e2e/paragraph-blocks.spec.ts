@@ -83,22 +83,17 @@ test.describe('Paragraph block transforms', () => {
     expect(present).toBe(true)
   })
 
-  // HR + table require Muya to act on a live cursor inside an empty paragraph
-  // (isAllowedTransformation in paragraphCtrl.js gates them on !block.text).
-  // Driving that state purely from outside the renderer is not reliable on
-  // xvfb — the menu invocation reaches Muya but Muya's contentState.cursor
-  // is not pointing at an empty block. Skip until Muya exposes a test hook;
-  // smoke-coverage that the menu id exists is in menu-sanity.spec.js.
-  test.skip('Horizontal rule', async() => {
+  test('Horizontal rule', async() => {
+    test.skip(!process.env.MDRE_E2E_WINDOWS_PATH, 'An active empty block is unreliable on the xvfb driver')
     await resetTo(page, app, '')
     await clickMenuById(app, 'horizontalLineMenuItem')
-    const present = await page
-      .locator('.editor-component hr, .editor-component figure[data-role="HR"]')
-      .first()
-      .waitFor({ state: 'attached', timeout: 5000 })
-      .then(() => true)
-      .catch(() => false)
-    expect(present).toBe(true)
+    // In the live editor the marker is editable. HTML export renders an hr.
+    const rule = page.locator('.editor-component p.mu-thematic-break')
+    await expect(rule).toHaveCount(1)
+    await expect(rule).toBeVisible()
+    await expect(rule).toHaveText('---')
+    expect(await getMarkdownContent(page, app)).toBe('---\n')
+    await expect(rule).toHaveCount(1)
   })
 
   test('Math block', async() => {
@@ -123,8 +118,31 @@ test.describe('Paragraph block transforms', () => {
     expect(ok).toBe(true)
   })
 
+  test('Tab to OK and press Enter to insert the default table', async() => {
+    test.skip(!process.env.MDRE_E2E_WINDOWS_PATH, 'Requires keyboard traversal of the Windows dialog')
+    await resetTo(page, app, '')
+    await clickMenuById(app, 'tableMenuItem')
+    const dialog = page.locator('.ag-insert-table-dialog')
+    await expect(dialog).toBeVisible()
+    await expect(page.locator('.ag-insert-table-dialog:focus-within')).toHaveCount(1)
+    const confirm = dialog.locator('.el-button--primary')
+    // The focus trap can initially select either the dialog or its first field.
+    for (let i = 0; i < 6; i++) {
+      if (await confirm.evaluate(node => node === document.activeElement)) break
+      await page.keyboard.press('Tab')
+    }
+    await expect(confirm).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeHidden()
+    const table = page.locator('.editor-component .mu-table')
+    await expect(table).toBeVisible()
+    await expect(table.locator('tr')).toHaveCount(4)
+    await expect(table.locator('td')).toHaveCount(12)
+  })
+
   test.skip('Insert table dialog opens and accepts default', async() => {
-    // Same constraint as HR — needs empty paragraph + live cursor in Muya.
+    // This legacy case expects Enter on dialog open to submit the form.
+    // The current dialog does not bind Enter until its OK button has focus.
     await resetTo(page, app, '')
     await clickMenuById(app, 'tableMenuItem')
     const dialog = page.locator('.ag-dialog-table, .el-overlay').first()

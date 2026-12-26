@@ -896,6 +896,7 @@ impl Session {
             .map(|d| {
                 json!({
                     "documentId": d.snapshot.id, "contentRevision": d.revision, "markdown": d.body,
+                    "wordCount": d.word_count(),
                 })
             })
             .collect();

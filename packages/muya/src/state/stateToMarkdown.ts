@@ -11,15 +11,12 @@ import type {
     IListItemState,
     IMathBlockState,
     IOrderListState,
-    IParagraphState,
     ISetextHeadingState,
     ITableState,
     ITaskListItemState,
     ITaskListState,
-    IThematicBreakState,
     TState,
 } from './types';
-/* eslint-disable no-fallthrough */
 import { deepClone } from '../utils';
 import { githubAlertMarker } from '../utils/githubAlerts';
 import { indentationWidth, indentToTabStop, indentWithTabs, removeIndent } from '../utils/indentation';
@@ -56,6 +53,12 @@ function wouldMergeAdjacentLists(previous: TListMeta, meta: TListMeta): boolean 
 
 function escapeText(str: string) {
     return str.replace(/(?<!\\)\|/g, '\\|');
+}
+
+// Most blocks are at the document root. Preserve their text without
+// allocating a line array for every paragraph on each editor change.
+function indentLines(text: string, indent: string): string {
+    return indent ? indent + text.split('\n').join(`\n${indent}`) : text;
 }
 
 export interface IExportMarkdownOptions {
@@ -190,9 +193,8 @@ export default class ExportMarkdown {
                 break;
 
             case 'paragraph':
-
             case 'thematic-break':
-                result.push(this._serializeTextParagraph(state, indent));
+                result.push(indentLines(state.text, indent), '\n');
                 break;
 
             case 'atx-heading':
@@ -353,7 +355,7 @@ export default class ExportMarkdown {
         // item's indent as trailing whitespace. For blockquote-style indents
         // like `> ` we keep the `>` so the quote stays continuous — only
         // strip the trailing run of plain spaces.
-        result.push(`${indent.replace(/ +$/, '')}\n`);
+        result.push(indent ? `${indent.replace(/ +$/, '')}\n` : '\n');
     }
 
     private _serializeFrontMatter(state: IFrontmatterState) {
@@ -395,28 +397,12 @@ export default class ExportMarkdown {
         return result.join('');
     }
 
-    private _serializeTextParagraph(
-        state: IParagraphState | IThematicBreakState,
-        indent: string,
-    ) {
-        const { text } = state;
-        const lines = text.split('\n');
-
-        return `${lines.map(line => `${indent}${line}`).join('\n')}\n`;
-    }
-
     private _serializeAtxHeading(state: IAtxHeadingState, indent: string) {
         return `${indent}${state.text}\n`;
     }
 
     private _serializeSetextHeading(state: ISetextHeadingState, indent: string) {
-        const { text, syntax } = state;
-        const lines = text.split('\n');
-
-        return (
-            `${lines.map(line => `${indent}${line}`).join('\n')
-            }\n${indent}${syntax.underline}\n`
-        );
+        return `${indentLines(state.text, indent)}\n${indent}${state.syntax.underline}\n`;
     }
 
     private _serializeCodeBlock(state: ICodeBlockState, indent: string) {
@@ -466,14 +452,7 @@ export default class ExportMarkdown {
     }
 
     private _serializeHtmlBlock(state: IHtmlBlockState, indent: string) {
-        const result = [];
-        const { text } = state;
-        const lines = text.split('\n');
-
-        for (const line of lines)
-            result.push(`${indent}${line}\n`);
-
-        return result.join('');
+        return `${indentLines(state.text, indent)}\n`;
     }
 
     private _serializeMathBlock(state: IMathBlockState, indent: string) {

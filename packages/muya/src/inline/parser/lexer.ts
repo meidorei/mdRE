@@ -1,15 +1,16 @@
-import type { Labels } from '../model/types';
+import type { Labels, Token } from '../model/types';
 import type { IChunkMatch, ILexContext, ILexState, IParseFrameOptions } from './frame';
 import type { InlineRules } from './rules';
 import type { IInlineFeatures, IInlineParseOptions } from './types';
 import { isLengthEven } from '../../utils';
 import { decodeCharacterReference } from '../../utils/markdownEscape';
+import { rustInlineRuns } from '../../utils/rustText';
 import { tokensToPlainText } from '../projection';
 import { matchExtension } from './atomicExtension';
 import { matchExtendedAutoLink } from './autoLink';
 import { BracketScanner } from './brackets';
 import { CodeSpanScanner } from './codeSpan';
-import { consumeAutoLink, consumeAutoLinkExtension, consumeBacklash, consumeBackslashMath, consumeBacktickRun, consumeBracket, consumeChunk, consumeDelimiterSpan, consumeFootnote, consumeHardLineBreak, consumeHtmlEscape, consumeHtmlTag, consumePrefix, consumeSoftLineBreak, consumeSuperSubScript, consumeTailHeader, pushPending } from './consume';
+import { appendText, consumeAutoLink, consumeAutoLinkExtension, consumeBacklash, consumeBackslashMath, consumeBacktickRun, consumeBracket, consumeChunk, consumeDelimiterSpan, consumeFootnote, consumeHardLineBreak, consumeHtmlEscape, consumeHtmlTag, consumePrefix, consumeSoftLineBreak, consumeSuperSubScript, consumeTailHeader, pushPending } from './consume';
 import { scanDelimiterSpans } from './delimiters';
 import { resolveInlineFeatures } from './features';
 import { lowerPriority } from './precedence';
@@ -149,8 +150,33 @@ const INLINE_RULES: readonly IRegexRule[] = [
     { match: matchTailHeader, consume: consumeTailHeader },
 ];
 
-function consumeInlineSource(state: ILexState): void {
+function consumeText(state: ILexState, length: number) {
+    if (!state.pending)
+        state.pendingStartPos = state.pos;
+    state.pending += state.src.slice(0, length);
+    state.src = state.src.substring(length);
+    state.pos += length;
+}
+
+function literalReader(runs: Uint32Array, offset: number) {
+    let next = 0;
+    return (state: ILexState): boolean => {
+        // A preceding token can consume a run, or stop in its middle.
+        const local = state.pos - offset;
+        while (next < runs.length && runs[next + 1] <= local)
+            next += 2;
+        if (next >= runs.length || runs[next] > local)
+            return false;
+        consumeText(state, runs[next + 1] - local);
+        return true;
+    };
+}
+
+function consumeInlineSource(state: ILexState, runs?: Uint32Array): void {
+    const consumeLiteral = runs && literalReader(runs, state.pos);
     while (state.src.length) {
+        if (consumeLiteral?.(state))
+            continue;
         if (state.src[0] === '`') {
             const code = state.codeSpans.read(state.window.local(state.pos))!;
             consumeBacktickRun(state, code);
@@ -224,17 +250,24 @@ function consumeInlineSource(state: ILexState): void {
             continue;
         }
 
-        if (!state.pending)
-            state.pendingStartPos = state.pos;
-        state.pending += state.src[0];
-        state.src = state.src.substring(1);
-        state.pos++;
+        consumeText(state, 1);
     }
 
     pushPending(state);
 }
 
 function parseInlineFrame(src: string, { inlineRules, pos, top, labels, options, delimiterSpans = null, allowAutolinks = top, parentContext, profile }: IParseFrameOptions) {
+    const prefix = pos === 0 ? matchPrefix(src, profile, options) : null;
+    const runs = rustInlineRuns(prefix ? src.slice(prefix.raw.length) : src);
+    if (runs === 'literal') {
+        const tokens: Token[] = [];
+        const literal = { src, pos, tokens };
+        if (prefix)
+            consumePrefix(literal, prefix);
+        appendText(tokens, literal.src, literal.pos, pos + src.length, top);
+        return tokens;
+    }
+
     const context = parentContext ?? createLexContext(src, pos, inlineRules, labels, options);
     const state: ILexState = {
         parseFrame: parseInlineFrame,
@@ -254,11 +287,10 @@ function parseInlineFrame(src: string, { inlineRules, pos, top, labels, options,
         allowAutolinks,
     };
 
-    const prefix = state.pos === 0 ? matchPrefix(state.src, profile, options) : null;
     if (prefix)
         consumePrefix(state, prefix);
 
-    consumeInlineSource(state);
+    consumeInlineSource(state, runs);
     if (!parentContext)
         resolveInlineContents(context, inlineRules, labels, options);
 

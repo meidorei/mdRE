@@ -50,7 +50,13 @@ node packages/desktop/src-tauri/scripts/windows.mjs --no-installer --no-zip
 
 - `--no-installer --no-zip` 只生成可直接运行的 `dist/mdRE-Tauri-win-x64`。其中的 `resources/mdre-package.json` 列出其余文件的 SHA-256。
 - `--stage-only` 仅在已完成同一版源码和前端的发布构建后使用。分发包从专用临时目录生成，不包含便携资料或用户新增文件。
-- `--no-ui` 仅在前端已构建且未改动时使用。构建时不应设置测试用的 `TAURI_CONFIG`。
+- `--no-ui` 仅在前端已构建且未改动时使用。修改 `packages/muya/rust` 也要重建前端。构建时不应设置测试用的 `TAURI_CONFIG`。
+
+### Muya WebAssembly
+
+[muya.ts](scripts/muya.ts) 使用 `MDRE_TAURI_TOOLS` 下的 Rust 1.100.1、`rust-lld` 和 `rust/lib/rustlib/wasm32-unknown-unknown/lib`。`rustc` 直接生成 `<MDRE_TAURI_TARGET>/muya-text/muya_text.wasm`，默认在仓库的 `temp/tauri-tools/target/` 下。构建检查模块没有外部导入，再由 [Vite](../tauri.vite.config.ts) 嵌入 Tauri 应用。页面仅在包含该模块时为 `script-src` 添加 `'wasm-unsafe-eval'`。运行时无需安装工具、获取网络资源或单独复制 WASM 文件。
+
+缺少目标库时保留 TypeScript 功能并打印警告。已有目标编译失败时应检查错误。该流程不会安装组件。原生编译只新增工作区内的 [muya-text](../../muya/rust/Cargo.toml) 路径依赖。功能范围见[Muya 的 Rust 计算](../../../docs/ARCHITECTURE.md#muya-的-rust-计算)。
 
 ## 实现与验证入口
 
@@ -90,15 +96,31 @@ Set-Location -LiteralPath packages/desktop/src-tauri
 
 ```powershell
 cargo.exe fmt --all -- --check
+cargo.exe test --locked --offline -p muya-text
+cargo.exe clippy --locked --offline -p muya-text --all-targets -- -D warnings
 cargo.exe test --locked --offline -- --include-ignored
 cargo.exe clippy --locked --offline --all-targets -- -D warnings
 ```
 
 `--include-ignored` 包含完整词典与 Pandoc 转换测试。可用 `cargo.exe test --locked --offline --test writes` 单独检查写入冲突，或用 `cargo.exe test --locked --offline --test search` 对照本机工作区的 rg。记录实际范围和跳过项。
 
+### Muya 对照检查
+
+从仓库根目录执行，先用同一版源码生成模块再测试。默认路径下不需要设置 `MUYA_TEST_WASM`。使用其他编译目录时，对当前进程设置该变量为本次构建的 `muya_text.wasm` 绝对路径。
+
+```powershell
+pnpm -C packages/desktop run build:tauri-ui
+if ($LASTEXITCODE) { throw 'Tauri 前端构建失败' }
+pnpm -C packages/muya test:rust
+```
+
+[测试配置](../../muya/vitest.rust.config.ts)加载真实模块，验证统计、已保存标识、块和行内结果，并运行原有 CommonMark、GFM 及实时行内基线。另跑常规 `test`、`test:spec` 和 `test:inline-spec` 覆盖无模块路径。模块缺失不能作为 Rust 验收通过。
+
 ## 发布程序验证
 
 在 `packages/desktop` 下运行，仅使用专用的仓库外绝对路径 `$results`。`$windows` 指向根目录 `dist/mdRE-Tauri-win-x64/mdre.exe` 或本轮 ZIP 完整解压后的程序。`$electron` 指向用于对照的旧便携程序。使用不会影响其他操作的桌面，逐条选择需要的检查。
+
+- `node node_modules/tsx/dist/cli.mjs test/parity/muya.ts $results $windows` 在三个独立资料目录中打开同一内容，分别检查正常执行、模块加载被拒和编辑中模拟的运行时异常。最后一组还要确认同一窗口能继续编辑并停用出错的实例。核对块及行内解析、反引号配对、字数、撤销回已保存状态、重做与保存字节。切换到另一份含任务、嵌套列表、引用和表格的文档，比较位置、对齐和编辑结果。可在命令末尾再传一份迁移 Muya 前的 Tauri 程序绝对路径，作为第四组基线。探针只注入本次测试窗口。
 
 ```powershell
 node node_modules/tsx/dist/cli.mjs test/parity/editing.ts $results $windows

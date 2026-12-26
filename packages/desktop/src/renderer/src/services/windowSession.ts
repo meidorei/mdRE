@@ -243,6 +243,7 @@ class WindowSession {
         filename: document.title,
         pathname: document.resource.kind === 'file' ? document.resource.location.path : '',
         markdown,
+        wordCount: payload.wordCount,
         readOnly: document.readOnly,
         isPendingCreation: document.resource.kind === 'file' && document.resource.pendingCreation,
         isSaved: document.content.kind !== 'recovery',
@@ -293,6 +294,7 @@ class WindowSession {
       const file = this._file({
         document,
         markdown: body.markdown,
+        wordCount: body.wordCount,
         contentRevision: body.contentRevision,
         selected: false
       })

@@ -19,6 +19,7 @@ node --version
 Get-Content -Raw package.json
 Test-Path packages/desktop/src-tauri/Cargo.lock
 Test-Path temp/tauri-tools/rust/bin/cargo.exe
+Test-Path temp/tauri-tools/rust/lib/rustlib/wasm32-unknown-unknown/lib
 Test-Path temp/tauri-tools/mingw64/bin/gcc.exe
 Test-Path temp/tauri-tools/downloads/hunspell/dictionaries/sources.json
 Test-Path packages/desktop/node_modules/electron/path.txt
@@ -44,6 +45,8 @@ Test-Path packages/muya/lib/types/index.d.ts
 ## 运行与构建
 
 ### Windows x64 Rust 版
+
+修改 [Muya Rust 源码](../packages/muya/rust/src/)后需要重建 **Tauri 前端与宿主**。Vite 会调用已备好的项目内 `rustc` 编译 `wasm32-unknown-unknown`，再把模块嵌入前端。缺少此目标时构建会警告并沿用 TypeScript。核实新计算已启用时，按[离线检查](../packages/desktop/src-tauri/README.md#离线检查)运行原生和 WebAssembly 对照测试，再用[发布程序验证](../packages/desktop/src-tauri/README.md#发布程序验证)确认真实窗口的调用。
 
 在依赖和工具已就绪的工作区，以下 PowerShell 示例从共享页面构建前端，离线编译 Rust，将程序和配套资源放进 `dist/mdRE-Tauri-win-x64/`。构建成功后用临时目录下的新路径试运行。先确认临时目录在仓库外且可用于测试。使用自建样本，避免试写真实文档。
 

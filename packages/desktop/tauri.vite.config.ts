@@ -2,6 +2,7 @@ import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { defineConfig, normalizePath, type HtmlTagDescriptor, type Plugin } from 'vite'
 import { rendererConfig } from './renderer.vite.config'
+import { buildMuyaText } from './src-tauri/scripts/muya'
 import keybindings from './src/main/keyboard/keybindingsWindows'
 import { createDefaultLayout } from './src/shared/applicationState/defaults'
 import { RECOVERY_DEFAULTS } from './src/shared/types/preferences'
@@ -13,6 +14,7 @@ import { getThemeBackgroundColor, oneDarkThemes, railscastsThemes, themeBackgrou
 // Mermaid has its own version of KaTeX. Keep that copy lazy so only the
 // editor's typesetter and mhchem extension are preloaded.
 const editorMath = normalizePath(dirname(createRequire(import.meta.url).resolve('katex'))) + '/'
+const muyaText = buildMuyaText(resolve(__dirname, '../..'))
 
 // Use the Electron HTML, Vue components, assets and PostCSS pipeline unchanged.
 // The transport must be installed before the first import that reads process.platform.
@@ -61,6 +63,7 @@ const hostEntry: Plugin = {
     handler(html) {
       return html
         .replace('src="/src/main.ts"', 'src="/src/host/tauri-entry.ts"')
+        .replace("script-src 'self';", muyaText ? "script-src 'self' 'wasm-unsafe-eval';" : "script-src 'self';")
         .replace("default-src 'self';", [
           "default-src 'self';",
           "connect-src 'self' ipc: http://ipc.localhost http://mdre.localhost;"
@@ -111,6 +114,10 @@ const preloadRenderer: Plugin = {
 
 export default defineConfig({
   ...rendererConfig,
+  define: {
+    ...rendererConfig.define,
+    __MUYA_TEXT_WASM__: JSON.stringify(muyaText) ?? 'undefined'
+  },
   root: resolve(__dirname, 'src/renderer'),
   base: './',
   publicDir: false,

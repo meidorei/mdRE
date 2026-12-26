@@ -433,6 +433,40 @@ fn quit_requires_current_permissions_for_every_dirty_version() {
 }
 
 #[test]
+fn muya_counts_follow_live_text_on_open_and_reinitialization() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("counts.md");
+    fs::write(&path, "a文b 📝\n\nc").unwrap();
+    let prefs = Settings::load(dir.path(), false, false, false);
+    let mut session = Session::start(
+        dir.path(),
+        &prefs,
+        std::slice::from_ref(&path),
+        false,
+        false,
+    );
+    let label = session.active.clone().unwrap();
+    let doc = &session.editor(&label).unwrap().docs[0];
+    let opened = doc.payload(true, &json!({}), vec![]);
+    let counts = json!({"word": 4, "paragraph": 2, "character": 6, "all": 9});
+    assert_eq!(opened["wordCount"], counts);
+    assert!(opened["document"].get("wordCount").is_none());
+    let first = session.initialization(&label, &prefs, &json!([])).unwrap();
+    assert_eq!(first["documentContents"][0]["wordCount"], counts);
+    let edit = checkpoint(session.editor(&label).unwrap(), 1, 1, "新稿\n");
+    session.checkpoint(&label, edit).unwrap();
+    let next = session.initialization(&label, &prefs, &json!([])).unwrap();
+    let body = &next["documentContents"][0];
+    assert_eq!(body["contentRevision"], 1);
+    assert_eq!(body["markdown"], "新稿\n");
+    assert_eq!(
+        body["wordCount"],
+        json!({"word": 2, "paragraph": 1, "character": 2, "all": 3})
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), "a文b 📝\n\nc");
+}
+
+#[test]
 fn remount_resets_renderer_sequence_without_reverting_native_content() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("remount.md");

@@ -15,6 +15,7 @@ tauri-build = "2.8"
 serde_json = "1"
 
 [dependencies]
+muya-text = { path = "../../muya/rust" }
 tauri = { version = "2.13", features = ["devtools"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }

@@ -51,6 +51,7 @@
         "build": "tsc && vite build",
         "build:types": "tsc -p tsconfig.build.json",
         "test": "vitest run",
+        "test:rust": "vitest run --config vitest.rust.config.ts",
         "test:watch": "vitest",
         "test:spec": "vitest run --config vitest.spec.config.ts",
         "test:spec:commonmark": "vitest run --config vitest.spec.config.ts test/spec/commonmark.spec.ts",

@@ -304,7 +304,8 @@ test.describe('View modes — typewriter scrolling (item 173)', () => {
   // which xvfb does not reproduce (this passes on a headed display). The
   // `.typewriter` class toggle is covered by the test above, and the checklist
   // classifies typewriter centering as manual QA.
-  test.fixme('item 173: typewriter centers the caret; toggling off keeps it in view (not at the bottom)', async() => {
+  test('item 173: typewriter centers the caret; toggling off keeps it in view (not at the bottom)', async() => {
+    test.fixme(!process.env.MDRE_E2E_WINDOWS_PATH, 'The Windows driver provides a rendered viewport')
     await clickMenuById(app, 'typewriterModeMenuItem')
     await expect(page.locator('.editor-wrapper')).toHaveClass(/(^|\s)typewriter(\s|$)/)
 

@@ -1,5 +1,5 @@
 import type { IDelimiterSpan } from '../../utils/delimiters';
-import type { HTMLTagToken, ImageToken, ReferenceImageToken } from '../model/types';
+import type { HTMLTagToken, ImageToken, ReferenceImageToken, Token } from '../model/types';
 import type { ImageMatch, LinkMatch } from './brackets';
 import type { ICodeSpanMatch } from './codeSpan';
 import type { IChunkMatch, ILexState } from './frame';
@@ -9,30 +9,30 @@ import { codeSpanContent } from './codeSpan';
 import { getAttributes } from './htmlAttributes';
 import { BLOCK_PROFILES } from './profiles';
 
-export function pushPending(state: ILexState) {
-    if (state.pending) {
-        let contentEnd = state.pending.length;
-        if (state.top && state.src.length === 0) {
-            while (contentEnd > 0 && /[ \t]/.test(state.pending[contentEnd - 1]))
-                contentEnd--;
-        }
-        state.tokens.push({
-            type: 'text',
-            parent: state.tokens,
-            raw: state.pending,
-            content: state.pending.slice(0, contentEnd),
-            range: {
-                start: state.pendingStartPos,
-                end: state.pos,
-            },
-        });
+export function appendText(tokens: Token[], raw: string, start: number, end: number, trim: boolean) {
+    let contentEnd = raw.length;
+    if (trim) {
+        while (contentEnd > 0 && /[ \t]/.test(raw[contentEnd - 1]))
+            contentEnd--;
     }
+    tokens.push({
+        type: 'text',
+        parent: tokens,
+        raw,
+        content: raw.slice(0, contentEnd),
+        range: { start, end },
+    });
+}
+
+export function pushPending(state: ILexState) {
+    if (state.pending)
+        appendText(state.tokens, state.pending, state.pendingStartPos, state.pos, state.top && state.src.length === 0);
 
     state.pendingStartPos = state.pos;
     state.pending = '';
 }
 
-export function consumePrefix(state: ILexState, match: PrefixMatch): void {
+export function consumePrefix(state: Pick<ILexState, 'tokens' | 'src' | 'pos'>, match: PrefixMatch): void {
     state.tokens.push({
         ...match,
         parent: state.tokens,
