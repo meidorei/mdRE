@@ -62,7 +62,7 @@ $profileDir = Join-Path ([IO.Path]::GetTempPath()) ('mdre-check-' + [guid]::NewG
 | 操作           | 入口和结果                                                                                                                                                                                                     |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 只更新前端     | `pnpm -C packages/desktop run build:tauri-ui` 写入 `packages/desktop/dist/tauri-ui/`，其中 `windows-defaults.json` 也供 Rust 编译使用。已有 exe 仍包含旧前端                                                   |
-| 只改 Rust      | `node packages/desktop/src-tauri/scripts/windows.mjs --no-ui --no-installer --no-zip` 复用已确认匹配的前端，重新编译和整理资源                                                                                 |
+| 只改桌面宿主   | `node packages/desktop/src-tauri/scripts/windows.mjs --no-ui --no-installer --no-zip` 复用已确认匹配的前端。修改 `packages/muya/rust/` 时须去掉 `--no-ui`，将新 WebAssembly 嵌入前端                           |
 | 生成完整分发包 | `pnpm run build:tauri` 调用[打包脚本](../packages/desktop/src-tauri/scripts/windows.mjs)。`dist/` 下生成 `mdRE-Tauri-<版本>-win-x64-portable.zip` 和 `mdRE-Tauri-<版本>-win-x64-setup.exe`，同名旧产物会被替换 |
 
 原版便携包的 Pandoc 资源是默认构建输入。不要把 `dist/mdre/` 当成新版的临时目录清空。改了前端、菜单、键位或偏好默认值时，重新执行包含前端的构建。测试专用的 `TAURI_CONFIG` 不可用于发布。

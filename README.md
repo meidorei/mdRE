@@ -19,7 +19,12 @@ mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按�
 
 ## 选择运行版本
 
-**试用 Windows x64 新版**　已有产物时，运行 `dist/mdRE-Tauri-win-x64/mdre.exe`，或将 `mdRE-Tauri-<版本>-win-x64-portable.zip` 完整解压到新目录。保留同目录的 `WebView2Loader.dll` 和 `resources/`。运行需要 WebView2。首启前退出旧版，按[资料迁移说明](docs/user/APPLICATION_DATA_DIRECTORY.md#从-electron-版迁移到-rust-版)确认资料来源。两版各自保存设置和草稿，已保存的 Markdown 文档仍指向原文件。
+**试用 Windows x64 新版**　运行需要 WebView2。请保留 `mdre.exe` 同目录的 `WebView2Loader.dll` 和 `resources/`。
+
+- 使用便携包时，将 `mdRE-Tauri-<版本>-win-x64-portable.zip` 完整解压到新目录，再运行 `mdre.exe`。
+- 从源码构建时，默认程序在 `dist/mdRE-Tauri-win-x64/mdre.exe`。本机留存的 [Muya 第一阶段验收版](docs/TESTING.md#muya-rust-对照)另有存放目录，见[交接说明](docs/HANDOFF.md#接手检查)。
+
+首次启动前退出旧版，按[资料迁移说明](docs/user/APPLICATION_DATA_DIRECTORY.md#从-electron-版迁移到-rust-版)确认资料来源。两版各自保存设置和草稿，已保存的 Markdown 文档仍指向原文件。
 
 **从源码构建 Rust 版**　在已备好工作区依赖、隔离编译工具和随包资源的 Windows 机器上，从仓库根目录执行以下命令。参数表示只生成可运行目录。
 
