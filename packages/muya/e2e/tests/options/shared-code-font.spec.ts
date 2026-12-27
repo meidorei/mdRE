@@ -46,7 +46,11 @@ test('inline and block code share defaults and live font changes in every bundle
     for (const name of readdirSync(themeDir).filter(name => name.endsWith('.theme.css'))) {
         const style = await page.addStyleTag({ content: readFileSync(new URL(name, themeDir), 'utf8') });
         expect(await families(page, ...selectors), name).toEqual(defaults);
-        await style.evaluate(node => node.remove());
+        await style.evaluate((node) => {
+            if (!(node instanceof HTMLStyleElement))
+                throw new Error('Expected a theme style element');
+            node.remove();
+        });
     }
     const custom = '"Courier New", "PingFang SC", "Microsoft YaHei", monospace';
     await page.evaluate(codeFontFamily => window.muya!.setOptions({ codeFontFamily }), custom);

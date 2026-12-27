@@ -166,23 +166,67 @@ describe('sidebar move path boundaries', () => {
     await expect(prepareSidebarMove(root, { ...request(), source: targetDirectory, targetDirectory: path.join(targetDirectory, 'child') })).rejects.toThrow()
   })
 
-  it('rejects symlink nodes and linked ancestors even when their targets are in the root', async() => {
+  it('rejects directory links and linked ancestors even when their targets are in the root', async() => {
     const link = path.join(root, 'linked')
-    await fs.symlink(targetDirectory, link, 'dir')
-    await expect(prepareSidebarMove(root, { ...request(), targetDirectory: link })).rejects.toThrow()
+    // A Windows junction is a real reparse point that also works without
+    // Developer Mode. Keep the native file symlink checks separate below.
+    await fs.symlink(targetDirectory, link, process.platform === 'win32' ? 'junction' : 'dir')
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true)
+    await expect(prepareSidebarMove(root, { ...request(), targetDirectory: link })).rejects.toThrow('sideBar.move.invalidTarget')
     await fs.ensureDir(path.join(targetDirectory, 'nested'))
-    await expect(prepareSidebarMove(root, { ...request(), targetDirectory: path.join(link, 'nested') })).rejects.toThrow()
-    await fs.symlink(source, path.join(root, 'linked.md'))
-    await expect(prepareSidebarMove(root, { ...request(), source: path.join(root, 'linked.md') })).rejects.toThrow()
+    const child = path.join(link, 'nested')
+    await expect(prepareSidebarMove(root, { ...request(), targetDirectory: child })).rejects.toThrow('sideBar.move.invalidTarget')
+    await fs.outputFile(path.join(child, 'draft.md'), 'linked file')
+    await expect(prepareSidebarMove(root, { ...request(), source: path.join(child, 'draft.md') })).rejects.toThrow('sideBar.move.invalidTarget')
+    const sibling = path.join(root, 'sibling')
+    await fs.ensureDir(sibling)
+    await expect(prepareSidebarMove(root, { ...request(), source: link, targetDirectory: sibling })).rejects.toThrow('sideBar.move.invalidTarget')
   })
 
-  it('preserves internal symlinks without moving their targets', async() => {
+  it('rejects a file flagged as a link even when the resolved paths match', async() => {
+    const stat = await fs.lstat(source)
+    vi.spyOn(stat, 'isSymbolicLink').mockReturnValue(true)
+    vi.spyOn(fs, 'lstat').mockImplementationOnce(async() => stat)
+    await expect(prepareSidebarMove(root, request())).rejects.toThrow('sideBar.move.invalidTarget')
+    expect(await fs.readFile(source, 'utf8')).toBe('original')
+  })
+
+  it('moves an internal directory link intact without moving its target', async() => {
+    const directory = path.join(root, 'assets')
+    await fs.outputFile(path.join(directory, 'draft.md'), 'original')
+    source = path.join(root, 'chapter')
+    await fs.ensureDir(source)
+    const reference = path.join(source, 'reference')
+    await fs.symlink(directory, reference, process.platform === 'win32' ? 'junction' : 'dir')
+    const result = await confirmAndMoveSidebarItem(fakeWindow, request(), operations())
+    expect(result.status).toBe('moved')
+    const moved = path.join(targetDirectory, 'chapter', 'reference')
+    expect((await fs.lstat(moved)).isSymbolicLink()).toBe(true)
+    expect(await fs.realpath(moved)).toBe(directory)
+    expect(await fs.readFile(path.join(moved, 'draft.md'), 'utf8')).toBe('original')
+    expect(await fs.readFile(path.join(directory, 'draft.md'), 'utf8')).toBe('original')
+    expect(await fs.pathExists(source)).toBe(false)
+  })
+
+  it('rejects native file symlinks as sources and preserves them inside moved directories', async(ctx) => {
+    const link = path.join(root, 'linked.md')
+    try {
+      await fs.symlink(source, link, 'file')
+    } catch (error) {
+      // Only the isolated fixture creation can be unavailable. Never catch
+      // or skip a failure from the move or the checks on the moved link.
+      if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error
+      ctx.skip('Windows denied creation of a native file symlink (EPERM)')
+    }
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true)
+    await expect(prepareSidebarMove(root, { ...request(), source: link })).rejects.toThrow('sideBar.move.invalidTarget')
     source = path.join(root, 'chapter')
     await fs.ensureDir(source)
     await fs.symlink(path.join(root, 'draft.md'), path.join(source, 'reference.md'))
     const result = await confirmAndMoveSidebarItem(fakeWindow, request(), operations())
     expect(result.status).toBe('moved')
     expect((await fs.lstat(path.join(targetDirectory, 'chapter', 'reference.md'))).isSymbolicLink()).toBe(true)
+    expect(await fs.realpath(path.join(targetDirectory, 'chapter', 'reference.md'))).toBe(path.join(root, 'draft.md'))
     expect(await fs.readFile(path.join(root, 'draft.md'), 'utf8')).toBe('original')
   })
 

@@ -1,19 +1,26 @@
-import { spawnSync } from 'child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'fs'
-import { tmpdir } from 'os'
+import { EOL, tmpdir } from 'os'
 import path from 'path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import pandoc, {
   getPandocReader,
   getReaderExtensions,
   type PandocReaderOptions
 } from 'main_renderer/utils/pandoc'
 
-const HAS_PANDOC = spawnSync('pandoc', ['--version']).status === 0
+// Match the converter used by toFile(), including MARKTEXT_PANDOC and
+// bundled installations outside PATH. An invalid explicit override must fail.
+const hasPandoc = await pandoc.exists()
+if (!hasPandoc && process.env.MARKTEXT_PANDOC) throw new Error('MARKTEXT_PANDOC is not executable')
 
-describe.skipIf(!HAS_PANDOC)('pandoc export reader, run by the installed pandoc', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'mt-pandoc-reader-'))
-  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+describe.skipIf(!hasPandoc)('pandoc export reader, run by the selected pandoc', () => {
+  let dir: string
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'mt-pandoc-reader-'))
+  })
+  afterAll(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  })
 
   const exportHtml = async(markdown: string, options: PandocReaderOptions): Promise<string> => {
     const reader = getPandocReader(options, await getReaderExtensions())
@@ -33,7 +40,13 @@ describe.skipIf(!HAS_PANDOC)('pandoc export reader, run by the installed pandoc'
         '<ol start="3">',
         '<li>three</li>',
         '</ol>'
-      ].join('\n')
+      ].join(EOL)
+    )
+  })
+
+  it('keeps a Roman continuation literal with fancy lists off', async() => {
+    expect(await exportHtml('- x\n  ii. foo\n', { superSubScript: false, fancyLists: false })).toBe(
+      ['<ul>', '<li>x ii. foo</li>', '</ul>'].join(EOL)
     )
   })
 
@@ -54,7 +67,7 @@ describe.skipIf(!HAS_PANDOC)('pandoc export reader, run by the installed pandoc'
         '<li>one</li>',
         '<li>two</li>',
         '</ol>'
-      ].join('\n')
+      ].join(EOL)
     )
   })
 })

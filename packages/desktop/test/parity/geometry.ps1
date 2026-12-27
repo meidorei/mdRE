@@ -121,6 +121,10 @@ try {
   }
   @{
     displays=@($displays)
+    pixels=@{
+      x=$frame.Left; y=$frame.Top
+      width=$frame.Right-$frame.Left; height=$frame.Bottom-$frame.Top
+    }
     client=@{ width=$client.Right/$scale; height=$client.Bottom/$scale }
     outer=@{ width=($frame.Right-$frame.Left)/$scale; height=($frame.Bottom-$frame.Top)/$scale }
     primary=[System.Windows.Forms.Screen]::PrimaryScreen.DeviceName

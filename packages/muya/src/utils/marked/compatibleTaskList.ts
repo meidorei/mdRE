@@ -28,6 +28,10 @@ function stripSyntheticTaskMarker(item: ListItemToken, marker: string) {
     if (!first)
         return;
 
+    // A task can begin with an unpiped GFM table header. Marked has
+    // already placed the checkbox in the first cell as well as in raw.
+    if (first.type === 'table' && first.header[0])
+        first.header[0].text = stripTaskTextPrefix(first.header[0].text, marker);
     if (typeof first.text === 'string')
         first.text = stripTaskTextPrefix(first.text, marker);
     if (typeof first.raw === 'string')
@@ -176,38 +180,20 @@ function compatibleTaskList(tokens: (Token | ListToken | ListItemToken)[] = []) 
 
     for (const token of tokens) {
         if (isListToken(token)) {
-            if (token.ordered === true) {
-                const { type, raw, loose, start, style, delimiter } = token;
-                const items = token.items as ListItemToken[];
-                results.push(
-                    ...splitIntoRuns(
-                        {
-                            type,
-                            raw,
-                            ordered: true,
-                            start: style ? start : firstMarkerNumber(items, start),
-                            loose,
-                            ...(style ? { style, delimiter } : {}),
-                        },
-                        items.map(item => ({
-                            item: item as ListItemToken,
-                            listItemType: classifyOrderedItem(item as ListItemToken),
-                        })),
-                    ),
-                );
-            }
-            else {
-                const { type, raw, ordered, loose } = token;
-                results.push(
-                    ...splitIntoRuns(
-                        { type, raw, ordered, start: '', loose },
-                        token.items.map(item => ({
-                            item: item as ListItemToken,
-                            listItemType: classifyBulletItem(item as ListItemToken),
-                        })),
-                    ),
-                );
-            }
+            const { type, raw, ordered, loose, start, style, delimiter } = token;
+            const items = token.items as ListItemToken[];
+            const classify = ordered ? classifyOrderedItem : classifyBulletItem;
+            let first: number | '' = '';
+            if (ordered)
+                first = style ? start : firstMarkerNumber(items, start);
+            // An alternating task/plain list can produce a run for every
+            // item. Do not pass all those runs as arguments to one push.
+            const runs = splitIntoRuns(
+                { type, raw, ordered, start: first, loose, ...(ordered && style ? { style, delimiter } : {}) },
+                items.map(item => ({ item, listItemType: classify(item) })),
+            );
+            for (const run of runs)
+                results.push(run);
         }
         else if (token.type === 'blockquote') {
             token.tokens = compatibleTaskList(token.tokens);

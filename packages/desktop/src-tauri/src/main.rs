@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod checkpoint;
 mod chrome;
 mod clipboard;
 mod desktop;
@@ -113,6 +114,7 @@ fn run() -> Result<()> {
     tauri::Builder::default()
         .manage(host)
         .invoke_handler(tauri::generate_handler![
+            checkpoint::desktop_checkpoint,
             files::desktop_read_file,
             files::desktop_write_file,
             upload::desktop_image,

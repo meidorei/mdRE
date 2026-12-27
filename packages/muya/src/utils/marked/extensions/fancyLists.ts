@@ -64,6 +64,31 @@ export function endListItemsAtFancyMarkers(lexer: Lexer) {
     configureListTokenizer(lexer, startsListItem);
 }
 
+// A lazy quote line makes Marked stop the list at the next explicit ">".
+// If that line is indented under the same item, parse its stripped content
+// with the list instead. Keep unindented siblings outside the list.
+export function resumeQuotedList(lexer: Lexer, quote: Tokens.Blockquote): void {
+    const { tokens } = quote;
+    for (let i = 1; i < tokens.length; i++) {
+        const list = tokens[i - 1];
+        if (list.type !== 'list' || !('style' in list) || !tokens[i].raw.startsWith(' '))
+            continue;
+        const marker = readMarkerLine(nextLine(list.items.at(-1)!.raw));
+        if (!marker)
+            continue;
+        const indent = ' '.repeat(marker.contentColumn);
+        let end = i;
+        while (end < tokens.length && tokens[end].raw.startsWith(indent))
+            end++;
+        if (end === i)
+            continue;
+        const source = `${list.raw}\n${tokens.slice(i, end).map(token => token.raw).join('')}`;
+        const combined = tokenizeFancyList(lexer, source);
+        if (combined?.raw === source.trimEnd())
+            tokens.splice(i - 1, end - i + 1, combined);
+    }
+}
+
 function endsItem(lexer: Lexer, line: string, contentColumn: number) {
     const other = listRulesOf(lexer);
 
@@ -184,12 +209,13 @@ function tokenizeFancyList(lexer: Lexer, src: string): IFancyListToken | undefin
 
 export default function fancyListsExtension(): MarkedExtension {
     return {
-        extensions: [{
-            name: 'fancyList',
-            level: 'block',
-            tokenizer(src: string) {
-                return tokenizeFancyList(this.lexer, src);
+        // Marked resumes a quoted list after a lazy line by calling list()
+        // directly. The first pass and the continuation must use the same
+        // tokenizer. Returning false delegates ordinary markers to Marked.
+        tokenizer: {
+            list(src) {
+                return tokenizeFancyList(this.lexer, src) ?? false;
             },
-        }],
+        },
     };
 }

@@ -147,66 +147,41 @@ class Selection {
 
     getTextSelection(): IResolvedTextSelection | null {
         const state = this.getSelectionState();
-        const selection = state?.kind === SelectionType.TEXT ? this._resolveText(state, { includeFormats: false, validateOffsets: false }) : null;
-        if (!selection)
-            return null;
-        const { anchor, focus, context } = selection;
-        const { anchorBlock, focusBlock, isCollapsed, isSelectionInSameBlock, direction } = context;
-        return {
-            anchor: {
-                ...anchor,
-                path: [...anchor.path],
-                block: anchorBlock,
-            },
-            focus: {
-                ...focus,
-                path: [...focus.path],
-                block: focusBlock,
-            },
-            isCollapsed,
-            isSelectionInSameBlock,
-            direction,
-        };
+        // Native input can move the range ahead of the model's offsets.
+        return state?.kind === SelectionType.TEXT ? this._textEndpoints(state, false) : null;
     }
 
     getImageSelection(): IImageSelection | null {
-        const selection = this.getSelection();
-        return selection?.kind === SelectionType.IMAGE ? selection : null;
+        // Inline rendering asks this for every block. A native text range
+        // cannot create an image selection. Avoid measuring its client rects.
+        if (this.type !== SelectionType.IMAGE)
+            return null;
+        const state = this.getSelectionState();
+        return state?.kind === SelectionType.IMAGE ? this._resolveImage(state) : null;
     }
 
     setSelection(state: TSelectionState | null): boolean {
         if (state !== null && !isSelectionState(state))
             return false;
-        const selection = state ? this._resolve(state) : null;
-        if (state && !selection)
+        // Validate the new endpoints before changing anything. Geometry and
+        // formatting are read from the applied range when notify() flushes.
+        const text = state?.kind === SelectionType.TEXT ? resolveTextSelectionEndpoints(this._muya, state) : null;
+        const selection = state && state.kind !== SelectionType.TEXT ? this._resolve(state) : null;
+        if (state && !selection && !text)
             return false;
         this._setting = true;
         try {
             this._state = copySelectionState(state);
             this._image.clear();
             this._table.clear();
-            if (selection?.kind !== SelectionType.TEXT) {
-                this._muya.editor.activeContentBlock = null;
-                this._text.collapse();
-            }
-            if (selection?.kind === SelectionType.TEXT) {
-                const { anchor, focus } = selection;
-                const { anchorBlock, focusBlock } = selection.context;
-                this._muya.editor.activeContentBlock = anchorBlock === focusBlock ? anchorBlock : null;
-                this._text.setSelection(
-                    {
-                        ...anchor,
-                        path: [...anchor.path],
-                        block: anchorBlock,
-                    },
-                    {
-                        ...focus,
-                        path: [...focus.path],
-                        block: focusBlock,
-                    },
-                );
+            if (text) {
+                const { anchor, focus } = text;
+                this._muya.editor.activeContentBlock = anchor.block === focus.block ? anchor.block : null;
+                this._text.setSelection(anchor, focus);
             }
             else {
+                this._muya.editor.activeContentBlock = null;
+                this._text.collapse();
                 if (selection?.kind === SelectionType.IMAGE)
                     this._image.setSelection(this._resolveImage(selection) ?? selection);
                 else if (selection?.kind === SelectionType.TABLE)
@@ -351,10 +326,10 @@ class Selection {
         }
     }
 
-    private _resolveText(
+    private _textEndpoints(
         state: Extract<TSelectionState, { kind: SelectionType.TEXT }>,
-        { includeFormats = true, validateOffsets = true } = {},
-    ): ITextSelection | null {
+        validateOffsets: boolean,
+    ): IResolvedTextSelection | null {
         const endpoints = resolveTextSelectionEndpoints(this._muya, state, { validateOffsets });
         if (!endpoints)
             return null;
@@ -369,11 +344,19 @@ class Selection {
         let direction = SelectionDirection.NONE;
         if (!isCollapsed)
             direction = order < 0 ? SelectionDirection.FORWARD : SelectionDirection.BACKWARD;
+        return { anchor, focus, isCollapsed, isSelectionInSameBlock, direction };
+    }
+
+    private _resolveText(state: Extract<TSelectionState, { kind: SelectionType.TEXT }>): ITextSelection | null {
+        const text = this._textEndpoints(state, true);
+        if (!text)
+            return null;
+        const { anchor: { block: anchorBlock }, focus: { block: focusBlock }, isCollapsed, isSelectionInSameBlock, direction } = text;
         const format = anchorBlock as Format;
         const native = this._readNative();
         const cursorCoords = native ? getCursorCoords(direction === SelectionDirection.FORWARD) : null;
         const range = native ? document.getSelection()?.getRangeAt(0) : null;
-        const formats = includeFormats && isSelectionInSameBlock && typeof format.getFormatsInRange === 'function'
+        const formats = isSelectionInSameBlock && typeof format.getFormatsInRange === 'function'
             ? format.getFormatsInRange().formats
             : [];
         return {
@@ -480,25 +463,11 @@ class Selection {
     }
 
     getSelectedText(): string {
-        const selection = this.getSelection();
-        if (selection?.kind === SelectionType.TEXT) {
-            const { anchor, focus, context } = selection;
-            const { anchorBlock, focusBlock } = context;
-            return this._text.getSelectedText({
-                anchor: {
-                    ...anchor,
-                    path: [...anchor.path],
-                    block: anchorBlock,
-                },
-                focus: {
-                    ...focus,
-                    path: [...focus.path],
-                    block: focusBlock,
-                },
-                ...context,
-            });
-        }
-        if (selection?.kind === SelectionType.TABLE) {
+        const state = this.getSelectionState();
+        if (state?.kind === SelectionType.TEXT)
+            return this._text.getSelectedText(this._textEndpoints(state, true));
+        const selection = state?.kind === SelectionType.TABLE ? this._resolveTable(state) : null;
+        if (selection) {
             const { table, range } = selection.context;
             const { startRow, endRow, startColumn, endColumn } = range;
             const rows: string[] = [];

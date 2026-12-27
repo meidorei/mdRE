@@ -30,8 +30,64 @@ vi.mock('@/services/notification', () => ({
 }))
 
 import { useEditorStore } from '@/store/editor'
+import { createDocumentState } from '@/store/help'
 import bus from '@/bus'
 import notice from '@/services/notification'
+
+describe('useEditorStore outline snapshots', () => {
+  const first = { lvl: 1, slug: 'a', githubSlug: 'intro', content: 'Intro', contentHtml: '<em>Intro</em>' }
+  const second = { lvl: 2, slug: 'b', githubSlug: 'second', content: '下一步', contentHtml: '下一步' }
+
+  const createOutline = () => {
+    setActivePinia(createPinia())
+    const store = useEditorStore()
+    const file = createDocumentState({ markdown: '# Intro\n\n## 下一步\n' }, 'current')
+    const other = createDocumentState({ markdown: '' }, 'other')
+    store.tabs = [file, other]
+    store.currentFile = file
+    store.updateTabIdToIndex()
+    store.UPDATE_TOC([{ ...first }, { ...second }])
+    store.activeHeadingSlug = second.slug
+    return store
+  }
+
+  it('preserves outline node identity for text edits and late events from another tab', () => {
+    const store = createOutline()
+    const previous = store.toc
+    const list = store.listToc
+    store.LISTEN_FOR_CONTENT_CHANGE({
+      id: 'current', markdown: '# Intro\n\n## 下一步\n\ntext', toc: [{ ...first }, { ...second }]
+    })
+    store.LISTEN_FOR_CONTENT_CHANGE({ id: 'other', markdown: 'updated', toc: [] })
+    expect(store.toc).toBe(previous)
+    expect(store.listToc).toBe(list)
+    expect(store.activeHeadingSlug).toBe(second.slug)
+    store.UPDATE_TOC([{ ...first }, { ...second }])
+    expect(store.toc).not.toBe(previous)
+    expect(store.activeHeadingSlug).toBeNull()
+  })
+
+  it.each([
+    { lvl: 1 }, { content: '说明' }, { contentHtml: '<strong>下一步</strong>' },
+    { slug: 'new-block' }, { githubSlug: 'second-1' }
+  ])('rebuilds the outline when the second heading changes %j', change => {
+    const store = createOutline()
+    const previous = store.toc
+    const headings = [first, { ...second, ...change }]
+    store.LISTEN_FOR_CONTENT_CHANGE({ id: 'current', markdown: 'changed', toc: headings })
+    expect(store.listToc).toEqual(headings)
+    expect(store.toc).not.toBe(previous)
+  })
+
+  it('tracks order and removal down to an empty outline', () => {
+    const store = createOutline()
+    for (const toc of [[second, first], [second], []]) {
+      store.LISTEN_FOR_CONTENT_CHANGE({ id: 'current', markdown: 'edit', toc })
+      expect(store.listToc).toEqual(toc)
+    }
+    expect(store.toc).toEqual([])
+  })
+})
 
 describe('useEditorStore FORMAT_LINK_CLICK (anchor links)', () => {
   beforeEach(() => {

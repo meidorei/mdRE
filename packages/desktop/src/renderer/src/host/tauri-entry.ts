@@ -83,6 +83,7 @@ const start = async(): Promise<void> => {
     if (command === 'desktop_send' && payload.channel === 'mt::debug-reload') location.reload()
     return result
   }, sameFile, {
+    checkpoint: data => core.invoke('desktop_checkpoint', data),
     image: value => core.invoke('desktop_image', value),
     read: path => core.invoke('desktop_read_file', { path }),
     write: (path, data, createParents) => core.invoke('desktop_write_file', data, {
@@ -103,7 +104,10 @@ const start = async(): Promise<void> => {
   installShortcuts(events.dispatch)
   const query = new URLSearchParams(location.search)
   const editor = query.get('type') === 'editor'
-  if (editor) menu.installEditorMenu(boot.spelling)
+  if (editor) {
+    document.documentElement.setAttribute('data-webview2', '')
+    menu.installEditorMenu(boot.spelling)
+  }
   await import('../main')
   // Windows preferences have no menu, even when the editor uses a native frame.
   if (editor && query.get('tbs') === 'native') menu.installMenuBar()

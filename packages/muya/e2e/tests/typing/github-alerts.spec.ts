@@ -105,4 +105,5 @@ test('pastes GitHub HTML and keeps types through disabled rendering', async ({ p
     expect(await getMarkdown(page)).toBe(markdown);
     await page.evaluate(() => window.muya!.setOptions({ githubAlerts: true }, true));
     await expect(page.locator('.mu-github-alert')).toHaveCount(1);
+    expect(await getMarkdown(page)).toBe(markdown);
 });

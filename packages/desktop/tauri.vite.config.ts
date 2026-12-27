@@ -81,29 +81,40 @@ const preloadRenderer: Plugin = {
     handler(_html, { bundle }) {
       if (!bundle) return []
       const tags: HtmlTagDescriptor[] = []
+      // Keep the CSP and the small bridge entry ahead of the large editor fetches.
       const seen = new Set<string>()
       const add = (file: string): void => {
         if (seen.has(file)) return
         seen.add(file)
         const chunk = bundle[file]
         if (chunk?.type !== 'chunk') return
-        tags.push({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: './' + file } })
+        tags.push({ tag: 'link', injectTo: 'head', attrs: { rel: 'modulepreload', crossorigin: true, href: './' + file } })
         for (const css of chunk.viteMetadata?.importedCss ?? []) {
           if (seen.has(css)) continue
           seen.add(css)
-          tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'style', crossorigin: true, href: './' + css } })
+          // Apply the shared stylesheet while the modules compile. Vite
+          // reuses this link when the renderer is imported after boot.
+          tags.push({ tag: 'link', injectTo: 'head', attrs: { rel: 'stylesheet', crossorigin: true, href: './' + css } })
         }
         for (const dependency of chunk.imports) add(dependency)
       }
       const chunks = Object.values(bundle)
+      // Vite already preloads the complete static import graph of each
+      // entry, including dependencies shared by the bridge and editor.
+      const rememberEntry = (file: string): void => {
+        if (seen.has(file)) return
+        seen.add(file)
+        const part = bundle[file]
+        if (part?.type === 'chunk') part.imports.forEach(rememberEntry)
+      }
       for (const entry of chunks) {
-        if (entry.type !== 'chunk' || !entry.isEntry) continue
-        seen.add(entry.fileName)
-        entry.imports.forEach(file => seen.add(file))
+        if (entry.type === 'chunk' && entry.isEntry) rememberEntry(entry.fileName)
       }
       for (const chunk of chunks) {
-        if (chunk.type === 'chunk' && chunk.facadeModuleId &&
-            /\/src\/renderer\/src\/(main|host\/shortcuts)\.ts$/.test(normalizePath(chunk.facadeModuleId))) {
+        if (chunk.type !== 'chunk') continue
+        // A module shared with the native menu can be emitted without a
+        // facadeModuleId. Its module id is still present on the owning chunk.
+        if (chunk.moduleIds.some(id => /\/src\/renderer\/src\/(main|host\/shortcuts)\.ts$/.test(normalizePath(id)))) {
           add(chunk.fileName)
         }
       }
@@ -133,7 +144,7 @@ export default defineConfig({
   build: {
     outDir: resolve(__dirname, 'dist/tauri-ui'),
     emptyOutDir: true,
-    // Compile the three independent data-heavy imports in parallel with
+    // Compile the independent, data-heavy imports in parallel with
     // the main module. They remain synchronous imports, including for the
     // first formula, emoji or sidebar icon in a reopened document.
     rolldownOptions: {
@@ -141,6 +152,15 @@ export default defineConfig({
         codeSplitting: {
           includeDependenciesRecursively: false,
           groups: [
+            // Keep the preload helper with the bridge so highlighting runs
+            // only after window.electron has been installed. The small library
+            // groups isolate feature probes which ask V8 for stack locations
+            // and would otherwise make it reparse the entire editor on startup.
+            { name: 'bridge', priority: 2, includeDependenciesRecursively: true, test: /\/src\/host\/tauri-entry\.ts$/ },
+            { name: 'control-helpers', priority: 1, test: /\/node_modules\/lodash-es\// },
+            { name: 'highlight', includeDependenciesRecursively: true, test: /\/muya\/src\/utils\/prism\/index\.ts$/ },
+            { name: 'markup', includeDependenciesRecursively: true, test: /\/muya\/src\/utils\/snabbdom\.ts$/ },
+            { name: 'controls', includeDependenciesRecursively: true, test: /\/node_modules\/element-plus\/es\/.*\.mjs$/ },
             { name: 'math-typesetting', test: id => id.endsWith('.mjs') && normalizePath(id).startsWith(editorMath) },
             { name: 'file-icons', test: /\/node_modules\/@marktext\/file-icons\/build\/index\.mjs$/ },
             { name: 'emoji-list', test: /\/muya\/src\/config\/emojis\.ts$/ }

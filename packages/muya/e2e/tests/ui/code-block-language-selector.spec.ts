@@ -25,8 +25,7 @@ import { editor, floats } from '../helpers/selectors';
 // `.mu-editor`; the editor's `activeContentBlock` is the real focus target.)
 async function focusFirstLanguageInput(page: Page): Promise<void> {
     await page.evaluate(() => {
-        const codeBlock = window.muya!.editor.scrollPage.firstChild;
-        codeBlock.firstContentInDescendant().setCursor(0, 0, true);
+        window.__e2e!.firstContentAt(0).setCursor(0, 0, true);
     });
     await expect
         .poll(() => page.evaluate(() => window.muya!.editor.activeContentBlock?.blockName))
@@ -122,7 +121,7 @@ test.describe('code-block language selector', () => {
         // target, so the selector self-hides (#4654).
         await page.evaluate(() => {
             const langInput = window.muya!.editor.activeContentBlock;
-            langInput.parent.lastContentInDescendant().setCursor(0, 0, true);
+            langInput!.parent!.lastContentInDescendant()!.setCursor(0, 0, true);
         });
         const wrapper = page
             .locator(floats.codeBlockLanguageSelector)

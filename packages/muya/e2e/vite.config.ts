@@ -7,6 +7,7 @@ export default defineConfig({
         strictPort: true,
     },
     optimizeDeps: {
-        exclude: ['intl-segmenter-polyfill'],
+        // Convert the UMD entry to ESM for the host's lazy import on older engines.
+        include: ['intl-segmenter-polyfill/dist/bundled'],
     },
 });

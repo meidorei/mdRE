@@ -1,4 +1,6 @@
 import type { Lexer, MarkedExtension, Tokens } from 'marked';
+import { Tokenizer } from 'marked';
+import { resumeQuotedList } from './fancyLists';
 
 // GitLab's `BlockquoteFenceFilter` shape: `^>>>\ *\n…\n>>>\ *$`.
 const RULE = /^>>>[ \t]*\n([\s\S]*?)\n>>>[ \t]*(?=\n|$)/;
@@ -19,6 +21,26 @@ export interface IMultilineBlockquoteToken {
 
 export default function multilineBlockquoteExtension(enabled: boolean): MarkedExtension {
     return {
+        tokenizer: {
+            blockquote(src) {
+                if (!this.rules.other.blockquoteStart.test(src))
+                    return false;
+                // A quote starts a new block context. Marked re-parses lists
+                // on lazy continuations after restoring the outer state.
+                // An outer item's text would reject a valid non-1 marker.
+                const outer = this.lexer.state;
+                this.lexer.state = { ...outer, top: true, lastToken: undefined };
+                try {
+                    const quote = Tokenizer.prototype.blockquote.call(this, src);
+                    if (quote)
+                        resumeQuotedList(this.lexer, quote);
+                    return quote;
+                }
+                finally {
+                    this.lexer.state = outer;
+                }
+            },
+        },
         extensions: [
             {
                 name: 'multilineBlockquote',
@@ -43,7 +65,9 @@ export default function multilineBlockquoteExtension(enabled: boolean): MarkedEx
                             type: 'paragraph',
                             raw,
                             text: raw,
-                            tokens: lexer.inlineTokens(raw),
+                            // Like an ordinary paragraph, leave an inline queue
+                            // entry for definitions and indented continuations.
+                            tokens: lexer.inline(raw),
                         };
                     }
 

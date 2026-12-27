@@ -2,7 +2,8 @@ import type { TState } from './types';
 import { parseFenceLine } from '../utils';
 import { matchGithubAlertMarker } from '../utils/githubAlerts';
 import frontMatter from '../utils/marked/frontMatter';
-import { LIST, listStates, LOOSE_LIST, QUOTE, quoteState, TABLE, tableState } from './containerSpans';
+import { isListKind, listStates, QUOTE, quoteState, TABLE, tableState } from './containerSpans';
+import { FOOTNOTE, footnoteState } from './footnoteSpans';
 import { buildCodeState, buildFrontMatterState, buildHeadingState, buildMathState } from './leafState';
 
 // Matches rust/src/blocks.rs. Values 1..6 are ATX heading levels.
@@ -17,6 +18,9 @@ const FENCED_QUOTE = 18;
 const INDENTED_CODE = 19;
 const REFERENCES = 20;
 const HTML = 21;
+const QUOTED_BLOCKS = 26;
+const ALERT_BLOCKS = 27;
+const LAZY_QUOTE = 28;
 
 function onlyLineFeeds(markdown: string, start: number, end: number) {
     for (let i = start; i < end; i++) {
@@ -87,6 +91,11 @@ function fenceState(raw: string, kind: number, trimCode: boolean): TState | unde
 function fromSpan(raw: string, kind: number, trimCode: boolean): TState | undefined {
     if (kind === QUOTE)
         return quoteState(raw);
+    if (kind === LAZY_QUOTE && raw.startsWith('> ')) {
+        const text = raw.replace(/^> /gm, '');
+        if (isParagraph(text))
+            return { name: 'block-quote', children: [{ name: 'paragraph', text }] };
+    }
     if (kind === 0)
         return isParagraph(raw) ? { name: 'paragraph', text: raw } : undefined;
     if (kind <= 6 && isHeading(raw, kind))
@@ -112,11 +121,73 @@ function sectionState(raw: string, kind: number, trimCode: boolean): TState | un
     return extensionState(raw, kind);
 }
 
+function quotedChild(markdown: string, spans: Uint32Array, i: number, cursor: number, end: number) {
+    const start = spans[i];
+    const stop = spans[i + 1];
+    const kind = spans[i + 2];
+    if (start !== cursor + 2 || start >= stop || stop > end || !markdown.startsWith('> ', cursor))
+        return;
+    if (isListKind(kind))
+        return listStates(markdown, spans, i, '> ');
+    if (kind === QUOTE) {
+        const paragraph = quoteState(markdown.slice(cursor, stop));
+        if (paragraph?.name === 'block-quote' && paragraph.children.length === 1)
+            return { states: paragraph.children, next: i + 3 };
+    }
+    if (kind >= 1 && kind <= 6) {
+        const heading = fromSpan(markdown.slice(start, stop), kind, false);
+        if (heading)
+            return { states: [heading], next: i + 3 };
+    }
+}
+
+// The quote prefix is outside each child range. Keep source coordinates
+// absolute when reading a list so its markers, wraps and blank lines can be
+// checked against the same input as an unquoted list.
+function quotedBlocks(markdown: string, spans: Uint32Array, i: number) {
+    let cursor = spans[i];
+    const end = spans[i + 1];
+    const children: TState[] = [];
+    let state: TState = { name: 'block-quote', children };
+    if (spans[i + 2] === ALERT_BLOCKS) {
+        const first = markdown.indexOf('\n', cursor);
+        if (first < cursor || first >= end)
+            return;
+        const marker = markdown.slice(cursor, first);
+        const type = matchGithubAlertMarker(marker.slice(2));
+        if (!type || marker !== `> [!${type}]`)
+            return;
+        state = { name: 'github-alert', meta: { type }, children };
+        cursor = first + 1;
+    }
+    i += 3;
+    while (cursor < end) {
+        const stop = spans[i + 1];
+        const child = quotedChild(markdown, spans, i, cursor, end);
+        if (!child)
+            return;
+        children.push(...child.states);
+        i = child.next;
+        if (stop === end)
+            return { state, next: i };
+        if (!markdown.startsWith('\n>\n', stop))
+            return;
+        cursor = stop + 3;
+    }
+}
+
 function needsBlankLine(kind: number) {
     return kind >= QUOTE && kind !== MATH_FENCE;
 }
 
 function minimumGap(previous: number, kind: number) {
+    // Adjacent lists must use different delimiters, checked after parsing both.
+    if (isListKind(previous) && isListKind(kind))
+        return 1;
+    // Active footnote definitions can interrupt a paragraph or immediately
+    // follow another definition. Other containers still require a blank line.
+    if (kind === FOOTNOTE && (previous === FOOTNOTE || !needsBlankLine(previous)))
+        return 1;
     const adjacentParagraphs = !kind && !previous;
     return adjacentParagraphs || needsBlankLine(kind) || needsBlankLine(previous) ? 2 : 1;
 }
@@ -125,7 +196,7 @@ function minimumGap(previous: number, kind: number) {
 // transaction-aware collector owns all label resolution and caching.
 function appendReferences(states: TState[], raw: string) {
     for (const text of raw.split('\n')) {
-        if (!/^\[[\w-]{1,999}\]: https?:\/\/\S*$/.test(text))
+        if (!/^\[[^\s[\]\\^!]{1,999}\]: \S+(?: "[^"\\]*")?$/.test(text))
             return false;
         states.push({ name: 'paragraph', text });
     }
@@ -139,6 +210,15 @@ function validSpan(markdown: string, start: number, end: number, kind: number, c
         && onlyLineFeeds(markdown, cursor, start);
 }
 
+// A single line feed cannot split a list into two with the same marker.
+// Check the parsed delimiters, including for ordered and mixed task lists.
+function topLevelList(markdown: string, spans: Uint32Array, i: number, previousEnd: number, delimiter: string) {
+    const list = listStates(markdown, spans, i);
+    if (spans[i] === previousEnd + 1 && list?.delimiter === delimiter)
+        return;
+    return list;
+}
+
 // Never accept a partial index. All source outside the spans must be LFs.
 export function stateFromBlockSpans(markdown: string, spans: Uint32Array, trimCode = false): TState[] | undefined {
     if (spans.length % 3)
@@ -146,6 +226,7 @@ export function stateFromBlockSpans(markdown: string, spans: Uint32Array, trimCo
     const states: TState[] = [];
     let cursor = 0;
     let previousKind = -1;
+    let previousDelimiter = '';
     for (let i = 0; i < spans.length;) {
         const start = spans[i];
         const end = spans[i + 1];
@@ -157,10 +238,25 @@ export function stateFromBlockSpans(markdown: string, spans: Uint32Array, trimCo
                 return;
             i += 3;
         }
-        else if (kind === LIST || kind === LOOSE_LIST) {
-            const list = listStates(markdown, spans, i);
+        else if (kind === FOOTNOTE) {
+            const note = footnoteState(markdown, spans, i);
+            if (!note)
+                return;
+            states.push(note.state);
+            i = note.next;
+        }
+        else if (kind === QUOTED_BLOCKS || kind === ALERT_BLOCKS) {
+            const quote = quotedBlocks(markdown, spans, i);
+            if (!quote)
+                return;
+            states.push(quote.state);
+            i = quote.next;
+        }
+        else if (isListKind(kind)) {
+            const list = topLevelList(markdown, spans, i, cursor, previousDelimiter);
             if (!list)
                 return;
+            previousDelimiter = list.delimiter;
             states.push(...list.states);
             i = list.next;
         }

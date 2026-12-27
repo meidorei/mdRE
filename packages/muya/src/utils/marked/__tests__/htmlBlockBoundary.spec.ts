@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getHtmlBlockBoundary } from '../htmlBlockBoundary';
+import { getHtmlBlockBoundary, interruptsListText } from '../htmlBlockBoundary';
 
 describe('html block boundaries', () => {
     it.each<[string, boolean, boolean]>([
@@ -25,5 +25,12 @@ describe('html block boundaries', () => {
 
     it('recognizes the closing delimiter of uppercase raw-text HTML', () => {
         expect(getHtmlBlockBoundary('<STYLE>\nx\n</STYLE>').endsWithoutBlankLine).toBe(true);
+    });
+
+    it('distinguishes a standalone tag in list text from a paragraph interruption', () => {
+        expect(getHtmlBlockBoundary('<u>').interruptsParagraph).toBe(false);
+        expect(interruptsListText('<u>')).toBe(true);
+        expect(interruptsListText('<u>inline</u>')).toBe(false);
+        expect(interruptsListText('<u>\n\nmore')).toBe(false);
     });
 });

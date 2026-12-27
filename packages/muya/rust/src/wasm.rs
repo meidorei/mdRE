@@ -84,6 +84,17 @@ pub extern "C" fn content_key() -> u64 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn fence_width(tilde: bool) -> usize {
+    WORK.with_borrow(|work| {
+        if work.ascii.is_empty() {
+            super::fence_width(&work.text, tilde)
+        } else {
+            super::fence_width(&work.ascii, tilde)
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn parse_blocks(flags: u32) -> usize {
     let options = super::BlockOptions {
         front_matter: flags & 1 != 0,
@@ -91,6 +102,7 @@ pub extern "C" fn parse_blocks(flags: u32) -> usize {
         gfm_math: flags & 4 != 0,
         alerts: flags & 8 != 0,
         fenced_quotes: flags & 16 != 0,
+        footnotes: flags & 32 != 0,
     };
     WORK.with_borrow_mut(|work| {
         let spans = if work.ascii.is_empty() {

@@ -23,7 +23,7 @@
       center
       dir="ltr"
     >
-      <template #title>
+      <template #header>
         <div class="dialog-title">
           {{ t('editor.insertTable.title') }}
         </div>
@@ -155,6 +155,7 @@ import { useProjectStore } from '@/store/project'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { SyntheticHistory, type IFileHistoryLike } from './syntheticHistory'
+import { observeScrollLayer } from './scrollLayer'
 
 // Import the engine entrypoint for its editor styles.
 import '@muyajs/core'
@@ -238,6 +239,7 @@ const typewriter = computed(() => typewriterPreference.value && !currentFile.val
 const focus = computed(() => focusPreference.value && !currentFile.value?.readOnly)
 let loadingContent = false
 let releaseViewState: (() => void) | undefined
+let scrollLayer: ReturnType<typeof observeScrollLayer> | undefined
 let renderedDocumentId: string | null = null
 let renderedMarkdown = ''
 const readingSelectionChanged = () => {
@@ -1473,6 +1475,11 @@ const handleDialogTableConfirm = () => {
   editor.value && editor.value.createTable(tableChecker)
 }
 
+const rebuildDocument = (render: () => void): void => {
+  if (scrollLayer) scrollLayer.rebuild(render)
+  else render()
+}
+
 interface FileLoadedPayload {
   id?: string
   markdown?: string
@@ -1487,7 +1494,8 @@ const setMarkdownToEditor = (payload: unknown) => {
     if (id) engineHistoryByTab.delete(id)
     // `setContent` resets the document and clears the undo history; only set a
     // cursor afterwards (a freshly-opened file has no history to restore).
-    editor.value.setContent(newMarkdown ?? '')
+    const muya = editor.value
+    rebuildDocument(() => muya.setContent(newMarkdown ?? ''))
     renderedDocumentId = id ?? currentFile.value?.id ?? null
     renderedMarkdown = newMarkdown ?? ''
     // Seed baseline ID 0 from engine serialization so undoing the first edit marks the tab clean.
@@ -1542,6 +1550,7 @@ const handleFileChange = (payload: unknown) => {
   if (!container) return
 
   if (typeof newMarkdown === 'string') {
+    const muya = editor.value
     captureHeadingFolds()
     // Returning from source-code mode: the WYSIWYG engine is never unmounted
     // while source mode is up (index.vue overlays it via `v-if`), so it still
@@ -1568,7 +1577,7 @@ const handleFileChange = (payload: unknown) => {
       // Record source edits as one undo boundary; remap the caret even when content is unchanged.
       loadingContent = true
       try {
-        editor.value.replaceContent(newMarkdown, preSourceModeSelection)
+        rebuildDocument(() => muya.replaceContent(newMarkdown, preSourceModeSelection))
         if (id && currentFile.value?.id === id)
           currentFile.value.history = makeSyntheticHistory(id, newMarkdown)
       } finally {
@@ -1586,7 +1595,7 @@ const handleFileChange = (payload: unknown) => {
       }
       loadingContent = true
       try {
-        editor.value.replaceContent(newMarkdown)
+        rebuildDocument(() => muya.replaceContent(newMarkdown))
       } finally {
         loadingContent = false
       }
@@ -1597,7 +1606,7 @@ const handleFileChange = (payload: unknown) => {
     } else {
       // Restore the incoming history after replacing the document.
       captureOutgoingHistory()
-      editor.value.setContent(newMarkdown)
+      rebuildDocument(() => muya.setContent(newMarkdown))
       // Tab switch swaps content without firing `json-change`, so re-seed the
       // TOC (otherwise returning to an open tab keeps the other tab's TOC).
       editorStore.UPDATE_TOC(editor.value.getTOC())
@@ -1891,6 +1900,17 @@ onMounted(() => {
   }
 
   const container = getScrollContainer()!
+  if (document.documentElement.hasAttribute('data-webview2')) {
+    const layer = observeScrollLayer(container, () => {
+      // These themes blend both the track and the thumb with the page.
+      // A separate layer rounds the two alpha blends differently.
+      const blendedTrack = ['graphite', 'material-dark', 'ulysses'].includes(theme.value)
+      return !blendedTrack && muya.ui.shownFloat.size === 0
+    })
+    scrollLayer = layer
+    watch(theme, layer.refresh)
+    muya.on('muya-float', layer.refresh)
+  }
   renderedDocumentId = currentFile.value?.id ?? null
   renderedMarkdown = currentFile.value?.markdown ?? ''
   releaseViewState = registerRenderedViewState({ documentId: () => renderedDocumentId, markdown: () => renderedMarkdown, view: { engine: muya, container, refreshToc: () => editorStore.UPDATE_TOC(muya.getTOC()) } })
@@ -2074,6 +2094,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  scrollLayer?.disconnect()
+  scrollLayer = undefined
   releaseViewState?.()
   registerDocumentView(null)
   document.removeEventListener('selectionchange', readingSelectionChanged)
@@ -2196,7 +2218,25 @@ onBeforeUnmount(() => {
   padding-bottom: 100vh;
 }
 
+@media screen and (resolution: 1dppx) {
+  /* WebView2 can scroll an opaque editor layer independently. At other
+     scales it can change glyph antialiasing. Keep the original layer for
+     list markers, rounded fills and shadows to preserve alpha blending. */
+  :where(html[data-webview2]:not(:has(> head > #custom-styles)))
+    .editor-wrapper:not(.source, .viewer-open)
+    .editor-component.mu-editor[data-scroll-layer] {
+    background-color: var(--editorBgColor);
+    background-attachment: local;
+    will-change: scroll-position;
+  }
+}
+
 @media screen {
+  /* Do not clip handles or skip layout of off-screen rows. */
+  :where(html[data-webview2]:not(:has(> head > #custom-styles))) .editor-component .mu-container > figure.mu-table {
+    contain: layout;
+  }
+
   /* Keep table cells in the document's own stacking context so Chromium
      can reuse its paint records when the scroll bar changes. This leaves
      the full document laid out for selection, search and scroll restoration. */

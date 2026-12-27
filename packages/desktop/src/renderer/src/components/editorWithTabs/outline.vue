@@ -229,11 +229,15 @@ onMounted(() => {
   bus.on('outline:set-all-expanded', setAllExpanded)
   const container = outlineRef.value?.parentElement
   if (!container) return
-  containerWidth.value = container.clientWidth
+  // A docked outline contributes to the editor's first layout. Clamp its
+  // restored width immediately, even before the first observer notification.
+  if (docked.value) containerWidth.value = container.clientWidth
   observer = new ResizeObserver(() => {
     containerWidth.value = container.clientWidth
   })
-  observer.observe(container)
+  // Clamping the outline can remove a horizontal scrollbar. The pane's
+  // outer width stays the same even when its content height changes.
+  observer.observe(container, { box: 'border-box' })
 })
 onBeforeUnmount(() => {
   bus.off('outline:set-all-expanded', setAllExpanded)

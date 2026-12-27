@@ -26,7 +26,7 @@ function nextFrame(page: Page): Promise<void> {
 // caret the way the engine does (see ui/code-block-language-selector.spec.ts).
 async function focusLanguageInput(page: Page): Promise<void> {
     await page.evaluate(() => {
-        window.muya!.editor.scrollPage.firstChild.firstContentInDescendant().setCursor(0, 0, true);
+        window.__e2e!.firstContentAt(0).setCursor(0, 0, true);
     });
     await expect
         .poll(() => page.evaluate(() => window.muya!.editor.activeContentBlock?.blockName))

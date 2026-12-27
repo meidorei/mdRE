@@ -2,16 +2,21 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
-vi.hoisted(() => {
+const resize = vi.hoisted(() => {
+  const notify = { outline: () => {} }
   Object.assign(window, {
     electron: { ipcRenderer: { send: vi.fn(), on: vi.fn() } },
     path: { sep: '/', dirname: (p: string) => p }
   })
   globalThis.ResizeObserver = class {
-    observe() {}
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(target: Element) {
+      if (target.querySelector('.document-outline')) notify.outline = () => this.callback([], this)
+    }
     disconnect() {}
     unobserve() {}
   }
+  return notify
 })
 vi.mock('@/services/notification', () => ({ default: { notify: vi.fn() } }))
 vi.mock('@/components/sideBar/toc.vue', () => ({ default: { template: '<div>Headings</div>' } }))
@@ -44,6 +49,18 @@ it('mounts restored outline placement and applies collapse and keyboard resizing
   const outline = root.querySelector<HTMLElement>('.document-outline')
   expect(outline?.classList.contains('is-right')).toBe(true)
   expect(outline?.style.getPropertyValue('--outline-width')).toBe('180px')
+  expect(store.outlineWidth).toBe(390)
+  // Keep the restored preference when the editor pane temporarily loses space.
+  let pane = 560
+  Object.defineProperty(root, 'clientWidth', { configurable: true, get: () => pane })
+  resize.outline()
+  await nextTick()
+  expect(outline?.style.getPropertyValue('--outline-width')).toBe('240px')
+  expect(root.querySelector('.outline-resizer')?.getAttribute('aria-valuenow')).toBe('240')
+  pane = 1024
+  resize.outline()
+  await nextTick()
+  expect(outline?.style.getPropertyValue('--outline-width')).toBe('390px')
   expect(store.outlineWidth).toBe(390)
   root
     .querySelector('.outline-resizer')

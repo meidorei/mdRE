@@ -196,7 +196,8 @@ impl Host {
         if save_as || existing.is_none() {
             self.record_recent(&destination);
         }
-        self.event(label, "mt::state::document-saved", [&result]);
+        // The requesting renderer dispatches the saved event from its reply.
+        // Sending the same Markdown on the event channel doubles the transfer.
         Ok(Some(result))
     }
 
@@ -319,6 +320,8 @@ impl Host {
                     if result["status"] != "saved" {
                         return Err("canceled".into());
                     }
+                    // Native close has no awaiting renderer invocation.
+                    self.event(label, "mt::state::document-saved", [&result]);
                 } else {
                     discard.insert(doc.snapshot.id, doc.revision);
                 }

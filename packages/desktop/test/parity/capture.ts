@@ -1,12 +1,12 @@
 // Run from packages/desktop with tsx test/parity/capture.ts <output outside repo> [exe].
 // The same document, viewport, gestures and measurements are used for both hosts.
-import { _electron, type Page } from 'playwright'
+import { _electron, type CDPSession, type Page } from 'playwright'
 import { strict as assert } from 'node:assert'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { clickMenuById, sendIpcToRenderer, toggleReadingMode } from '../e2e/helpers'
-import { launchWindows, markWindowsProfile } from './webview'
+import { emulatedRatio, launchPaintWindow, launchWindows, markWindowsProfile } from './webview'
 
 const markdown = [
   '# 城市手记',
@@ -45,7 +45,10 @@ const electron = async(profile: string, file: string): Promise<Session> => {
   assert(isAbsolute(baseline))
   const app = await _electron.launch({
     executablePath: resolve('node_modules/electron/dist/electron.exe'),
-    args: [baseline, '--user-data-dir', profile, file]
+    args: [
+      baseline, ...(exactScale ? ['--force-device-scale-factor=' + deviceScaleFactor] : []),
+      '--user-data-dir', profile, file
+    ]
   })
   const page = await app.firstWindow()
   return {
@@ -79,13 +82,44 @@ const electron = async(profile: string, file: string): Promise<Session> => {
   }
 }
 
+// Keep both builds at the same emulated pixel ratio without changing Windows display settings.
+const deviceScaleFactor = Number(process.env.MDRE_PARITY_SCALE ?? 1)
+assert(Number.isFinite(deviceScaleFactor) && deviceScaleFactor > 0, 'Invalid MDRE_PARITY_SCALE')
+// Compare exact raster scales separately from the host's normal emulation.
+const exactScale = process.env.MDRE_PARITY_EXACT_SCALE === '1'
+if (exactScale) assert(deviceScaleFactor === 1 || deviceScaleFactor === 1.5)
+const sessions = new WeakMap<Page, { cdp: CDPSession; ratio: number }>()
+
 const dimensions = async(page: Page, width: number, height: number): Promise<void> => {
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+  let session = sessions.get(page)
+  if (!session) {
+    const native = await page.evaluate(() => devicePixelRatio)
+    if (exactScale) assert.equal(native, deviceScaleFactor)
+    const ratio = emulatedRatio(native, deviceScaleFactor)
+    session = { cdp: await page.context().newCDPSession(page), ratio }
+    sessions.set(page, session)
+    await page.addStyleTag({ content: '* { caret-color: transparent !important }' })
+  }
+  await session.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false })
+  assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]), [width, height, session.ratio])
 }
 
-const settle = async(page: Page): Promise<void> => {
-  await page.mouse.move(3, 3)
+// A second CDP session can reset emulation even when requesting 100%
+// on a high-DPI desktop. Always capture with the session that set the scale.
+const screenshot = async(page: Page, path: string, viewport: number[]): Promise<void> => {
+  const [width, height, ratio] = viewport
+  const session = sessions.get(page)
+  assert(session)
+  assert.equal(ratio, session.ratio)
+  const png = await session.cdp.send('Page.captureScreenshot', { format: 'png' })
+  const bytes = Buffer.from(png.data, 'base64')
+  assert.equal(bytes.readUInt32BE(16), Math.round(width * deviceScaleFactor), 'Wrong screenshot width')
+  assert.equal(bytes.readUInt32BE(20), Math.round(height * deviceScaleFactor), 'Wrong screenshot height')
+  assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]), viewport)
+  writeFileSync(path, bytes)
+}
+
+const waitForPaint = async(page: Page): Promise<void> => {
   await page.evaluate(async() => {
     await document.fonts.ready
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
@@ -94,6 +128,66 @@ const settle = async(page: Page): Promise<void> => {
       .map(a => a.finished))
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
   })
+}
+
+const settle = async(page: Page): Promise<void> => {
+  await page.mouse.move(3, 3)
+  await waitForPaint(page)
+}
+
+// The P key can be released over the editor or the newly focused search
+// field. Only the latter runs handleInput and selects the first command.
+// Retain the untouched frame, then compare a fixed selection and hover.
+const checkPalette = async(
+  page: Page, output: string, open: () => Promise<void>, snapshot: () => Promise<void>
+): Promise<void> => {
+  const release = await page.evaluateHandle(() => {
+    let inSearch = false
+    const controller = new AbortController()
+    document.addEventListener('keyup', event => {
+      if (event.key.toLowerCase() === 'p') {
+        inSearch = event.target instanceof HTMLInputElement && event.target.matches('input.search')
+      }
+    }, { capture: true, signal: controller.signal })
+    return () => {
+      controller.abort()
+      return inSearch
+    }
+  })
+  await open()
+  const rows = page.locator('.commands .command-item')
+  await rows.first().waitFor()
+  await page.waitForFunction(() => document.activeElement?.matches('input.search'))
+  await settle(page)
+  const inSearch = await release.evaluate(read => read())
+  await release.dispose()
+  const state = async(selected: number[], hovered: number[]) => {
+    const sample = await rows.evaluateAll(items => ({
+      viewport: [innerWidth, innerHeight, devicePixelRatio],
+      focus: [document.activeElement?.tagName, document.activeElement?.className],
+      selected: items.flatMap((item, i) => item.classList.contains('active') ? [i] : []),
+      hovered: items.flatMap((item, i) => item.matches(':hover') ? [i] : []),
+      labels: items.slice(0, 2).map(item => item.textContent)
+    }))
+    assert.deepEqual(sample.selected, selected)
+    assert.deepEqual(sample.hovered, hovered)
+    return sample
+  }
+  const opened = await state(inSearch ? [0] : [], [])
+  await screenshot(page, join(output, 'commands-open.png'), opened.viewport)
+  if (!inSearch) await page.keyboard.press('ArrowDown')
+  await snapshot()
+  const neutral = await state([0], [])
+  assert.deepEqual(neutral, { ...opened, selected: [0] })
+  await rows.nth(1).hover()
+  await waitForPaint(page)
+  const hover = await state([0], [1])
+  assert.deepEqual(hover, { ...neutral, hovered: [1] })
+  await screenshot(page, join(output, 'commands-hover.png'), hover.viewport)
+  assert.deepEqual(await state([0], [1]), hover)
+  await settle(page)
+  assert.deepEqual(await state([0], []), neutral)
+  writeFileSync(join(output, 'command-states.json'), JSON.stringify({ inSearch, opened, neutral, hover }, null, 2))
 }
 
 const capture = async(session: Session, output: string, start: number): Promise<void> => {
@@ -107,7 +201,7 @@ const capture = async(session: Session, output: string, start: number): Promise<
   const measurements: Record<string, unknown> = {}
   const snapshot = async(name: string, target = page): Promise<void> => {
     await settle(target)
-    measurements[name] = await target.evaluate(() => {
+    const sample = await target.evaluate(() => {
       const selectors = [
         '#app', '.title-bar', '.title-bar .filename', '.editor-container', '.editor-with-tabs', '.document-body', '.tabs-container',
         '.editor-wrapper', '.editor-component', '.editor-tabs', '.document-outline', '.mu-container', '.mu-container h1', '.mu-container h2',
@@ -140,7 +234,8 @@ const capture = async(session: Session, output: string, start: number): Promise<
         }))
       }
     })
-    await target.screenshot({ path: join(output, name + '.png'), caret: 'hide', animations: 'disabled' })
+    measurements[name] = sample
+    await screenshot(target, join(output, name + '.png'), sample.viewport)
     if (name === 'source') {
       const sizes = await target.evaluate(() => {
         const root = document.querySelector('.CodeMirror') as HTMLElement & {
@@ -242,9 +337,13 @@ const capture = async(session: Session, output: string, start: number): Promise<
   // after the switch, in addition to checking the first rendered frame.
   await page.waitForTimeout(400)
   await snapshot('outline-settled')
-  await action('palette')
-  await page.locator('.commands .command-item').first().waitFor()
-  await snapshot('commands')
+  if (compareStates) {
+    await checkPalette(page, output, () => action('palette'), () => snapshot('commands'))
+  } else {
+    await action('palette')
+    await page.locator('.commands .command-item').first().waitFor()
+    await snapshot('commands')
+  }
   await page.keyboard.press('Escape')
   const settings = await session.settings()
   settings.on('pageerror', error => failures.push(error.message))
@@ -291,7 +390,10 @@ const run = async(): Promise<void> => {
   if (!existsSync(file)) writeFileSync(file, markdown, { flag: 'wx' })
   assert.equal(readFileSync(file, 'utf8'), markdown)
   const start = performance.now()
-  const session = exe ? await launchWindows(exe, profile, [file]) : await electron(profile, file)
+  let session: Session
+  if (!exe) session = await electron(profile, file)
+  else if (exactScale) session = await launchPaintWindow(exe, profile, file, deviceScaleFactor)
+  else session = await launchWindows(exe, profile, [file])
   try {
     await capture(session, output, start)
   } catch (error) {

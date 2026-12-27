@@ -10,6 +10,7 @@ interface ITextExports extends WebAssembly.Exports {
     input: (length: number, ascii: number) => number;
     measure: (withKey: number) => number;
     content_key: () => bigint;
+    fence_width: (tilde: number) => number;
     parse_blocks: (flags: number) => number;
     spans: () => number;
     scan_inline: () => number;
@@ -26,6 +27,7 @@ function isTextModule(api: WebAssembly.Exports): api is ITextExports {
         && typeof api.input === 'function'
         && typeof api.measure === 'function'
         && typeof api.content_key === 'function'
+        && typeof api.fence_width === 'function'
         && typeof api.parse_blocks === 'function'
         && typeof api.spans === 'function'
         && typeof api.scan_inline === 'function'
@@ -35,7 +37,11 @@ function isTextModule(api: WebAssembly.Exports): api is ITextExports {
 }
 
 function loadTextModule(): ITextExports {
-    const bytes = Uint8Array.from(atob(__MUYA_TEXT_WASM__), c => c.charCodeAt(0));
+    // Allocate once without iterating the entire module as individual strings.
+    const binary = atob(__MUYA_TEXT_WASM__);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++)
+        bytes[i] = binary.charCodeAt(i);
     const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes));
     if (!isTextModule(instance.exports))
         throw new Error('Unexpected Muya text exports');
@@ -97,6 +103,10 @@ export function rustContentKey(markdown: string) {
     return withText(markdown, api => BigInt.asUintN(64, api.content_key()));
 }
 
+export function rustFenceWidth(text: string, marker: '`' | '~') {
+    return withText(text, api => api.fence_width(Number(marker === '~')));
+}
+
 // With no options, only the option-independent subset may be returned.
 // Otherwise use the same defaults as MarkdownToState for this specific call.
 function syntaxFlags(options?: ILexOption) {
@@ -106,7 +116,8 @@ function syntaxFlags(options?: ILexOption) {
         | (options.texMathDollars !== false ? 2 : 0)
         | (options.texMathGfm ? 4 : 0)
         | (options.githubAlerts ? 8 : 0)
-        | (options.multilineBlockquote ? 16 : 0);
+        | (options.multilineBlockquote ? 16 : 0)
+        | (options.footnote ? 32 : 0);
 }
 
 /** Borrowed until the next call. Consume immediately, never store in the document. */

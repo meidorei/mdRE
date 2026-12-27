@@ -50,6 +50,7 @@ const editor = shallowRef<CodeMirror.Editor | null>(null)
 const viewDestroyed = ref(false)
 const tabId = ref<string | null>(null)
 let resizeObserver: ResizeObserver | undefined
+let resumeResizeFrame: number | undefined
 let releaseViewState: (() => void) | undefined
 
 const {
@@ -491,11 +492,18 @@ onMounted(() => {
   // Pane resizing rewraps lines without triggering CodeMirror's window-resize listener.
   const wrapper: HTMLElement = codeMirrorInstance.getWrapperElement()
   let measuredWidth = 0
-  resizeObserver = new ResizeObserver(([entry]) => {
+  resizeObserver = new ResizeObserver(([entry], observer) => {
     const width = entry.contentRect.width
     if (width <= 0 || width === measuredWidth) return
     const firstLayout = !measuredWidth
     measuredWidth = width
+    // Rewrapping changes the observed element's own height. Refresh in this
+    // frame, then sample the latest width before the next resize delivery.
+    observer.unobserve(wrapper)
+    resumeResizeFrame = requestAnimationFrame(() => {
+      resumeResizeFrame = undefined
+      observer.observe(wrapper)
+    })
     codeMirrorInstance.refresh()
     updateActiveHeadingFromScroll()
 
@@ -529,6 +537,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   releaseViewState?.()
   editor.value?.off('cursorActivity', documentViewChanged)
+  if (resumeResizeFrame !== undefined) cancelAnimationFrame(resumeResizeFrame)
   resizeObserver?.disconnect()
   registerSourceView(null)
   if (editor.value) {

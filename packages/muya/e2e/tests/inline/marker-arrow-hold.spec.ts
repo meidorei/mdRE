@@ -17,7 +17,7 @@ async function setupCaretInsideStrong(page: Page) {
     // Park the caret at offset 6 (`**hell|o**bar`), inside the strong token, so
     // the markers render revealed.
     await page.evaluate(() => {
-        const block = window.muya!.editor.scrollPage!.firstContentInDescendant();
+        const block = window.__e2e!.firstContentAt();
         block.setCursor(6, 6, true);
     });
     // Sanity: markers are revealed while the caret sits inside the token.

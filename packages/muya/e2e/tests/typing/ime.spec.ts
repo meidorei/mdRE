@@ -34,7 +34,7 @@ async function probe(page: import('@playwright/test').Page, _phase: Phase): Prom
     return page.evaluate(() => {
         const block = window.muya!.editor.activeContentBlock;
         return {
-            isComposed: block?.isComposed === true,
+            isComposed: window.__e2e!.isComposing(),
             text: block?.text ?? '',
         };
     });
@@ -107,7 +107,7 @@ test.describe('IME composition', () => {
             // Read isComposed + state.text inline so we don't race a
             // subsequent compositionend.
             return {
-                isComposed: block.isComposed,
+                isComposed: window.__e2e!.isComposing(),
                 text: block.text,
             };
         });

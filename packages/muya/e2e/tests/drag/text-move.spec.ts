@@ -152,7 +152,10 @@ test('a click inside an existing selection places a caret without editing', asyn
     const positions = await points(page);
     await page.mouse.click(positions.from.x, positions.from.y);
     expect(await getMarkdown(page)).toBe('ABCDE\n\nTarget\n');
-    expect(await page.evaluate(() => window.muya!.getSelection()?.context.isCollapsed)).toBe(true);
+    expect(await page.evaluate(() => {
+        const context = window.muya!.getSelection()?.context;
+        return context && 'isCollapsed' in context && context.isCollapsed;
+    })).toBe(true);
     await expect(page.locator('.mu-text-drag-preview')).toHaveCount(0);
 });
 

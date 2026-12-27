@@ -25,6 +25,53 @@ function generate(
     }).generate(markdown) as unknown as IStateLike[];
 }
 
+describe('long documents in the complete block lexer', () => {
+    it('keeps the first and last paragraphs beyond the call argument limit', () => {
+        // Paragraph and separator tokens together exceed 130,000 entries.
+        const count = 65_536;
+        const states = new MarkdownToState().generate(`${'中📝\n\n'.repeat(count)}last`);
+        expect(states).toHaveLength(count + 1);
+        expect(states[0]).toEqual({ name: 'paragraph', text: '中📝' });
+        expect(states[count - 1]).toEqual(states[0]);
+        expect(states[count]).toEqual({ name: 'paragraph', text: 'last' });
+    });
+
+    it('preserves task runs and adjacent text merges beyond the Rust span limit', () => {
+        const pairs = 16_385;
+        const body = '- [x] 📝\n- plain\n'.repeat(pairs);
+        const states = generate(`${body}\nend\n    continuation\n\n- [ ] final\n  wrap`);
+        expect(states).toHaveLength(pairs * 2 + 2);
+        expect(states[0].name).toBe('task-list');
+        expect(states[0].children![0].meta?.checked).toBe(true);
+        expect(states[0].children![0].children).toEqual([{ name: 'paragraph', text: '📝' }]);
+        expect(states[1].children![0].children).toEqual([{ name: 'paragraph', text: 'plain' }]);
+        expect(states[pairs * 2 - 2]).toEqual(states[0]);
+        expect(states[pairs * 2 - 1]).toEqual(states[1]);
+        expect(states[pairs * 2]).toEqual({ name: 'paragraph', text: 'end\n    continuation' });
+        const last = states[pairs * 2 + 1].children![0];
+        expect(last.meta?.checked).toBe(false);
+        expect(last.children).toEqual([{ name: 'paragraph', text: 'final\nwrap' }]);
+    });
+
+    it.each([
+        'before\n$$\nx + y\n$$\n\nafter\n$$\nz\n$$',
+        'before\n[^one]: first\n[^two]: second\n\nend',
+        'before\n>>>\nquoted\n>>>\n\nnext\n>>>\nmore\n>>>',
+        'top\n\n> before\n> $$\n> nested\n> $$\n\ntail\n$$\nouter\n$$',
+        'top\n\n- before\n  $$\n  nested\n  $$\n\ntail\n[^one]: outer',
+        'top\n\n[^one]: first\n    [^two]: literal\n[^three]: next\n\nlast',
+        'top\n\n> [!NOTE]\n> child\n>\n> - leaf\n\nlast\n>>>\nquote\n>>>',
+    ])('keeps nested and subsequent paragraph boundaries in %j', (body) => {
+        const parser = new MarkdownToState({ footnote: true, multilineBlockquote: true, githubAlerts: true });
+        const prefix = 'intro\t🧩\n\n'.repeat(512);
+        const short = parser.generate(body);
+        const long = parser.generate(prefix + body);
+        expect(long).toHaveLength(512 + short.length);
+        expect(long.slice(512)).toEqual(short);
+        expect(parser.generate(body)).toEqual(short);
+    });
+});
+
 // Defensive regression test for marktext commit 23435ce6 (#1733 / PR #1835).
 // In the legacy marked fork that marktext shipped, the list tokenizer forgot
 // to subtract the four-character `[x] ` checkbox prefix from the indentation

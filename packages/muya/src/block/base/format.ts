@@ -58,8 +58,8 @@ const INLINE_UPDATE_FRAGMENTS = [
     '(?:^|\n) {0,3}([*+-] {1,4})', // Bullet list
     '^(\\[[x ]\\] {1,4})', // Task list **match from beginning**
     '(?:^|\n) {0,3}(\\d{1,9}(?:\\.|\\)) {1,4})', // Order list
-    '(?:^|\n) {0,3}(#{1,6})(?=\\s+|$)', // ATX headings
-    '^[\\s\\S]+?\\n {0,3}(={3,}|-{3,})(?= +|$)', // Setext headings **match from beginning**
+    '(?:^|\n) {0,3}(#{1,6})(?=\\s|$)', // ATX headings
+    '^[\\s\\S]+?\\n {0,3}(={3,}|-{3,})(?= |$)', // Setext headings **match from beginning**
     '(?:^|\n) {0,3}(>).+', // Block quote
     '^( {4,})', // Indent code **match from beginning**
     '(?:^|\n) {0,3}((?:\\* *\\* *\\*|- *- *-|_ *_ *_)[ *_-]*)(?=\n|$)', // Thematic break
@@ -338,6 +338,13 @@ class Format extends Content {
         type: Token['type'],
         includeEnd = false,
     ): Nullable<Token> {
+        // Skip the inline profile only when the token cannot have an opener.
+        // Backslash math is independent of the dollar-math option.
+        if ((type === 'inline_math' && !text.includes('$') && !text.includes('\\'))
+            || (type === 'inline_code' && !text.includes('`'))
+            || (type === 'emoji' && !text.includes(':'))) {
+            return null;
+        }
         const tokens = parseInline(text, {
             profile: 'inline',
             options: this.muya.options,
@@ -360,14 +367,12 @@ class Format extends Content {
         return null;
     }
 
-    private _checkNotSameToken(oldText: string, text: string) {
-        const { options } = this.muya;
-        const oldTokens = parseInline(oldText, {
-            options,
-        });
-        const tokens = parseInline(text, {
-            options,
-        });
+    private _checkNotSameToken(oldText: string, tokens: Token[]) {
+        const oldTokens = parseInline(oldText, { options: this.muya.options });
+        if (oldTokens.length !== tokens.length)
+            return true;
+        if (tokens.length === 1)
+            return oldTokens[0].type !== tokens[0].type;
 
         const oldCache: Record<string, number> = {};
         const cache: Record<string, number> = {};
@@ -401,8 +406,10 @@ class Format extends Content {
         anchor: this.selection.anchor ?? undefined,
         focus: this.selection.focus ?? undefined,
     }) {
-        const { labels } = this.inlineEngine;
-        const { text } = this;
+        return this._tokensNeedRender(cursor);
+    }
+
+    private _tokensNeedRender(cursor: IRenderCursor, parsed?: Token[]) {
         const anchor = cursor.start ?? cursor.anchor;
         const focus = cursor.end ?? cursor.focus;
         if (!anchor || !focus)
@@ -410,10 +417,12 @@ class Format extends Content {
         const offsets = [anchor.offset, focus.offset];
         const NO_NEED_TOKEN_REG = /text|soft_line_break/;
 
-        for (const token of parseInline(text, {
-            labels,
+        const { text } = this;
+        const tokens = parsed ?? parseInline(text, {
+            labels: text.includes('[') ? this.inlineEngine.labels : undefined,
             options: this.muya.options,
-        })) {
+        });
+        for (const token of tokens) {
             if (NO_NEED_TOKEN_REG.test(token.type))
                 continue;
 
@@ -674,7 +683,8 @@ class Format extends Content {
             'format',
         );
 
-        if (this._checkNotSameToken(this.text, text))
+        const tokens = needRender ? undefined : parseInline(text, { options: this.muya.options });
+        if (tokens && this._checkNotSameToken(this.text, tokens))
             needRender = true;
 
         const inputData = 'data' in event && typeof event.data === 'string' ? event.data : null;
@@ -692,9 +702,10 @@ class Format extends Content {
             },
         };
 
-        const checkMarkedUpdate = this.checkNeedRender(cursor);
-
-        if (checkMarkedUpdate || needRender)
+        // A reference can resolve against a definition added by this edit.
+        // Reuse the label-free paragraph parse only for unchanged, bracket-free text.
+        const reusable = this.text === text && !text.includes('[') ? tokens : undefined;
+        if (needRender || this._tokensNeedRender(cursor, reusable))
             this.update(cursor);
 
         this.setCursor(start.offset, end.offset);
@@ -1121,7 +1132,7 @@ class Format extends Content {
         let atxLineHasPushed = false;
 
         for (const l of lines) {
-            if (/^ {0,3}#{1,6}(?=\s+|$)/.test(l) && !atxLineHasPushed) {
+            if (/^ {0,3}#{1,6}(?=\s|$)/.test(l) && !atxLineHasPushed) {
                 atxLine = l;
                 atxLineHasPushed = true;
             }
@@ -1200,7 +1211,7 @@ class Format extends Content {
         let underline = setextHeading;
 
         for (const l of lines) {
-            if (/^ {0,3}(?:={3,}|-{3,})(?= +|$)/.test(l) && !setextLineHasPushed) {
+            if (/^ {0,3}(?:={3,}|-{3,})(?= |$)/.test(l) && !setextLineHasPushed) {
                 setextLineHasPushed = true;
                 underline = l;
             }

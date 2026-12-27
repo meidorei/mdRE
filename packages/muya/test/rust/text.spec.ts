@@ -7,7 +7,7 @@ import { parseInline } from '../../src/inline/parser/lexer';
 import { stateFromBlockSpans } from '../../src/state/blockSpans';
 import { MarkdownToState } from '../../src/state/markdownToState';
 import ExportMarkdown from '../../src/state/stateToMarkdown';
-import { rustBackticks, rustBlockSpans, rustContentKey, rustInlineRuns, rustMeasure } from '../../src/utils/rustText';
+import { rustBackticks, rustBlockSpans, rustContentKey, rustFenceWidth, rustInlineRuns, rustMeasure } from '../../src/utils/rustText';
 import { analyzeText, hashContent, wordCount } from '../../src/utils/text';
 import gfmExamples from '../spec/fixtures/gfm-spec-0.29-gfm.json';
 
@@ -22,6 +22,43 @@ function original<T>(run: () => T): T {
     finally {
         vi.stubGlobal('__MUYA_TEXT_WASM__', wasm);
     }
+}
+
+function checkRoundTrip(parser: MarkdownToState, writer: ExportMarkdown, input: string, context: string) {
+    const reference = original(() => parser.generate(input));
+    const doc = parser.generate(input);
+    expect(doc, context).toEqual(reference);
+    const saved = writer.generate(doc);
+    expect(saved, context).toBe(original(() => writer.generate(reference)));
+    const reopened = parser.generate(saved);
+    expect(reopened, context).toEqual(reference);
+    expect(original(() => parser.generate(saved)), context).toEqual(reference);
+    expect(writer.generate(reopened), context).toBe(saved);
+}
+
+function alertBoundaryInputs(): string[] {
+    const inputs: string[] = [];
+    for (const marker of ['0.', '1.', '1)', '2.', '2)', '01.', '12.', '-', '*', '+']) {
+        const indent = ' '.repeat(marker.length + 1);
+        for (const first of ['', 'x', '> q', '[x] y', '# h', '[id]: note']) {
+            for (const line of ['-', '- ', '---', '***', '___', '==']) {
+                for (const gap of ['', '>\n']) {
+                    for (const pad of ['', indent])
+                        inputs.push(`> [!NOTE]\n${gap}> ${marker} ${first}\n> ${pad}${line}\n>\n> ${indent}body\n`);
+                }
+            }
+        }
+    }
+    for (const prefix of ['> ', '> > ', '> > > ']) {
+        const blank = `${prefix.trimEnd()}\n`;
+        for (const first of ['# title', 'para', '+ a', '1. a', '[^abc]:', '> q', '---']) {
+            for (const gap of ['', blank]) {
+                for (const tail of ['', `${blank}${prefix}text\n`, `${blank}${prefix}- item\n`])
+                    inputs.push(`${prefix}${first}\n${gap}${prefix}\r\n${tail}`);
+            }
+        }
+    }
+    return inputs;
 }
 
 describe('editor text operations compiled from Rust', () => {
@@ -56,8 +93,32 @@ describe('editor text operations compiled from Rust', () => {
     it('leaves an oversized input to the fallback and can still handle the next edit', () => {
         const text = 'x'.repeat(8 * 1024 * 1024 + 1);
         expect(rustMeasure(text, true)).toBeUndefined();
+        expect(rustFenceWidth(text, '~')).toBeUndefined();
         expect(analyzeText(text)).toEqual(original(() => analyzeText(text)));
         expect(rustMeasure('next', true)).toBeDefined();
+    });
+
+    it('computes the shortest safe code fence without changing its contents or source style', () => {
+        const writer = new ExportMarkdown();
+        for (const fenceChar of ['`', '~'] as const) {
+            const four = fenceChar.repeat(4);
+            for (const [text, width] of [
+                [`line\n${four}\nline`, 5],
+                [`\uFEFF${four}\u3000\n📝`, 5],
+                [`\u0085${four}\n${four}x\n${four} ${four}`, 3],
+                [`${'a'.repeat(256)}\n${four}\r\n\t`, 5],
+                [`\uD800\n${four}\n\uDFFF`, 5],
+            ] as const) {
+                expect(rustFenceWidth(text, fenceChar)).toBe(width);
+                for (const fenceLength of [3, 8]) {
+                    const meta = { type: 'fenced', lang: 'ts', fenceChar, fenceLength };
+                    const block = { name: 'code-block' as const, text, meta };
+                    const marker = fenceChar.repeat(Math.max(width, fenceLength));
+                    expect(writer.generate([block])).toBe(`${marker}ts\n${text}\n${marker}\n`);
+                    expect(writer.generate([block])).toBe(original(() => writer.generate([block])));
+                }
+            }
+        }
     });
 
     it('keeps literal runs independent across nested frames and WebAssembly memory growth', () => {
@@ -197,10 +258,14 @@ describe('editor text operations compiled from Rust', () => {
 
         for (const block of [
             '- [x] 写作📝\n  1. **复核**',
+            '- [ ] 多行📝\n  续行\n  - child\n    末行',
+            '> ## 说明\n>\n> - item\n>   续行',
+            '[^a]: 前文\n    续行\n\n    后文\n[^二]: 📝',
             '> [!TIP]\n> 中文提示',
             '| 甲 | 乙 |\n| :- | -: |\n| a\\|b | 记录 |',
             '```math\nx^2\n```',
             '[id]: https://example.org',
+            '[说明]: ../笔记.md#示例 "标题 📝"',
         ]) {
             const source = '# 草稿\n\n';
             let deferred = false;
@@ -256,7 +321,13 @@ describe('editor text operations compiled from Rust', () => {
             ['texMathGfm', '``` math \nx\n```'],
             ['githubAlerts', '> [!TIP]\n> **good**'],
             ['githubAlerts', '> [!TIP]\n> > nested'],
+            ['githubAlerts', '> [!TIP]\n> - first\n>   续行\n> - [x] done'],
+            ['githubAlerts', '> [!NOTE]\n> body\n>\n> 2. second\n> 3. third'],
             ['multilineBlockquote', '>>>\nline\nmore\n>>>'],
+            ['footnote', 'see [^📝]\n[^📝]: 首行\n    续行\n\n    第二段\n[^b]:\n\n尾'],
+            ['footnote', '[^id]:\n    中文\n    **bold**\n[^two]:next'],
+            ['footnote', '[^first]:\n[^second]:\n\n# next'],
+            ['footnote', '[^id]:\n\n    next\n\n\n    code'],
         ] as const;
         for (const [key, markdown] of examples) {
             for (const enabled of [true, false, true]) {
@@ -275,6 +346,24 @@ describe('editor text operations compiled from Rust', () => {
                 expect(state, markdown).toEqual(reference);
                 expect(new ExportMarkdown().generate(state)).toBe(new ExportMarkdown().generate(reference));
             }
+        }
+    });
+
+    it('keeps local reference definitions raw, in source order, including duplicate labels', () => {
+        const definitions = [
+            '[说明]: ../笔记.md#示例 "标题 📝"',
+            '[local]: ./docs/page.md',
+            '[local]: #second "other"',
+            '[remote]: https://example.org/a?q=1&b=2 "Title"',
+        ];
+        const markdown = definitions.join('\n');
+        const spans = rustBlockSpans(markdown)!;
+        expect(stateFromBlockSpans(markdown, spans)).toEqual(definitions.map(text => ({ name: 'paragraph', text })));
+        const parser = new MarkdownToState({ githubAlerts: true, footnote: true });
+        expect(parser.generate(markdown)).toEqual(original(() => parser.generate(markdown)));
+        for (const text of ['[a]: ../x.md "open', '[a]: ../has spaces.md', '[a]: ../x.md\n    "title"']) {
+            expect(rustBlockSpans(text)).toBeUndefined();
+            expect(parser.generate(text)).toEqual(original(() => parser.generate(text)));
         }
     });
 
@@ -345,8 +434,183 @@ describe('editor text operations compiled from Rust', () => {
         }
     });
 
+    it('keeps wrapped lines inside the correct list item before and after task splits', () => {
+        for (const markdown of [
+            '- first\n  second\n  third\n- next',
+            '1) parent\n   before\n   - child\n     续行📝\n2) last',
+            '12. [x] 📝\n    续行\n    - child\n      末尾\n13. next',
+            '* first\n  **line**\n\n* [X] second\n  [link](path)\n\n* third',
+            '# 题\n\n- [ ] 未完成\n  👨‍👩‍👧‍👦\n  - [x] 已完成\n    note\n\n尾',
+        ]) {
+            const spans = rustBlockSpans(markdown);
+            expect(spans, markdown).toBeDefined();
+            const decoded = stateFromBlockSpans(markdown, spans!);
+            for (const fancyLists of [true, false]) {
+                const parser = new MarkdownToState({ fancyLists });
+                const reference = original(() => parser.generate(markdown));
+                expect(decoded, markdown).toEqual(reference);
+                expect(new ExportMarkdown().generate(parser.generate(markdown))).toBe(new ExportMarkdown().generate(reference));
+            }
+        }
+    });
+
+    it('keeps quoted list continuations, literal fences and task tables stable across parser paths', () => {
+        const inputs: string[] = [];
+        for (const marker of ['a.', '(i)', '2.', '007.', '#.']) {
+            for (const prefix of ['> ', '> - > ', '> 1. > ', '> [!NOTE]\n> ']) {
+                for (const tail of ['\n> tail', '\n[^b]: end', '\n>    ## 标题\n\n尾', '\n> 1. [x] task', '\n\n    separate code'])
+                    inputs.push(`${prefix}${marker} text\n续行 📝${tail}`);
+            }
+        }
+        for (const quote of ['>>>\n\n>>>', '>>>\nline\n>>>', 'text\n\n>>>\n😀\n>>>']) {
+            for (const tail of ['\n[^a]: A\n[^b]: B', '\n[a]: /a', '\n    code', '\n\n[^]:B'])
+                inputs.push(quote + tail);
+        }
+        for (const marker of ['-', '1.', '123)']) {
+            const indent = ' '.repeat(marker.length + 1);
+            for (const header of ['商品', '[x] a', ''])
+                inputs.push(`${marker} [x] ${header} | 库存 |\n${indent}| ---- | ---- |\n${indent}| 纸 | 12 |`);
+        }
+
+        for (const fancyLists of [true, false]) {
+            for (const multilineBlockquote of [true, false]) {
+                const parser = new MarkdownToState({ fancyLists, multilineBlockquote, githubAlerts: true, footnote: true });
+                const writer = new ExportMarkdown({ fancyLists });
+                for (const input of inputs) {
+                    const context = JSON.stringify({ fancyLists, multilineBlockquote, input });
+                    checkRoundTrip(parser, writer, input, context);
+                }
+            }
+        }
+    });
+
+    it.each([1, 2, 3, 4, 'dfm', 'tab'])('keeps alert and quote boundaries with %s list indentation', (listIndentation) => {
+        const inputs = alertBoundaryInputs();
+        for (const fancyLists of [true, false]) {
+            const parser = new MarkdownToState({ fancyLists, multilineBlockquote: true, githubAlerts: true, footnote: true });
+            const writer = new ExportMarkdown({ listIndentation, fancyLists });
+            for (const input of inputs)
+                checkRoundTrip(parser, writer, input, JSON.stringify({ listIndentation, fancyLists, input }));
+        }
+    });
+
+    it('rejects a partial footnote index and defers a nested body to the entire lexer', () => {
+        const options = { footnote: true };
+        const text = '[^📝]: first\n    more\n\n    second';
+        const spans = rustBlockSpans(text, options)!;
+        expect(spans.length).toBe(12);
+        for (let i = 3; i < spans.length; i++) {
+            const damaged = spans.slice();
+            damaged[i] = 0xFFFFFFFF;
+            expect(stateFromBlockSpans(text, damaged)).toBeUndefined();
+            expect(stateFromBlockSpans(text, spans.slice(0, i))).toBeUndefined();
+        }
+        const parser = new MarkdownToState(options);
+        for (const body of ['- list', '> quote', '## title', 'a\n\n    [^inner]: text', 'first\n    ---']) {
+            const markdown = `# title\n\n[^a]: ${body}\n\nsuffix`;
+            expect(rustBlockSpans(markdown, options)).toBeUndefined();
+            expect(parser.generate(markdown)).toEqual(original(() => parser.generate(markdown)));
+        }
+    });
+
+    it('preserves section breaks, numbering, and nested lists in explicit quotes', () => {
+        const parser = new MarkdownToState({ footnote: true, githubAlerts: true, fancyLists: true });
+        for (const markdown of [
+            '> ## 标题📝\n>\n> text\n> second\n>\n> - first\n>   more\n>   - inner\n> - last',
+            '> 2. second\n> 3. third\n>\n> fourth',
+            '> - first\n>\n> - [ ] task\n>   continued\n>\n> - [x] done',
+            '- foo\n- > bar\n- baz',
+            '1. > 📝\n2. plain',
+            '> first\ncontinuation\n> last\n\nend',
+            '- [x] first\nsecond\n  third\n- next',
+            '- a\n  more\n  - sublist\n\n> text\nsecond\n\n[^n]: footnote',
+        ]) {
+            const spans = rustBlockSpans(markdown, { footnote: true, githubAlerts: true, fancyLists: true });
+            expect(spans, markdown).toBeDefined();
+            const expected = original(() => parser.generate(markdown));
+            expect(stateFromBlockSpans(markdown, spans!), markdown).toEqual(expected);
+            expect(new ExportMarkdown().generate(parser.generate(markdown))).toBe(new ExportMarkdown().generate(expected));
+        }
+        // The alert marker already starts a paragraph. "2." cannot interrupt it.
+        const ambiguous = '> [!NOTE]\n> 2. text\n> 3. more';
+        expect(rustBlockSpans(ambiguous, { githubAlerts: true })).toBeUndefined();
+        expect(parser.generate(ambiguous)).toEqual(original(() => parser.generate(ambiguous)));
+    });
+
+    it('indexes empty and loose list items without moving blanks between levels', () => {
+        const inputs = [
+            '-',
+            '- foo\n- \n- bar',
+            '- foo\n-\n- bar',
+            '📝\n\n02. a\n03.\n04. \n05. b',
+            '- a\n   \n- b',
+            '- a\n  - b\n\n  - c\n- d',
+            '- a\n  - b\n  \n  - c\n\n- d',
+            '- a\n  - b\n    - c\n   \n    - d\n  - e\n- f',
+            '> - a\n> - \n> - 📝',
+            '> [!NOTE]\n> - a\n>   - b\n>\n>   - c\n> - d',
+            '- one\n+ two',
+            '1. x\n2) y',
+            '- a\n+ b\n* c\n1. d\n2) e',
+            '- [x] task\n- b\n+ c\n\n+ d',
+        ];
+        for (const enabled of [false, true]) {
+            const options = { fancyLists: enabled, footnote: enabled, githubAlerts: true };
+            const parser = new MarkdownToState(options);
+            const writer = new ExportMarkdown({ listIndentation: 1, fancyLists: enabled });
+            for (const input of inputs) {
+                const spans = rustBlockSpans(input, options);
+                expect(spans, input).toBeDefined();
+                expect(stateFromBlockSpans(input, spans!), input).toEqual(original(() => parser.generate(input)));
+                checkRoundTrip(parser, writer, input, input);
+            }
+        }
+    });
+
+    it('keeps sibling boundaries and empty markers intact through partial edits', () => {
+        const parser = new MarkdownToState();
+        const writer = new ExportMarkdown();
+        for (const input of [
+            '- first\n-\n- next\n+ last',
+            '1. 📝\n2.\n3. tail',
+            '- a\n  - b\n   \n  - c\n- d',
+            '-\n\n\n-',
+            '- \n  more\n- b',
+            '- a\n  -',
+        ]) {
+            for (let i = 0; i <= input.length; i++) {
+                const prefix = input.slice(0, i);
+                const state = parser.generate(prefix);
+                const reference = original(() => parser.generate(prefix));
+                expect(state, prefix).toEqual(reference);
+                expect(writer.generate(state), prefix).toBe(original(() => writer.generate(reference)));
+            }
+        }
+        expect(rustBlockSpans('-\n\n\n-')).toBeUndefined();
+        expect(parser.generate('-\n\n\n-').map(block => block.name)).toEqual(['bullet-list', 'bullet-list']);
+    });
+
+    it('rejects forged empty items, blank separators and adjacent equal delimiters', () => {
+        const index = (text: string) => rustBlockSpans(text)!.slice();
+        expect(stateFromBlockSpans('- a\n- b', index('- a\n+ b'))).toBeUndefined();
+        expect(stateFromBlockSpans('1. a\n2. b', index('1. a\n2) b'))).toBeUndefined();
+        expect(stateFromBlockSpans('- a\nx\n- b', index('- a\n \n- b'))).toBeUndefined();
+        expect(stateFromBlockSpans('- a\n+x\n- b', index('- a\n+ \n- b'))).toBeUndefined();
+        const nested = '- a\n  - b\n  \n  - c\n- d';
+        expect(stateFromBlockSpans(nested.replace('  \n', ' z\n'), index(nested))).toBeUndefined();
+    });
+
     it('requires an intact child index before accepting a list or table', () => {
-        for (const markdown of ['- first\n- [X] second', '1. title\n   - child\n   - item\n2. tail', '| a | b |\n| --- | --- |\n| c | d |']) {
+        for (const markdown of [
+            '- first\n- [X] second',
+            '- a\n-\n- b',
+            '- a\n  - b\n  \n  - c\n- d',
+            '1. title\n   - child\n   - item\n2. tail',
+            '12. title\n    second\n    - child\n      third\n13. tail',
+            '> ## title\n>\n> intro\n>\n> - first\n>   more\n>   - child\n> - second',
+            '> 1. one\n>\n> 2. two',
+            '| a | b |\n| --- | --- |\n| c | d |',
+        ]) {
             const spans = rustBlockSpans(markdown)!.slice();
             expect(stateFromBlockSpans(markdown, spans)).toBeDefined();
             for (let i = 3; i < spans.length; i += 3) {
@@ -374,6 +638,26 @@ describe('editor text operations compiled from Rust', () => {
             [0, 2, 0, 4, 6, 2],
         ]) {
             expect(stateFromBlockSpans(text, Uint32Array.from(spans))).toBeUndefined();
+        }
+    });
+
+    it('defers lazy list lines that expose a block boundary inside the previous line', () => {
+        const parser = new MarkdownToState({ footnote: true, fancyLists: true });
+        for (const text of [
+            '10. list\n    x: \\*\nfoo <!ELEMENT br EMPTY>\nbaz\n10. next',
+            '10. list\n    x: \\*\nfoo <!E*NT br EMPTY>\nbaz\n10. next',
+            '123456789. **b**\n           ~~a~~\n******foo******\n_(_foo)\n\n123456789. tail',
+            '1) ![foo *bar*]\n   abc 中文🎵\na------\n😀\n   abc',
+            '1) ![foo*r*]\n   abc 中文🎵\na------\n😀\n   abc',
+            '- 😀\n*````\n[q][ref]\n中文',
+            '007. [ ] [id](file)\n     **b**\nfoo _____\n[link](\\(foo\\))\n\n007. tail',
+            '10. [ ] text\n    <b>hello</b>\nfoo ***\n🔥\n\n# End',
+            '10. [ ] text\n    <b>hello</b>\nfoo ***\n🔥\n\n#  End',
+            '1) ⏱️word\n   [q][ref]\nfoo <!--> foo -->\nabc\n\nend',
+            '- a\n📝***\nnext\n- end',
+        ]) {
+            expect(rustBlockSpans(text, { footnote: true, fancyLists: true }), text).toBeUndefined();
+            expect(parser.generate(text)).toEqual(original(() => parser.generate(text)));
         }
     });
 });

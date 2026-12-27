@@ -234,6 +234,39 @@ describe('gitHub Alerts compatibility', () => {
         expect(root.querySelector('li')?.textContent).toBe('item');
     });
 
+    it.each([
+        ['<u>', 'html-block'],
+        ['(i) ordered', 'order-list'],
+        ['---', 'thematic-break'],
+    ])('preserves the quoted separator before %s', (text, name) => {
+        const reader = new MarkdownToState({ githubAlerts: true, fancyLists: true });
+        const before = reader.generate(`> [!CAUTION]\n>\n> ${text}\n>\n> tail\n`);
+        expect(before[0]).toMatchObject({
+            name: 'github-alert',
+            meta: { blankLineAfterMarker: true },
+            children: [{ name }, { name: 'paragraph', text: 'tail' }],
+        });
+        const saved = new StateToMarkdown({ fancyLists: true }).generate(before);
+        expect(reader.generate(saved)).toEqual(before);
+    });
+
+    it.each(GITHUB_ALERT_TYPES)('keeps the %s separator stable when switching rendering off and on', (type) => {
+        const enabled = new MarkdownToState({ githubAlerts: true });
+        const disabled = new MarkdownToState({ githubAlerts: false });
+        const writer = new StateToMarkdown();
+        for (const gap of ['', '>\n']) {
+            const source = `> [!${type}]\n${gap}> **Body**\n`;
+            const alert = enabled.generate(source);
+            expect(alert[0]).toMatchObject({ name: 'github-alert', children: [{ name: 'paragraph', text: '**Body**' }] });
+            const saved = writer.generate(alert);
+            expect(saved).toBe(source);
+            const quote = disabled.generate(saved);
+            expect(quote[0].name).toBe('block-quote');
+            expect(writer.generate(quote)).toBe(source);
+            expect(enabled.generate(writer.generate(quote))).toEqual(alert);
+        }
+    });
+
     it('does not interpret a GitLab fenced quote as an alert', () => {
         const html = renderToStaticHTML('>>>\n[!NOTE]\nBody\n>>>', { githubAlerts: true, multilineBlockquote: true });
         expect(html).not.toContain('markdown-alert');

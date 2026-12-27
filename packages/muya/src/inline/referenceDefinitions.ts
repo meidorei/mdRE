@@ -47,21 +47,25 @@ export class ReferenceDefinitionIndex {
             return this._labels;
 
         const labels = new Map();
-        const stack: Iterator<TState>[] = [state[Symbol.iterator]()];
+        // Only keep a position per nesting level. A long run of prose needs
+        // neither an iterator result nor a definition parse per paragraph.
+        const stack = [{ nodes: state, index: 0 }];
         while (stack.length) {
-            const next = stack[stack.length - 1].next();
-            if (next.done) {
+            const frame = stack[stack.length - 1];
+            if (frame.index === frame.nodes.length) {
                 stack.pop();
                 continue;
             }
-            const state = next.value;
-            if (state.name === 'paragraph') {
-                const { label, info } = read(state);
+            const node = frame.nodes[frame.index++];
+            if (node.name === 'paragraph') {
+                if (!node.text.includes('['))
+                    continue;
+                const { label, info } = read(node);
                 if (label && info && !labels.has(label))
                     labels.set(label, info);
             }
-            else if ('children' in state && Array.isArray(state.children)) {
-                stack.push(state.children[Symbol.iterator]());
+            else if ('children' in node && Array.isArray(node.children)) {
+                stack.push({ nodes: node.children, index: 0 });
             }
         }
 

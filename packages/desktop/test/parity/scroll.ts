@@ -1,7 +1,8 @@
 // Compare identical table documents and scroll distances on an idle desktop.
-// tsx test/parity/scroll.ts <external dir> <electron.exe> <mdre.exe> [rounds] [refresh Hz]
+// tsx test/parity/scroll.ts <external dir> <baseline.exe> <mdre.exe> [rounds] [refresh Hz] [--tauri-baseline]
 import { strict as assert } from 'node:assert'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
@@ -62,28 +63,34 @@ const summarize = (values: number[], refreshHz: number) => {
   }
 }
 
-type Edition = 'electron' | 'tauri'
+type Edition = 'electron' | 'baseline' | 'tauri'
 type Trial = { edition: Edition; round: number } & Awaited<ReturnType<typeof measure>>
 
 const run = async() => {
-  const [dir, electron, tauri, runs, rate] = process.argv.slice(2)
+  const [dir, before, tauri, runs, rate, mode] = process.argv.slice(2)
+  assert(mode === undefined || mode === '--tauri-baseline')
+  const baseline: Edition = mode ? 'baseline' : 'electron'
   const rounds = Number(runs ?? 10)
   const refreshHz = Number(rate ?? 60)
-  assert(isAbsolute(dir) && isAbsolute(electron) && isAbsolute(tauri))
+  assert(isAbsolute(dir) && isAbsolute(before) && isAbsolute(tauri))
   const local = relative(resolve('../..'), dir)
   assert(isAbsolute(local) || local.startsWith('..' + sep))
   assert(Number.isInteger(rounds) && rounds > 0 && Number.isFinite(refreshHz) && refreshHz > 0)
   mkdirSync(dir, { recursive: true })
   const root = mkdtempSync(join(dir, 'scroll-pair-'))
   console.log(root)
+  const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
+  const hashes = { [baseline]: sha256(before), tauri: sha256(tauri) }
+  writeFileSync(join(root, 'programs.json'), JSON.stringify(hashes, null, 2))
   const samples: Trial[] = []
   for (let round = 0; round < rounds; round++) {
-    const order: Edition[] = round % 2 ? ['tauri', 'electron'] : ['electron', 'tauri']
+    const order: Edition[] = round % 2 ? ['tauri', baseline] : [baseline, 'tauri']
     for (const edition of order) {
       const folder = join(root, edition + '-' + round)
       const profile = join(folder, 'profile')
       mkdirSync(profile, { recursive: true })
-      if (edition === 'tauri') markWindowsProfile(profile)
+      const runtime = edition === 'electron' ? 'electron' : 'tauri'
+      if (runtime === 'tauri') markWindowsProfile(profile)
       writeFileSync(join(profile, 'preferences.json'), JSON.stringify({
         language: 'zh-CN', autoSave: false, openFilesInNewWindow: false, startUpAction: 'restoreAll'
       }))
@@ -91,10 +98,10 @@ const run = async() => {
       const large = join(folder, 'large.md')
       writeFileSync(small, 'Small document\n\n'.repeat(1000))
       writeFileSync(large, tableDocument())
-      const exe = edition === 'tauri' ? tauri : electron
-      const initial = await startPortable(exe, edition, profile)
+      const exe = edition === 'tauri' ? tauri : before
+      const initial = await startPortable(exe, runtime, profile)
       await initial.close()
-      const host = await startPortable(exe, edition, profile)
+      const host = await startPortable(exe, runtime, profile)
       try {
         const result = await measure(host.page, small, large)
         assert.deepEqual([result.size[0], result.size[1], result.size[4]], [1200, 802, 1.5])
@@ -126,7 +133,7 @@ const run = async() => {
   }
   const report = {
     refreshHz, steps: samples[0].steps, size: samples[0].size,
-    electron: summary('electron'), tauri: summary('tauri')
+    [baseline]: summary(baseline), tauri: summary('tauri')
   }
   writeFileSync(join(root, 'summary.json'), JSON.stringify(report, null, 2))
   console.log('PASS', samples.length * 1200, 'scroll samples in matched windows')

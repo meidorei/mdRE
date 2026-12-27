@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Muya } from '../muya';
 
 // Regression coverage for PR-15: re-introduces marktext's TOC API as a
@@ -56,6 +56,18 @@ describe('muya.getTOC()', () => {
     it('returns [] for an empty document', () => {
         const muya = bootMuya('');
         expect(muya.getTOC()).toEqual([]);
+    });
+
+    it('only collects reference definitions for an outline with headings', () => {
+        const muya = bootMuya('[label][ref]\n\n[ref]: /article');
+        const collect = vi.spyOn(muya.editor.inlineEngine, 'collectReferenceDefinitions');
+        expect(muya.getTOC()).toEqual([]);
+        expect(collect).not.toHaveBeenCalled();
+
+        muya.setContent('# [label][ref]\n\n## [other][ref]\n\n[ref]: /other');
+        collect.mockClear();
+        expect(muya.getTOC().map(item => item.content)).toEqual(['label', 'other']);
+        expect(collect).toHaveBeenCalledTimes(1);
     });
 
     it('extracts a single atx h1', () => {

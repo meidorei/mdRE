@@ -55,7 +55,7 @@ test('editing a nested link updates parsing and survives undo/redo (#5979)', asy
     await page.evaluate((source) => {
         const muya = window.muya!;
         muya.setContent(source);
-        const block = muya.editor.scrollPage!.firstChild!.firstContentInDescendant()!;
+        const block = window.__e2e!.firstContentAt(0);
         muya.editor.selection.setSelection({
             kind: 'text' as import('@muyajs/core').SelectionType.TEXT,
             anchor: { path: block.path, offset: 7 },

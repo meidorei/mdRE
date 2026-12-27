@@ -20,21 +20,33 @@ fn indented(line: &str) -> bool {
         .is_some_and(|text| !text.trim_matches(' ').is_empty())
 }
 
-// Single-line definitions. Titles, escapes, footnotes, relative destinations
-// and multiline labels still need the complete reference lexer.
+// The original text remains a paragraph. Do not resolve or normalize a path
+// here: the transaction's reference collector handles labels and URLs.
 fn reference(line: &str) -> bool {
     let Some((label, target)) = line.strip_prefix('[').and_then(|s| s.split_once("]: ")) else {
         return false;
     };
+    let path = if let Some((path, title)) = target.split_once(' ') {
+        // Titles on another line, escapes and other delimiters need the lexer.
+        let Some(title) = title.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
+            return false;
+        };
+        if title.contains(['"', '\\']) {
+            return false;
+        }
+        path
+    } else {
+        target
+    };
     !label.is_empty()
-        && label.len() <= 999
+        && label.encode_utf16().count() <= 999
         && label
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-        && (target.starts_with("https://") || target.starts_with("http://"))
-        && target
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b".-_/+%?&=#~:".contains(&c))
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+        && path.contains(['.', '/', '#'])
+        && path
+            .chars()
+            .all(|c| c.is_alphanumeric() || ".-_/+%?&=#~:".contains(c))
 }
 
 fn html_tag(line: &str) -> Option<&str> {
@@ -164,6 +176,10 @@ mod tests {
                 "[a]: https://example.org\n[b]: http://localhost/",
                 REFERENCES,
             ),
+            (
+                "[说明]: ../笔记.md#示例 \"标题 📝\"\n[b]: ./file.md",
+                REFERENCES,
+            ),
             ("<div>\n**hello**\n</div>", HTML),
             ("  * *   *", RULE),
         ] {
@@ -176,6 +192,9 @@ mod tests {
             "    text\nmore",
             "- list\n\n    continuation",
             "[a]: https://example.org\n  \"title\"",
+            "[a]: ../note.md \"incomplete",
+            "[a]: ../note.md \"escaped\\\"title\"",
+            "[a]: ../has spaces.md",
             "[^a]: https://example.org",
             "<div>\n\n</div>",
             "<pre>\nabc\n</pre>",

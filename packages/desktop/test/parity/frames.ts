@@ -55,6 +55,8 @@ const measure = async(
       assert.equal(await page.locator('.mu-container h1').first().textContent(), '# Hello')
     }
     await record('initial')
+    const { bounds: initialBounds, pixels: initialPixels } = await nativeBounds(pid)
+    console.log(titleBarStyle, edition, 'initial outer bounds', initialBounds)
     await nativeBounds(pid, { x: 32, y: 32, width: 970, height: 628 })
     await record('resized')
     await page.evaluate(() => window.electron.windowControl.maximize())
@@ -102,10 +104,46 @@ const measure = async(
     assert.deepEqual(frames.fullscreenLight, frames.fullscreen)
     assert.deepEqual(frames.exit, frames.resized)
     writeFileSync(join(dir, edition + '-' + titleBarStyle + '.json'), JSON.stringify(frames, null, 2))
-    return frames
+    return { frames, initialBounds, initialPixels }
   } finally {
     await host.close()
   }
+}
+
+// Two adjacent physical sizes may share the same rounded session bounds.
+// Resize the disposable window to an odd width and restore it twice.
+const verifyRestoredFrame = async(
+  dir: string, exe: string, titleBarStyle: 'custom' | 'native', note: string
+) => {
+  const profile = join(dir, 'restore-' + titleBarStyle)
+  mkdirSync(profile)
+  markWindowsProfile(profile)
+  writeFileSync(join(profile, 'preferences.json'), JSON.stringify({
+    titleBarStyle, startUpAction: 'restoreAll', language: 'zh-CN', theme: 'light', followSystemTheme: false
+  }))
+  type Frame = Pick<Awaited<ReturnType<typeof nativeBounds>>, 'bounds' | 'pixels'>
+  const samples: Array<Frame & { layout: Awaited<ReturnType<typeof layout>> }> = []
+  for (let i = 0; i < 3; i++) {
+    const host = await startPortable(exe, 'tauri', profile, i ? [] : [note])
+    try {
+      const { page, child } = host
+      const pid = child.pid
+      assert(pid)
+      await page.locator('.mu-container h1').first().waitFor()
+      if (!i) await nativeBounds(pid, { x: 39, y: 43, width: 901, height: 605 })
+      await delay(550)
+      const { bounds, pixels } = await nativeBounds(pid)
+      const current = { bounds, pixels, layout: await layout(page) }
+      assert.equal(await page.locator('.mu-container h1').first().textContent(), '# Hello')
+      if (i) assert.deepEqual(current, samples[0])
+      else assert.deepEqual(bounds, { x: 39, y: 43, width: 901, height: 605 })
+      samples.push(current)
+      writeFileSync(join(dir, 'restored-' + titleBarStyle + '.json'), JSON.stringify(samples, null, 2))
+    } finally {
+      await host.close()
+    }
+  }
+  console.log('PASS', titleBarStyle, 'restored physical bounds and layout twice', samples[0].pixels)
 }
 
 const run = async() => {
@@ -121,6 +159,7 @@ const run = async() => {
     const oldFrame = await measure(dir, electron, 'electron', style, note)
     const newFrame = await measure(dir, tauri, 'tauri', style, note)
     assert.deepEqual(newFrame, oldFrame)
+    await verifyRestoredFrame(dir, tauri, style, note)
   }
   console.log('PASS identical layouts in twelve window states with both title bars')
 }

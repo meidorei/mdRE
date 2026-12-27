@@ -3,8 +3,76 @@ import { strict as assert } from 'node:assert'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { launchWindows, markWindowsProfile } from './webview'
-import { state, until } from './editor'
+import type { CDPSession, Page } from 'playwright'
+import type CodeMirror from 'codemirror'
+import { emulatedRatio, launchWindows, markWindowsProfile } from './webview'
+import { openBenchmarkFile, settle, state, until } from './editor'
+
+// A remote connection can resize the desktop and change the pixel ratio
+// independently. Change only the test page, leaving Windows settings alone.
+const resizeWhileEditing = async(page: Page, cdp: CDPSession, file: string): Promise<void> => {
+  const native = await page.evaluate(() => devicePixelRatio)
+  const original = '# 窗口\n\n段落 📝\n\n' + '改变视口宽度时重新折行。'.repeat(24) + '\n'
+  const richText = original.replace('段落 📝', '段落 📝 保留选择')
+  const both = richText.replace('# 窗口', '# 窗口 源码修改')
+  writeFileSync(file, original)
+  await openBenchmarkFile(page, file)
+  await until(page, 'open scale sample', s => s.name === file && !s.dirty && s.text === original)
+
+  const source = page.locator('.source-code .CodeMirror')
+  const checkSelection = async(mode: 'wysiwyg' | 'source'): Promise<void> => {
+    for (let n = 0; n < 4; n++) await page.keyboard.press('Shift+ArrowLeft')
+    for (const [width, height, scale] of [[1120, 790, 1], [824, 586, 1.5], [1120, 790, 1.5], [824, 586, 1]]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false })
+      await settle(page)
+      const screen = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio, document.hasFocus()])
+      assert.deepEqual(screen, [width, height, emulatedRatio(native, scale), true])
+      const current = await state(page)
+      assert.equal(current.name, file)
+      assert.equal(current.dirty, true)
+      if (mode === 'wysiwyg') {
+        assert.equal(await page.evaluate(() => document.getSelection()?.toString()), '保留选择')
+        assert.equal(current.text, richText)
+      } else {
+        const sample = await source.evaluate((el: HTMLElement & { CodeMirror: CodeMirror.Editor }) =>
+          [el.CodeMirror.getSelection(), el.CodeMirror.getValue()])
+        assert.deepEqual(sample, ['源码修改', both])
+      }
+      assert.equal(readFileSync(file, 'utf8'), original)
+    }
+    await cdp.send('Emulation.clearDeviceMetricsOverride')
+    await settle(page)
+    assert.equal(await page.evaluate(() => devicePixelRatio), native)
+  }
+
+  await page.locator('.mu-editor .mu-paragraph-content').filter({ hasText: '段落 📝' }).click()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(' 保留选择')
+  await until(page, 'unsaved paragraph before resizing', s => s.dirty && s.text === richText)
+  await checkSelection('wysiwyg')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Control+z')
+  await until(page, 'undo after resizing', s => s.text === original)
+  await page.keyboard.press('Control+y')
+  await until(page, 'redo after resizing', s => s.dirty && s.text === richText)
+
+  await page.keyboard.press('Control+e')
+  await source.locator('.CodeMirror-lines').click()
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(' 源码修改')
+  await checkSelection('source')
+  await page.keyboard.press('Control+e')
+  await source.waitFor({ state: 'detached' })
+  await until(page, 'both edits after resizing', s => s.dirty && s.text === both)
+  await page.keyboard.press('Control+s')
+  await until(page, 'save after resizing', s => !s.dirty && s.text === both)
+  assert.equal(readFileSync(file, 'utf8'), both)
+  await page.keyboard.press('Control+w')
+  await until(page, 'close scale sample', s => !s.tabs.includes(file))
+  await openBenchmarkFile(page, file)
+  await until(page, 'reopen scale sample', s => s.name === file && !s.dirty && s.text === both)
+}
 
 const main = async() => {
   const [output, exe] = process.argv.slice(2)
@@ -121,6 +189,7 @@ const main = async() => {
       await until(page, 'remove ' + suffix + ' in one keystroke', s => s.text === 'external\n')
       assert.equal(await first.innerText(), 'external')
     }
+    await resizeWhileEditing(page, cdp, join(root, '缩放.md'))
     assert.deepEqual(errors, [])
     await cdp.detach()
   } finally {

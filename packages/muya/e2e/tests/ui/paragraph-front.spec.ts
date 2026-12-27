@@ -14,7 +14,7 @@ import { editor, floats } from '../helpers/selectors';
  * 0 ms timeout) shows + renders the menu. Resolving once the first
  * `.turn-into-item` is visible proves the menu rendered its submenu.
  */
-async function openFrontMenu(page: Page, selector = editor.paragraph): Promise<void> {
+async function openFrontMenu(page: Page, selector: string = editor.paragraph): Promise<void> {
     const para = page.locator(selector).first();
     const box = await para.boundingBox();
     if (!box)

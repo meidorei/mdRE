@@ -1,3 +1,6 @@
+mod pixels;
+
+use self::pixels::PixelBounds;
 use crate::desktop::Host;
 use mdre::storage::Result;
 use serde_json::{Value, json};
@@ -20,7 +23,7 @@ pub struct PendingLayout {
 #[derive(Default)]
 struct Geometry {
     maximized: bool,
-    normal: Option<(Value, Option<String>)>,
+    normal: Option<(PixelBounds, Option<String>)>,
 }
 
 impl PendingLayout {
@@ -38,8 +41,7 @@ impl PendingLayout {
                 let mut changed = state["maximized"] != next.maximized;
                 state["maximized"] = json!(next.maximized);
                 if let Some((bounds, display)) = next.normal {
-                    changed |= state["normalBounds"] != bounds;
-                    state["normalBounds"] = bounds;
+                    changed |= bounds.record(state);
                     if let Some(display) = display {
                         changed |= state["displayId"] != display;
                         state["displayId"] = Value::String(display);
@@ -88,6 +90,35 @@ fn queue_layout(window: &WebviewWindow, change: impl FnOnce(&mut PendingLayout))
             host.report_storage_error(&label);
         }
     });
+}
+
+fn record_activation(window: &WebviewWindow) {
+    queue_layout(window, |pending| {
+        pending.activated = Some((window.label().to_owned(), mdre::storage::now()));
+    });
+}
+
+pub fn focus(window: &WebviewWindow) -> Result<()> {
+    use ::windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    window.set_focus().map_err(|e| e.to_string())?;
+    if window.label().starts_with("editor-") {
+        // WebView2 may already have focus before our listener is attached.
+        // Check the top-level window on the UI thread after Show/SetFocus.
+        // A delayed request must never displace the actual foreground editor.
+        let target = window.clone();
+        window
+            .run_on_main_thread(move || {
+                if let Ok(hwnd) = target.hwnd()
+                    // SAFETY: GetForegroundWindow takes no pointers. We only compare handles.
+                    && hwnd == unsafe { GetForegroundWindow() }
+                {
+                    record_activation(&target);
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn dark_mode() -> bool {
@@ -178,7 +209,7 @@ fn theme_background(theme: &str) -> tauri::window::Color {
 pub fn create(app: &AppHandle, label: &str, kind: &str) -> Result<()> {
     if let Some(window) = app.get_webview_window(label) {
         let _ = window.unminimize();
-        window.set_focus().map_err(|e| e.to_string())?;
+        focus(&window)?;
         if let Some(tab) = kind.strip_prefix("settings/") {
             app.state::<Host>()
                 .event(label, "settings::change-tab", json!([tab]));
@@ -209,8 +240,12 @@ pub fn create(app: &AppHandle, label: &str, kind: &str) -> Result<()> {
         .minimizable(editor)
         .min_inner_size(if editor { 550.0 } else { 450.0 }, 350.0)
         .inner_size(
-            if editor { 1200.0 } else { SETTINGS_WIDTH },
-            if editor { 800.0 } else { SETTINGS_HEIGHT },
+            if editor { EDITOR_WIDTH } else { SETTINGS_WIDTH },
+            if editor {
+                EDITOR_HEIGHT
+            } else {
+                SETTINGS_HEIGHT
+            },
         )
         .visible(false)
         .disable_drag_drop_handler()
@@ -250,7 +285,8 @@ pub fn create(app: &AppHandle, label: &str, kind: &str) -> Result<()> {
         None
     };
     if let Some(frame) = &fitted {
-        builder = builder.position(frame.x, frame.y);
+        let p = frame.pixels;
+        builder = builder.position(f64::from(p.x) / p.scale, f64::from(p.y) / p.scale);
     } else if !editor && let Some((x, y, width, height)) = preferences_bounds(app, native) {
         builder = builder.position(x, y).inner_size(width, height);
     } else {
@@ -284,8 +320,7 @@ pub fn create(app: &AppHandle, label: &str, kind: &str) -> Result<()> {
         frame.apply(&window)?;
         let mut session = host.session();
         let state = &mut session.editor_mut(label)?.data.geometry;
-        state["normalBounds"] = json!({"x":frame.x.round() as i32,"y":frame.y.round() as i32,
-            "width":frame.width.round() as u32,"height":frame.height.round() as u32});
+        frame.pixels.record(state);
         state["displayId"] = json!(frame.display);
     }
     crate::webview::configure(&window)?;
@@ -319,9 +354,7 @@ pub fn create(app: &AppHandle, label: &str, kind: &str) -> Result<()> {
             }
             WindowEvent::Focused(focused) => {
                 if *focused && editor {
-                    queue_layout(&target, |pending| {
-                        pending.activated = Some((label.to_owned(), mdre::storage::now()));
-                    });
+                    record_activation(&target);
                 }
                 host.event(
                     label,
@@ -341,17 +374,19 @@ pub fn create(app: &AppHandle, label: &str, kind: &str) -> Result<()> {
                     && let (Ok(pos), Ok(size)) = (target.outer_position(), target.outer_size())
                 {
                     let scale = target.scale_factor().unwrap_or(1.0);
-                    let p = pos.to_logical::<i32>(scale);
-                    let s = size.to_logical::<u32>(scale);
+                    let bounds = PixelBounds {
+                        scale,
+                        x: pos.x,
+                        y: pos.y,
+                        width: size.width,
+                        height: size.height,
+                    };
                     let display = target
                         .current_monitor()
                         .ok()
                         .flatten()
                         .and_then(|m| m.name().cloned());
-                    Some((
-                        json!({"x":p.x,"y":p.y,"width":s.width,"height":s.height}),
-                        display,
-                    ))
+                    Some((bounds, display))
                 } else {
                     None
                 };
@@ -412,7 +447,7 @@ pub fn reveal(window: &WebviewWindow) -> Result<()> {
         window.maximize().map_err(|e| e.to_string())?;
     }
     window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
+    focus(window)
 }
 
 pub fn control(win: &WebviewWindow, channel: &str, flag: bool) -> Result<()> {
@@ -468,11 +503,7 @@ pub fn control(win: &WebviewWindow, channel: &str, flag: bool) -> Result<()> {
 }
 
 struct Frame {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    scale: f64,
+    pixels: PixelBounds,
     display: String,
 }
 
@@ -498,17 +529,13 @@ fn set_outer_bounds(window: &WebviewWindow, x: i32, y: i32, width: i32, height: 
 
 impl Frame {
     fn apply(&self, window: &WebviewWindow) -> Result<()> {
-        let px = |n: f64| (n * self.scale).round() as i32;
-        set_outer_bounds(
-            window,
-            px(self.x),
-            px(self.y),
-            px(self.width),
-            px(self.height),
-        )
+        let p = self.pixels;
+        set_outer_bounds(window, p.x, p.y, p.width as i32, p.height as i32)
     }
 }
 
+const EDITOR_WIDTH: f64 = 1200.0;
+const EDITOR_HEIGHT: f64 = 800.0;
 const SETTINGS_WIDTH: f64 = 950.0;
 const SETTINGS_HEIGHT: f64 = 650.0;
 
@@ -547,19 +574,29 @@ struct FramelessBounds {
 impl FramelessBounds {
     fn measure(window: &WebviewWindow, matched: bool) -> tauri::Result<Self> {
         let scale = window.scale_factor()?;
-        let outer = window.outer_size()?.to_logical::<f64>(scale);
-        let client = window.inner_size()?.to_logical::<f64>(scale);
-        let top = f64::from(window.inner_position()?.y - window.outer_position()?.y) / scale;
-        let bottom = outer.height - client.height - top;
-        // Frame::apply will recompute the visible area before showing the
-        // editor. If the native adjustment was unavailable, allow extra
-        // room for the reserved top edge on the initial window.
+        let outer = window.outer_size()?;
+        let client = window.inner_size()?;
+        let top = window.inner_position()?.y - window.outer_position()?.y;
+        // Subtract integral physical insets first, before enclosing them in DIPs.
+        let bottom = f64::from(outer.height) - f64::from(client.height) - f64::from(top);
+        Ok(Self::initial(
+            f64::from(outer.width) / scale,
+            f64::from(top) / scale,
+            bottom / scale,
+            matched,
+        ))
+    }
+
+    fn initial(width: f64, top: f64, bottom: f64, matched: bool) -> Self {
+        // The first measurement can still include Tao's top inset. FRAMECHANGED
+        // removes it for our custom frame. Size the requested client area plus
+        // the borders that will remain, without changing saved outer bounds.
         let reserved = if matched { 0.0 } else { top };
-        Ok(Self {
-            width: outer.width.floor(),
-            height: outer.height + reserved,
+        Self {
+            width: width.floor(),
+            height: EDITOR_HEIGHT + bottom.ceil() + reserved,
             centre_offset_y: (bottom - reserved) / 2.0,
-        })
+        }
     }
 }
 
@@ -572,10 +609,9 @@ fn placement(
     let requested = previous.map(|p| &p["normalBounds"]).unwrap_or(&Value::Null);
     let x = requested["x"].as_f64().unwrap_or(0.0);
     let y = requested["y"].as_f64().unwrap_or(0.0);
-    let new_native = previous.is_none() && initial.is_none();
     let initial = initial.unwrap_or(FramelessBounds {
-        width: 1200.0,
-        height: 800.0,
+        width: EDITOR_WIDTH,
+        height: EDITOR_HEIGHT,
         centre_offset_y: 0.0,
     });
     let width = requested["width"]
@@ -626,22 +662,85 @@ fn placement(
     };
     let x = position(x, pos.x, size.width, width, 0.0);
     let y = position(y, pos.y, size.height, height, initial.centre_offset_y);
-    // The fresh decorated editor uses Chromium's enclosing pixel span.
-    // Never reapply rounding to saved bounds or grow the frame on reopen.
-    let extent = |origin: f64, span: f64, end: f64| {
-        if new_native {
-            let pixels = ((origin + span) * scale).ceil() - (origin * scale).floor();
-            pixels.min((end * scale).round() - (origin * scale).round()) / scale
-        } else {
-            span
-        }
+    let display = screen.name().cloned().unwrap_or_default();
+    let mut pixels = if previous.is_none() {
+        fresh_pixels(
+            [x, y, width, height],
+            [pos.x + size.width, pos.y + size.height],
+            scale,
+        )
+    } else {
+        PixelBounds::from_logical([x, y, width, height], scale)
     };
-    Some(Frame {
-        x,
-        y,
-        width: extent(x, width, pos.x + size.width),
-        height: extent(y, height, pos.y + size.height),
-        scale,
-        display: screen.name().cloned().unwrap_or_default(),
-    })
+    if let Some(saved) = previous
+        && preferred == Some(display.as_str())
+    {
+        let work = screen.work_area();
+        pixels = pixels.restore(
+            saved,
+            (
+                work.position.x,
+                work.position.y,
+                work.size.width,
+                work.size.height,
+            ),
+        );
+    }
+    Some(Frame { pixels, display })
+}
+
+// Both frame styles enclose the initial rectangle in physical pixels. Reapplying
+// this conversion to saved bounds can grow the window after each restart.
+fn fresh_pixels([x, y, w, h]: [f64; 4], end: [f64; 2], scale: f64) -> PixelBounds {
+    let extent = |origin: f64, span: f64, end: f64| {
+        let pixels = ((origin + span) * scale).ceil() - (origin * scale).floor();
+        pixels.min((end * scale).round() - (origin * scale).round()) / scale
+    };
+    PixelBounds::from_logical([x, y, extent(x, w, end[0]), extent(y, h, end[1])], scale)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EDITOR_HEIGHT, FramelessBounds, fresh_pixels};
+
+    #[test]
+    fn new_windows_enclose_fractional_borders_once() {
+        // Measured work areas and borders of the 2560 x 1440 display.
+        for (scale, work_height, border, expected) in [
+            (1.0, 1392., 8., (672, 296, 1216, 808)),
+            (1.5, 1368., 11., (369, 83, 1821, 1213)),
+        ] {
+            let initial =
+                FramelessBounds::initial(1200. + 2. * border / scale, 0., border / scale, true);
+            let end = [2560. / scale, work_height / scale];
+            let x = ((end[0] - initial.width) / 2.).floor();
+            let y = ((end[1] - initial.height) / 2. + initial.centre_offset_y).floor();
+            let rect = fresh_pixels([x, y, initial.width, initial.height], end, scale);
+            assert_eq!((rect.x, rect.y, rect.width, rect.height), expected);
+        }
+        let native = fresh_pixels([253., 56., 1200., 800.], [2560. / 1.5, 912.], 1.5);
+        assert_eq!(
+            (native.x, native.y, native.width, native.height),
+            (380, 84, 1801, 1200)
+        );
+    }
+
+    #[test]
+    fn fresh_custom_frame_centres_the_requested_client_without_growing_it() {
+        for scale in [1.0_f64, 1.25, 1.5, 2.0] {
+            let top = scale.round() / scale;
+            let bottom = 8.0;
+            for (measured, matched) in [(top, true), (0.0, true), (top, false)] {
+                let frame = FramelessBounds::initial(1216.0, measured, bottom, matched);
+                let reserved = if matched { 0.0 } else { measured };
+                let y = (1392.0 - frame.height) / 2.0 + frame.centre_offset_y;
+                assert_eq!(frame.width, 1216.0);
+                assert_eq!(
+                    ((frame.height - bottom - reserved) * scale).round(),
+                    EDITOR_HEIGHT * scale
+                );
+                assert_eq!(((y + reserved) * scale).round(), 296.0 * scale);
+            }
+        }
+    }
 }

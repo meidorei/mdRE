@@ -1,5 +1,6 @@
 /* eslint-disable antfu/no-top-level-await */
 import type { ILocale, IMuyaOptions, TState } from '@muyajs/core';
+import type Parent from '../../src/block/base/parent';
 import {
     CodeBlockLanguageSelector,
     de,
@@ -32,19 +33,14 @@ import {
 } from '@muyajs/core';
 import './style.css';
 
-// Intl.Segmenter polyfill — required on Firefox; harmless on Chromium.
-// The DOM lib types `Intl` as a const namespace, so a structural cast is
-// unavoidable for the existence check + assignment. Pull the unsafe
-// boundary into one tightly-scoped helper so the rest of host/main.ts
-// stays clean.
+// Older engines need only grapheme and word segmentation here. The polyfill
+// lacks the static methods of the native constructor, so keep its own type.
 async function ensureIntlSegmenter(): Promise<void> {
-    interface ISegmenterHolder { Segmenter?: typeof Intl.Segmenter }
-    // eslint-disable-next-line no-restricted-syntax -- structural widening over the const Intl namespace; alternative is augmenting global Intl which leaks polyfill semantics into every consumer
-    const holder = Intl as unknown as ISegmenterHolder;
-    if (holder.Segmenter)
+    if (typeof Intl.Segmenter === 'function')
         return;
-    const polyfill = await import('intl-segmenter-polyfill/dist/bundled');
-    holder.Segmenter = await polyfill.createIntlSegmenterPolyfill() as typeof Intl.Segmenter;
+    const { createIntlSegmenterPolyfill } = await import('intl-segmenter-polyfill/dist/bundled');
+    const Segmenter = await createIntlSegmenterPolyfill();
+    Object.assign(Intl, { Segmenter });
 }
 await ensureIntlSegmenter();
 
@@ -121,6 +117,33 @@ let muya = bootMuya(initialContainer, HOST_OPTIONS);
 window.muya = muya;
 window.MarkdownToHtml = MarkdownToHtml;
 window.__e2e = {
+    // Resolve the live tree on every call, including after a host rebuild.
+    firstContentAt(...path) {
+        const page = muya.editor.scrollPage;
+        if (!page)
+            throw new Error('Muya has no mounted page');
+        let parent: Parent = page;
+        for (const index of path) {
+            const child = index === 'last' ? parent.lastChild : parent.find(index);
+            if (!child?.isParent())
+                throw new Error(`Missing parent block at [${path.join(', ')}]`);
+            parent = child;
+        }
+        const block = parent.firstContentInDescendant();
+        if (!block)
+            throw new Error(`Missing content block at [${path.join(', ')}]`);
+        return block;
+    },
+    isComposing() {
+        const block = muya.editor.activeContentBlock;
+        if (!block)
+            return false;
+        // This probe covers the protected flag during composition, before the model commits.
+        const value: unknown = Reflect.get(block, 'isComposed');
+        if (typeof value !== 'boolean')
+            throw new TypeError('Expected a boolean isComposed flag on the active block');
+        return value;
+    },
     linkJumps,
     INITIAL_MARKDOWN,
     PICKED_IMAGE_URL,

@@ -11,6 +11,7 @@ function stripTaskPrefix(text: string) {
  * the token stream branches into editor state, HTML export or clipboard HTML.
  */
 export default function tokenizeListItems(lexer: Lexer, list: Tokens.List): void {
+    let queued = lexer.inlineQueue.length;
     for (const item of list.items) {
         lexer.state.top = false;
         item.tokens = lexer.blockTokens(item.text, []);
@@ -18,6 +19,8 @@ export default function tokenizeListItems(lexer: Lexer, list: Tokens.List): void
             list.loose = true;
     }
 
+    // Queued sources are in document order, even for duplicate task text.
+    // Visit each preceding entry at most once for this list.
     for (const item of list.items) {
         item.loose = list.loose;
         if (list.loose) {
@@ -38,9 +41,14 @@ export default function tokenizeListItems(lexer: Lexer, list: Tokens.List): void
         first.raw = stripTaskPrefix(first.raw);
         // Inline parsing runs later; update the source belonging to this token,
         // rather than a matching string that could belong to another list item.
-        const inline = lexer.inlineQueue.find(entry => entry.tokens === first.tokens);
-        if (inline)
+        for (let i = queued; i < lexer.inlineQueue.length; i++) {
+            const inline = lexer.inlineQueue[i];
+            if (inline.tokens !== first.tokens)
+                continue;
             inline.src = stripTaskPrefix(inline.src);
+            queued = i + 1;
+            break;
+        }
 
         const checkbox: Tokens.Checkbox = { type: 'checkbox', raw: `[${task[1]}] `, checked: item.checked };
         if (first.type === 'paragraph') {

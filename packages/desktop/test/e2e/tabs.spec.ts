@@ -96,45 +96,6 @@ test.describe('Tab management', () => {
     expect(after).toBeGreaterThan(before)
   })
 
-  for (const closeWith of ['button', 'command'] as const) {
-    test(`Closing the last tab with the ${closeWith} returns to the initial page`, async() => {
-      const launched = await launchWithMarkdown('# Last tab\n', {
-        windowLayout: { showTabBar: true },
-        preferences: { language: 'en' }
-      })
-      const lastApp = launched.app
-      const lastPage = launched.page
-      try {
-        await expect(lastPage.locator(tabSelector)).toHaveCount(1)
-        if (closeWith === 'button') {
-          await lastPage.locator(`${tabSelector} .close-icon`).click()
-        } else {
-          await sendIpcToRenderer(lastApp, 'mt::editor-close-tab')
-        }
-        await expect(lastPage.locator(tabSelector)).toHaveCount(0)
-        await expect(lastPage.locator('.recent-files-projects')).toContainText(
-          'You have no tabs open.'
-        )
-        await expect(lastPage.locator('.editor-with-tabs')).toHaveCount(0)
-        expect(lastApp.windows()).toHaveLength(1)
-
-        await lastPage.reload()
-        await expect(lastPage.locator('.recent-files-projects')).toBeVisible()
-        await expect(lastPage.locator(tabSelector)).toHaveCount(0)
-
-        await lastPage.getByRole('button', { name: 'New File', exact: true }).click()
-        await expect(lastPage.locator(tabSelector)).toHaveCount(1)
-        await expect(lastPage.locator('.recent-files-projects')).toHaveCount(0)
-        await typeIntoEditor(lastPage, 'After closing the last tab')
-        await expect
-          .poll(async() => (await getMarkdownContent(lastPage, lastApp)).trim())
-          .toBe('After closing the last tab')
-      } finally {
-        await lastApp.close()
-      }
-    })
-  }
-
   test('Creating a new untitled tab auto-focuses the editor', async() => {
     // Drop focus first so the assertion proves the NEW tab grabbed focus rather
     // than inheriting a stale one from the previously active editor.
@@ -241,6 +202,49 @@ test.describe('Tab management', () => {
       )
       .toBe(true)
   })
+})
+
+// Close the shared window before these cases launch their own app. Two
+// visible WebView2 hosts can compete for foreground keyboard focus.
+test.describe('Tab management', () => {
+  for (const closeWith of ['button', 'command'] as const) {
+    test(`Closing the last tab with the ${closeWith} returns to the initial page`, async() => {
+      const launched = await launchWithMarkdown('# Last tab\n', {
+        windowLayout: { showTabBar: true },
+        preferences: { language: 'en' }
+      })
+      const lastApp = launched.app
+      const lastPage = launched.page
+      try {
+        await expect(lastPage.locator(tabSelector)).toHaveCount(1)
+        if (closeWith === 'button') {
+          await lastPage.locator(`${tabSelector} .close-icon`).click()
+        } else {
+          await sendIpcToRenderer(lastApp, 'mt::editor-close-tab')
+        }
+        await expect(lastPage.locator(tabSelector)).toHaveCount(0)
+        await expect(lastPage.locator('.recent-files-projects')).toContainText(
+          'You have no tabs open.'
+        )
+        await expect(lastPage.locator('.editor-with-tabs')).toHaveCount(0)
+        expect(lastApp.windows()).toHaveLength(1)
+
+        await lastPage.reload()
+        await expect(lastPage.locator('.recent-files-projects')).toBeVisible()
+        await expect(lastPage.locator(tabSelector)).toHaveCount(0)
+
+        await lastPage.getByRole('button', { name: 'New File', exact: true }).click()
+        await expect(lastPage.locator(tabSelector)).toHaveCount(1)
+        await expect(lastPage.locator('.recent-files-projects')).toHaveCount(0)
+        await typeIntoEditor(lastPage, 'After closing the last tab')
+        await expect
+          .poll(async() => (await getMarkdownContent(lastPage, lastApp)).trim())
+          .toBe('After closing the last tab')
+      } finally {
+        await lastApp.close()
+      }
+    })
+  }
 
   // Item 15 — the engine undo history is per-tab (`engineHistoryByTab`),
   // restored on each `file-changed` (tab switch). After switching back to tab A,

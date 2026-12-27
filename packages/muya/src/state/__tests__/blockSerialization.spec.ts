@@ -62,6 +62,23 @@ function findCodeBlock(muya: Muya): CodeBlock {
 }
 
 describe('stateToMarkdown — paragraph text and separators', () => {
+    it('preserves the exact boundaries of root text blocks, and falls back for containers', () => {
+        const writer = new ExportMarkdown();
+        const root = writer.generate([
+            { name: 'atx-heading', text: '## 题 ###  ', meta: { level: 2 } },
+            { name: 'paragraph', text: 'a  \n文📝\t' },
+            { name: 'thematic-break', text: '* * *' },
+            { name: 'html-block', text: '<div>\nline\n</div>' },
+            { name: 'paragraph', text: '' },
+        ]);
+        expect(root).toBe('## 题 ###  \n\na  \n文📝\t\n\n* * *\n\n<div>\nline\n</div>\n\n\n');
+        expect(writer.generate([
+            { name: 'paragraph', text: 'first' },
+            { name: 'block-quote', children: [{ name: 'paragraph', text: 'a\n\nb' }] },
+            { name: 'paragraph', text: 'last' },
+        ])).toBe('first\n\n> a\n> \n> b\n\nlast\n');
+    });
+
     it('keeps soft breaks, trailing spaces, an empty paragraph and a final line break verbatim', () => {
         const output = new ExportMarkdown().generate([
             { name: 'paragraph', text: '中文📝  \nnext\t\n' },
@@ -179,6 +196,12 @@ foo
 ~~~
 `;
         expect(roundTrip(md)).toBe(md);
+    });
+
+    it('separates a leading tilde in the info string from the opening fence', () => {
+        const md = '~~~ ~~example\nx\n~~~\n\nafter\n';
+        expect(roundTrip(md)).toBe(md);
+        expect(parse(roundTrip(md))).toEqual(parse(md));
     });
 
     it('always records fenceChar for fenced blocks', () => {
@@ -422,7 +445,66 @@ describe('codeBlock — setting lang promotes an indented block to fenced', () =
     });
 });
 
+describe('end of a block during editing', () => {
+    it.each(['unclosed\n   ', 'first\n\nlast\n\t'])('retains a whitespace-only final continuation %j', (text) => {
+        const before = parse(text);
+        const saved = new ExportMarkdown().generate(before);
+        expect(saved).toBe(text);
+        expect(parse(saved)).toEqual(before);
+    });
+
+    it.each(['body', '- item'])('keeps an unfinished tag separate before %s', (tail) => {
+        const text = `<details \n\n</details>\n\n${tail}\n`;
+        const before = parse(text);
+        expect(before.slice(0, 2).map(block => block.name)).toEqual(['html-block', 'html-block']);
+        expect(parse(roundTrip(text))).toEqual(before);
+    });
+});
+
+describe('unprefixed lines inside quotes', () => {
+    it.each([
+        '> top\n  ===\n> text\n',
+        '> top\n| --- |\n> text\n',
+        '> [label]:\nurl\n> tail\n',
+        '> baz\n>     [id](file)\n:-: | -----------:\n>     **b**\n',
+        '> <style\nb\n> c\n',
+    ])('keeps the continuation literal in %j', (input) => {
+        const before = parse(input);
+        expect(before[0]).toMatchObject({ name: 'block-quote', children: [{ name: 'paragraph' }] });
+        expect(parse(roundTrip(input))).toEqual(before);
+    });
+});
+
 describe('stateToMarkdown — frontmatter round-trip', () => {
+    it.each([
+        '---\nTitle\n---\n---',
+        '---\n\n- first\n- next\n\n---',
+        '---\nx: title---',
+        '---\nTitle\n---\nFollowing\n---',
+        '---\nTitle\n---\n---\nTitle\n---\n> Body',
+    ])('does not consume a later delimiter as metadata in %j', (input) => {
+        const states = parse(input);
+        expect(states[0].name).toBe('thematic-break');
+        expect(parse(roundTrip(input))).toEqual(states);
+    });
+
+    it('keeps normal block separators when front matter is disabled', () => {
+        const reader = new MarkdownToState({ frontMatter: false });
+        const writer = new ExportMarkdown({ frontMatter: false });
+        const before = reader.generate('---\nTitle\n---\n\n# Heading\n');
+        const saved = writer.generate(before);
+        expect(saved).toBe('---\n\nTitle\n---\n\n# Heading\n');
+        expect(reader.generate(saved)).toEqual(before);
+    });
+
+    it('keeps a thematic break and a Setext heading distinct from YAML', () => {
+        const before = parse('---\nTitle\n---\nFollowing text\n');
+        expect(before.map(block => block.name)).toEqual(['thematic-break', 'setext-heading', 'paragraph']);
+        const md = new ExportMarkdown().generate(before);
+        expect(parse(md)).toEqual(before);
+        expect(roundTrip(md)).toBe(md);
+    });
+
     it('round-trips a YAML frontmatter block', () => {
         // FRONT_REG (utils/marked/frontMatter.ts) requires two newlines
         // after the closing `---`, so canonical YAML frontmatter has a

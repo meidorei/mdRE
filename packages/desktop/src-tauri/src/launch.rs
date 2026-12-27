@@ -54,7 +54,7 @@ fn focus(app: &AppHandle, label: &str) -> Result<()> {
         if window.is_minimized().unwrap_or(false) {
             let _ = window.unminimize();
         }
-        window.set_focus().map_err(|e| e.to_string())?;
+        crate::windows::focus(&window)?;
     }
     Ok(())
 }

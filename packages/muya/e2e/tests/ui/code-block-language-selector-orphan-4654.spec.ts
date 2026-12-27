@@ -20,8 +20,7 @@ import { floats } from '../helpers/selectors';
 
 async function focusFirstLanguageInput(page: Page): Promise<void> {
     await page.evaluate(() => {
-        const codeBlock = window.muya!.editor.scrollPage.firstChild;
-        codeBlock.firstContentInDescendant().setCursor(0, 0, true);
+        window.__e2e!.firstContentAt(0).setCursor(0, 0, true);
     });
     await expect
         .poll(() => page.evaluate(() => window.muya!.editor.activeContentBlock?.blockName))
@@ -42,7 +41,7 @@ test('#4654 selecting a language after the code block is detached does not crash
     // Dispatching a stale action still exercises the last-resort orphan guard.
     await page.evaluate(() => {
         const langInput = window.muya!.editor.activeContentBlock;
-        langInput.parent.remove();
+        langInput!.parent!.remove();
         window.muya!.flush();
     });
     await expect(page.locator(floats.codeBlockLanguageSelector)).not.toBeInViewport();

@@ -20,8 +20,10 @@ const summarize = (samples: number[]) => {
   }
 }
 
-function compare<T extends { edition: string }>(rows: T[], values: (row: T) => number[], statistic: Statistic) {
-  const sample = (edition: string) => summarize(rows.filter(row => row.edition === edition).flatMap(values))
+function compare<T extends { edition: string }>(
+  rows: T[], values: (row: T) => number[], statistic: Statistic, aggregate = summarize
+) {
+  const sample = (edition: string) => aggregate(rows.filter(row => row.edition === edition).flatMap(values))
   const electron = sample('electron')
   const tauri = sample('tauri')
   assert.equal(electron.count, tauri.count)
@@ -67,11 +69,10 @@ for (const state of ['all', 'fresh', 'repeat']) {
 }
 for (const key of ['processes', 'workingSet', 'privateWorkingSet', 'privateBytes', 'multiWorkingSet',
   'multiPrivateWorkingSet', 'longPrivateWorkingSet', 'openPlainMs', 'openTablesMs', 'open10kMs',
-  'saveMs', 'save10kMs', 'longFramesPercent', 'overTwoRoundedFramesPercent', 'over33msPercent']) {
+  'saveMs', 'save10kMs']) {
   const repeatOnly = !['processes', 'workingSet', 'privateWorkingSet', 'privateBytes'].includes(key)
   const divisor = /WorkingSet|workingSet|Bytes/.test(key) ? 1024 ** 2 : 1
-  desktop(key, row => repeatOnly && row.launch === 'fresh' ? [] : [row.values[key] / divisor],
-    key.endsWith('Percent') ? 'mean' : 'median')
+  desktop(key, row => repeatOnly && row.launch === 'fresh' ? [] : [row.values[key] / divisor])
 }
 
 const repetitions = {
@@ -84,6 +85,26 @@ for (const [key, count] of Object.entries(repetitions)) {
     assert.equal(row.events[key].length, count, 'Unexpected event count for ' + key)
     return row.events[key]
   }, /^(input|frames)/.test(key) ? 'p95' : 'median')
+}
+
+// Each round has the same number of frames. Add integer counts before
+// division so two equal totals cannot differ by a floating-point rounding bit.
+const frameRates = (counts: number[]) => ({
+  ...summarize(counts.map(count => count * 100 / repetitions.frames)),
+  mean: counts.reduce((sum, count) => sum + count, 0) * 100 / (counts.length * repetitions.frames)
+})
+const doubleFrame = 2000 / refreshHz
+for (const [key, threshold] of Object.entries({
+  longFramesPercent: doubleFrame,
+  overTwoRoundedFramesPercent: Math.ceil(doubleFrame * 10) / 10 + 1e-6,
+  over33msPercent: 33.34
+})) {
+  metrics[key] = compare(bench, row => {
+    if (row.launch === 'fresh') return []
+    const count = row.events.frames.filter(ms => ms > threshold).length
+    assert.equal(row.values[key], count * 100 / repetitions.frames, 'Inconsistent frame rate for ' + key)
+    return [count]
+  }, 'mean', frameRates)
 }
 
 for (const row of searches) {

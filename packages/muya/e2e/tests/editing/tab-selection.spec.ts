@@ -9,8 +9,8 @@ for (const tabSize of [4, 'tab'] as const) {
         await page.evaluate((tabSize) => {
             const muya = window.muya!;
             muya.setOptions({ tabSize });
-            const first = muya.editor.scrollPage!.firstChild!.firstContentInDescendant()!;
-            const last = muya.editor.scrollPage!.lastChild!.firstContentInDescendant()!;
+            const first = window.__e2e!.firstContentAt(0);
+            const last = window.__e2e!.firstContentAt('last');
             muya.editor.selection.setSelection({
                 kind: 'text' as import('@muyajs/core').SelectionType.TEXT,
                 anchor: { path: last.path, offset: last.text.length },
@@ -53,10 +53,9 @@ test('selected code lines indent and outdent without running completion', async 
 test('one physical Tab press moves a list selection only once', async ({ page }) => {
     await loadMarkdown(page, '- a\n- b\n- c\n- d\n');
     await page.evaluate(() => {
-        const { scrollPage, selection } = window.muya!.editor;
-        const list = scrollPage!.firstChild!;
-        const start = list.find(1)!.firstContentInDescendant()!;
-        const end = list.find(2)!.firstContentInDescendant()!;
+        const { selection } = window.muya!.editor;
+        const start = window.__e2e!.firstContentAt(0, 1);
+        const end = window.__e2e!.firstContentAt(0, 2);
         selection.setSelection({
             kind: 'text' as import('@muyajs/core').SelectionType.TEXT,
             anchor: { path: start.path, offset: 0 },
@@ -96,10 +95,9 @@ for (const { name, markdown, expected, startIndex } of [
         page.on('pageerror', error => errors.push(error.message));
         await loadMarkdown(page, markdown);
         await page.evaluate((startIndex) => {
-            const { scrollPage, selection } = window.muya!.editor;
-            const nested = scrollPage!.firstChild!.firstChild!.lastChild!;
-            const b = nested.find(startIndex)!.firstContentInDescendant()!;
-            const d = nested.find(2)!.firstContentInDescendant()!;
+            const { selection } = window.muya!.editor;
+            const b = window.__e2e!.firstContentAt(0, 0, 'last', startIndex);
+            const d = window.__e2e!.firstContentAt(0, 0, 'last', 2);
             selection.setSelection({
                 kind: 'text' as import('@muyajs/core').SelectionType.TEXT,
                 anchor: { path: b.path, offset: 0 },

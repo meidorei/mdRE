@@ -102,7 +102,7 @@ cargo.exe test --locked --offline -- --include-ignored
 cargo.exe clippy --locked --offline --all-targets -- -D warnings
 ```
 
-`--include-ignored` 包含完整词典与 Pandoc 转换测试。可用 `cargo.exe test --locked --offline --test writes` 单独检查写入冲突，或用 `cargo.exe test --locked --offline --test search` 对照本机工作区的 rg。记录实际范围和跳过项。
+`--include-ignored` 包含完整词典与 [Pandoc 转换测试](tests/pandoc.rs)。其中 Word 往返会按 `fancyLists` 开关检查罗马数字续行与子列表。使用发行版相同的 Pandoc 3.8.3，桌面 [HTML 导出测试](../test/unit/specs/pandoc-reader.spec.ts)也会读取 `MARKTEXT_PANDOC`。可用 `cargo.exe test --locked --offline --test writes` 单独检查写入冲突，或用 `cargo.exe test --locked --offline --test search` 对照本机工作区的 rg。记录实际范围和跳过项。
 
 ### Muya 对照检查
 
@@ -114,13 +114,19 @@ if ($LASTEXITCODE) { throw 'Tauri 前端构建失败' }
 pnpm -C packages/muya test:rust
 ```
 
-[测试配置](../../muya/vitest.rust.config.ts)加载真实模块，验证统计、已保存标识、块和行内结果，并运行原有 CommonMark、GFM 及实时行内基线。另跑常规 `test`、`test:spec` 和 `test:inline-spec` 覆盖无模块路径。模块缺失不能作为 Rust 验收通过。
+[测试配置](../../muya/vitest.rust.config.ts)加载真实模块，验证统计、已保存标识、块和行内结果、续行和脚注边界、`fence_width` 与原有围栏算法的一致性，并运行原有 CommonMark、GFM 及实时行内基线。另跑常规 `test`、`test:spec` 和 `test:inline-spec` 覆盖无模块路径。模块缺失不能作为 Rust 验收通过。
 
 ## 发布程序验证
 
 在 `packages/desktop` 下运行，仅使用专用的仓库外绝对路径 `$results`。`$windows` 指向根目录 `dist/mdRE-Tauri-win-x64/mdre.exe` 或本轮 ZIP 完整解压后的程序。`$electron` 指向用于对照的旧便携程序。使用不会影响其他操作的桌面，逐条选择需要的检查。
 
-- `node node_modules/tsx/dist/cli.mjs test/parity/muya.ts $results $windows` 在三个独立资料目录中打开同一内容，分别检查正常执行、模块加载被拒和编辑中模拟的运行时异常。最后一组还要确认同一窗口能继续编辑并停用出错的实例。核对块及行内解析、反引号配对、字数、撤销回已保存状态、重做与保存字节。切换到另一份含任务、嵌套列表、引用和表格的文档，比较位置、对齐和编辑结果。可在命令末尾再传一份迁移 Muya 前的 Tauri 程序绝对路径，作为第四组基线。探针只注入本次测试窗口。
+- `node node_modules/tsx/dist/cli.mjs test/parity/muya.ts $results $windows` 在三个独立资料目录中打开同一内容，分别检查正常执行、模块加载被拒和编辑中模拟的运行时异常。最后一组还要确认同一窗口能继续编辑并停用出错的实例。核对块及行内解析、反引号配对、字数、撤销回已保存状态、重做与保存字节。随后打开含任务、嵌套列表、引用和表格的文档，再打开含续行、引用内标题、提示、相邻脚注、相对路径定义和代码围栏的文档。核对布局、编辑、撤销与保存。修改源码后立即切回所见即所得，保存并关闭标签，再重开文件核对内容。另对带空项、子项之间有空行、相邻列表切换标记的文档核对列表位置、子项编辑、撤销、重做和保存重开。用内存中的 `DataTransfer` 粘贴 GitHub 提示块，关闭并重新打开提示块渲染，逐步核对编辑器内容、未保存标记和磁盘原件，再保存重开。确认正常加载时确实调用了 Rust 解析器和 `fence_width`。探针只注入本次测试窗口。
+- 当前版本的三个运行模式还验证扩展列表与字面量 `>>>`、脚注后独立代码块、任务表格取消勾选与重开、JavaScript 与 Rust 代码高亮，以及包含中文和表情的大文档。正常启动时还检查 `modulepreload` 没有重复地址。校验磁盘原件、检查点正文、恢复摘要及最后一次输入后立即保存的文件内容，检查成功通知仅到达一次。这些新增场景不运行在无法解析相应输入的旧版上。
+- 对照 [Muya 的扩展列表用例](../../muya/src/state/__tests__/fancyLists.spec.ts)时，可在测试子进程里将 `MARKTEXT_PANDOC` 设为发行目录的 `resources/pandoc/pandoc.exe` 绝对路径。未指定时查找已有的 `pandoc`，显式路径无效会报错。
+- 命令末尾可依次追加两份旧程序的绝对路径。第四组用迁移 Muya 前的 Tauri 程序，第五组用已经包含第一阶段 WebAssembly 的程序。运行五组对照时使用 `node node_modules/tsx/dist/cli.mjs test/parity/muya.ts $results $windows $preWasm $phaseOne`。保留各版的配套资源，避免不同程序共用同一套文件。
+- `node node_modules/tsx/dist/cli.mjs test/parity/muyaBench.ts $results $reference $windows 10` 交替启动两个 Tauri 版本。`$reference` 为改动前程序的绝对路径，本轮使用[修复前的第二阶段程序](../../../docs/TESTING.md#程序与资源)。每轮每版分别打开千段和万段文档，然后将两份文档各自中间的一个段落换成带续行的列表项再测。每份文档逐字输入并按 `Ctrl+S`，检查未保存状态、回读内容以及同类样本的文件摘要。先记录原始窗口的 `initial`，再为两版固定 `1200 × 800`、100% 的测量视口，逐个文档复核尺寸。原始 `measurements.json` 包含程序摘要、两组视口、逐字分类、插入和两帧等待耗时、打开与保存时间。单独运行，避免同机并发压测。
+- `node node_modules/tsx/dist/cli.mjs test/parity/muyaBench.ts $results $reference $windows 8 lists` 单独测量万段文档中的空项、子项之间的空行、制表符分隔行和相邻列表。每两轮将第一份文档轮换到末尾，八轮覆盖每种文档位置和两个程序的启动先后顺序。核对文档中的段落数、列表项数、编辑后文本及文件字节。制表符分隔行按现有写入规则保存为空行。
+- `node node_modules/tsx/dist/cli.mjs test/parity/capture.ts $results $windows` 采集同宿主截图、布局、焦点和选区。两版各用新的输出目录。在测试子进程设置 `MDRE_PARITY_LANGUAGE=zh-CN`、`MDRE_PARITY_STATES=1`、`MDRE_PARITY_PREFERENCES=1`。`MDRE_PARITY_THEME` 分别取 `light` 和 `dracula`，`MDRE_PARITY_SCALE` 分别取 `1` 和 `1.5`。缩放只在测试页面模拟。两次采集应使用同一显示模式。远程桌面连接或断开时可能发生系统缩放切换，若发生则保留中断记录，待比例稳定后从头复测这组对照。真实显示比例为 150% 时，WebView2 模拟 100% 可能报告 `1.0000000298023224`。测试用[相对缩放的单精度计算](../test/parity/webview.ts)复算该值，仍按目标像素数校验原图。脚本逐张检查截图前后的实际设备像素比和 PNG 尺寸，所有缩放均用同一 CDP 会话设置视口并截图。复核时比较 `layout.json` 的 `viewport`、布局和选区，单独核对 `source.json` 及原图。命令面板的 `commands-open.png` 保留刚打开的画面。用 `command-states.json` 查看 P 键是否在搜索框内松开，以及首项选中、鼠标移到第二项前后的状态。`commands.png` 和 `commands-hover.png` 分别保存选中第一项后移出菜单与悬停第二项的画面。测原版 Electron 时省略 `$windows`，将 `MDRE_PARITY_ASAR` 设为对应的 `app.asar` 绝对路径并启用 `MDRE_PARITY_KEYS=1`，使用与旧版匹配的本机 Electron。
 
 ```powershell
 node node_modules/tsx/dist/cli.mjs test/parity/editing.ts $results $windows
@@ -128,12 +134,15 @@ node node_modules/tsx/dist/cli.mjs test/parity/migration.ts $results $windows
 node node_modules/tsx/dist/cli.mjs test/parity/frames.ts $results $windows $electron
 ```
 
-- `editing.ts` 检查组合输入事件、模式切换和保存。真实输入法候选窗口需另测。`migration.ts` 还会通过 Electron 测试入口创建旧版样本，需已编译的 `out/`，不要给它设置 `MDRE_E2E_WINDOWS_PATH`。
+- `editing.ts` 检查组合输入事件、模式切换和保存。另在正文和源码有未保存编辑时，分别改变页面视口和模拟缩放，核对选区、焦点、未保存标记、撤销重做和重开后的文件内容。脚本不改变 Windows 显示设置。真实输入法候选窗口和远程桌面重连仍需另测。`migration.ts` 还会通过 Electron 测试入口创建旧版样本，需已编译的 `out/`，不要给它设置 `MDRE_E2E_WINDOWS_PATH`。
 - 完整打包后，使用 `node node_modules/tsx/dist/cli.mjs test/parity/package.ts $results $sevenZip`。`$sevenZip` 是现有 `7z.exe` 的绝对路径。脚本将两个包解压到新的测试子目录，核对文件清单及 SHA-256，不运行安装器。生成的 `verified.json` 不代表已实测安装或卸载。
 - `../test/parity` 包含真实程序的隔离测试、迁移验证、界面对照、基准和原生菜单脚本。向测试传入仓库外的专用目录与发布程序的绝对路径。测试进程单独使用临时资料和回环调试端口。不要向测试提供真实用户资料或正在编辑的文档。
 - 在 `packages/desktop` 下用 `node node_modules/tsx/dist/cli.mjs test/parity/native.ts $results $windows` 检查正式版入口、窗口大小及原生菜单归属。Windows 设置窗口不应有应用菜单。用同样参数运行 `test/parity/clipboard.ts` 检查标题、代码和整块复制、图片预览与跨文档粘贴。测试以内存数据代替系统剪贴板，用临时回环服务返回 PNG 和重定向 SVG。程序仍会读取测试图片、保存目标文档并在普通与只读标签间切换，测试会检查旧图片有没有被错误地请求到新目录。运行 `test/parity/windows.ts` 可验证工作区、目录监控与侧栏按键。侧栏删除请求在测试页面内拦截，不操作真实回收站。这些脚本依次运行，`$results` 和 `$windows` 的设置见下节。
-- 用 `node node_modules/tsx/dist/cli.mjs test/parity/appearance.ts $results $windows $electron` 比较两个版本启动和切换主题时的编辑器、设置页及偏好文件。它只读取当前系统外观。用同样的三个参数运行 `test/parity/frames.ts` 比较自定义和原生标题栏。脚本会在单个测试窗口上调整大小、最大化、最小化、用两种方式还原、切换全屏与主题。比较两版时保持同一显示器和 DPI，使用至少 1200 × 800 的可用桌面。最小化前保存窗口句柄，恢复前核实进程及该句柄。测试不向其他应用发送按键。
-- 在 `packages/desktop` 下执行 `node node_modules/tsx/dist/cli.mjs test/parity/tablePaint.ts $results $windows`，在浅色、Dracula 两个主题下比较发布程序和临时关闭表格绘制优化的同一窗口。检查表格、文字、选区、窄窗口的坐标和 PNG 内容，确认普通正文和打印样式没有启用这项优化。所有文件保存到测试专用目录。
+- 用 `node node_modules/tsx/dist/cli.mjs test/parity/appearance.ts $results $windows $electron` 比较两个版本启动和切换主题时的编辑器、设置页及偏好文件。它只读取当前系统外观。双向切换“跟随系统外观”时，脚本检查两级无障碍名称和菜单状态，只给测试进程的前台窗口投递按键。窗口失去前台或菜单项不匹配时检查失败。用同样的三个参数运行 `test/parity/frames.ts` 比较自定义和原生标题栏。先按真实的 Windows 窗口检查首次启动外框坐标、宽高、内容视口和编辑区布局。脚本会在单个测试窗口上调整大小、最大化、最小化、用两种方式还原、切换全屏与主题。比较两版时保持同一显示器和 DPI，使用至少 1200 × 800 的可用桌面。最小化前保存窗口句柄，恢复前核实进程及该句柄。测试不向其他应用发送按键。
+- `capture.ts` 默认沿用桌面比例，再按 `MDRE_PARITY_SCALE` 模拟视口。需要直接按精确像素比复测时，只给当前采集命令设置 `MDRE_PARITY_EXACT_SCALE=1`，并将 `MDRE_PARITY_SCALE` 设为 `1` 或 `1.5`。两种宿主使用相同参数，分别记录精确采集和模拟采集。
+- `tablePaint.ts` 和 `themePaint.ts` 只在各自的 [WebView2 测试进程](../test/parity/webview.ts)指定 `--force-device-scale-factor=1` 或 `1.5`，启动时检查精确的像素比。这样在 150% 桌面也能测到只在精确 100% 运行的滚动优化。两套测试都在同一调试连接上设定视口、截图，检查实际尺寸。普通页面采集、编辑时切换缩放、真实窗口和性能测试不带这一参数，不修改 Windows 设置。
+- 在 `packages/desktop` 下执行 `node node_modules/tsx/dist/cli.mjs test/parity/tablePaint.ts $results $windows`，在浅色、Dracula 两个主题下对照同一窗口的三种状态。先使用正式规则，再停用新增的 WebView2 屏幕绘制规则，最后关闭原有的表格绘制分组。逐项核对表格、文字、选区和窄窗口的坐标与 PNG 内容。固定标题栏显示的末三级目录，避免随机临时目录名进入截图。每种状态在过渡结束后采首帧，再连续采两帧。三种规则之间分别逐字节核对首帧和连拍图，另要求每组的两张连拍图相同。按屏幕像素比从首帧和末帧原尺寸裁出编辑区，两档缩放下所有规则与各帧的编辑区必须相同。单字选择先核对切换规则时选区未变，再在各自的绘制规则下重复点击和 `Shift+ArrowRight`。普通正文不启用表格分组，打印和用户自定义样式不启用新增规则。所有文件保存到测试专用目录。
+- 需要检查所有内置主题时，用 `node node_modules/tsx/dist/cli.mjs test/parity/themePaint.ts $results $before $windows` 分别启动两个版本的 Tauri。`$before` 为修复前的 `mdre.exe` 绝对路径。两个版本各用独立资料和同一份测试文件，依次检查行内代码、普通正文及任务列表。测试等待标题栏和复选框过渡结束，在截图前后及两个版本间分别核对正文、选区与元素坐标，并逐字节比较整窗 PNG，不调用系统截图工具。
 
 ## 调试程序与桌面用例
 
@@ -174,7 +183,9 @@ node node_modules/tsx/dist/cli.mjs test/parity/search.ts $results $electron $win
 node node_modules/tsx/dist/cli.mjs test/parity/scroll.ts $results $electron $windows 10 165
 ```
 
-逐条执行，期间避免运行构建或其他界面测试。在共用的 Windows 桌面测试时，可只对当前测试进程设置 `MDRE_PARITY_IDLE_SECONDS`（1 至 3600 秒）。每次启动便携程序前会等待桌面空闲，减少测试窗口打断输入的机会。此选项只查询距上次输入的时间，等待和查询耗时均不计入启动时间。它无法阻止测试过程中途切换焦点。每条命令在开头打印本次数据目录，样本分别写入其中的 `measurements.json`。将 `bench.ts` 和 `search.ts` 生成的两个 JSON 文件的绝对路径依次传给 `node node_modules/tsx/dist/cli.mjs test/parity/results.ts`，可重新汇总配对样本。脚本检查轮次、运行顺序、事件数与搜索命中数，缺失或多出的样本会报错。
+要单独检查代码改动对滚动的影响，把 `$previous` 设为上一个 Tauri 发布程序的绝对路径，执行 `node node_modules/tsx/dist/cli.mjs test/parity/scroll.ts $results $previous $windows 10 165 --tauri-baseline`。两版都走 WebView2，分别使用自己的临时资料目录。按 `programs.json` 中的摘要确认程序，结果中 `baseline` 是上一版，`tauri` 是待测版。与 Electron 比较时省略此选项。
+
+逐条执行，期间避免运行构建或其他界面测试。在共用的 Windows 桌面测试时，可只对当前测试进程设置 `MDRE_PARITY_IDLE_SECONDS`（1 至 3600 秒）。每次启动便携程序前会等待桌面空闲，减少测试窗口打断输入的机会。此选项只查询距上次输入的时间，等待和查询耗时均不计入启动时间。它无法阻止测试过程中途切换焦点。每条命令在开头打印本次数据目录，样本分别写入其中的 `measurements.json`。将 `bench.ts` 和 `search.ts` 生成的两个 JSON 文件的绝对路径依次传给 `node node_modules/tsx/dist/cli.mjs test/parity/results.ts`，可重新汇总配对样本。脚本检查轮次、运行顺序、事件数与搜索命中数，缺失或多出的样本会报错。综合滚动固定每轮 120 个间隔。脚本从逐帧记录重新计数，核对三个阈值的每轮占比，再按总次数计算平均占比，避免相同的长帧总数因浮点累加顺序不同而产生差值。
 
 启动从创建进程计至正文可编辑，分别使用新建测试资料和第二次启动。内存统计整个进程树，以 MiB 为单位。输入、切换和文档打开等待字体及两次动画帧回调。汇总保留中位数、P95、均值和极值，差值按新版减旧版计算。长帧比例用均值，输入和帧耗时用合并样本的 P95，其余主要指标用中位数。
 

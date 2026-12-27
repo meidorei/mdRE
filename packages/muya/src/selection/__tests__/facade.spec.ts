@@ -6,7 +6,7 @@ import { Muya } from '../../muya';
 import { getImageInfo } from '../../utils/image';
 // @vitest-environment happy-dom
 import { createTextSelectionState } from '../state';
-import { SelectionType } from '../types';
+import { SelectionDirection, SelectionType } from '../types';
 
 const bootedMuyas: Muya[] = [];
 let originalVersion: string | undefined;
@@ -37,6 +37,31 @@ function bootMuya(markdown: string): Muya {
 }
 
 describe('selection facade', () => {
+    it('does not measure the native range for endpoints, selected text or an absent image', () => {
+        const muya = bootMuya('前📝后\n');
+        const first = muya.editor.scrollPage!.firstContentInDescendant()!;
+        const { selection } = muya.editor;
+        const endpoint = (offset: number) => ({ offset, block: first, path: first.path });
+        expect(selection.setSelection(createTextSelectionState(endpoint(3), endpoint(1)))).toBe(true);
+        const measure = vi.spyOn(Range.prototype, 'getClientRects');
+        try {
+            const range = selection.getTextSelection()!;
+            expect(range.direction).toBe(SelectionDirection.BACKWARD);
+            expect(range.anchor.offset).toBe(3);
+            expect(range.focus.offset).toBe(1);
+            range.anchor.path[0] = 42;
+            expect(selection.getTextSelection()!.anchor.path).toEqual(first.path);
+            expect(selection.getSelectedText()).toBe('📝');
+            expect(selection.getImageSelection()).toBeNull();
+            expect(measure).not.toHaveBeenCalled();
+            expect(selection.getSelection()?.kind).toBe(SelectionType.TEXT);
+            expect(measure).toHaveBeenCalled();
+        }
+        finally {
+            measure.mockRestore();
+        }
+    });
+
     it('reports type "text" after a normal text setSelection', () => {
         const muya = bootMuya('hello world\n');
         const first = muya.editor.scrollPage!.firstContentInDescendant()!;

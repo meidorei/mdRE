@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { getSanitizeClipboardHtml } from '../../utils/marked/getClipboardHtml';
 import { renderToStaticHTML } from '../renderToStaticHTML';
+import { pandocVersion, readPandoc } from './pandoc';
 
 const OUTLINE = 'I.  Introduction\n    A.  Background\n        1. Early work\n';
 
@@ -67,6 +67,17 @@ describe.each([
 ] as const)('fancy lists in %s', (_name, render) => {
     const bodyOf = (markdown: string) => new DOMParser().parseFromString(render(markdown), 'text/html').body;
 
+    it('preserves inline formatting and block boundaries on a quoted list continuation', () => {
+        const body = bodyOf('> ii. **two**\nlazy\n> next\n\ntail\n');
+        const list = body.querySelector('blockquote > ol');
+        expect(list?.getAttribute('type')).toBe('i');
+        expect(list?.getAttribute('start')).toBe('2');
+        expect(list?.querySelector('li > strong')?.textContent).toBe('two');
+        expect(list?.querySelector('li')?.textContent).toBe('two\nlazy');
+        expect(body.querySelector('blockquote > p')?.textContent).toBe('next');
+        expect(body.lastElementChild?.textContent).toBe('tail');
+    });
+
     it('preserves distinct paragraphs inside one loose item', () => {
         const body = bodyOf('a. first\n\n   second\n\nb. third\n');
         expect([...body.querySelectorAll('ol > li > p')].map(p => p.textContent)).toEqual(['first', 'second', 'third']);
@@ -106,8 +117,6 @@ describe.each([
     });
 });
 
-const HAS_PANDOC = spawnSync('pandoc', ['--version']).status === 0;
-
 // Each ordered list as `type start: item texts`, in document order.
 function orderedLists(html: string): string[] {
     const body = new DOMParser().parseFromString(html, 'text/html').body;
@@ -119,7 +128,7 @@ function orderedLists(html: string): string[] {
     });
 }
 
-describe.skipIf(!HAS_PANDOC)('fancy lists in exported HTML: pandoc renders the same lists', () => {
+describe.skipIf(!pandocVersion)('fancy lists in exported HTML: pandoc renders the same lists', () => {
     it.each([
         OUTLINE,
         '(a) one\n(b) two\n',
@@ -127,7 +136,7 @@ describe.skipIf(!HAS_PANDOC)('fancy lists in exported HTML: pandoc renders the s
         'ii. two\niii. three\n',
         'A.  Alpha\nB.  Beta\n\n    i. inner\n    ii. inner two\n',
     ])('%j', (markdown) => {
-        const pandoc = execFileSync('pandoc', ['-f', 'markdown', '-t', 'html'], { input: markdown, encoding: 'utf8' });
+        const pandoc = readPandoc(markdown, 'html');
 
         expect(orderedLists(renderToStaticHTML(markdown, { fancyLists: true }))).toEqual(orderedLists(pandoc));
     });

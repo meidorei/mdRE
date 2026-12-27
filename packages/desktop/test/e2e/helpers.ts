@@ -620,7 +620,7 @@ export const setSourceMarkdown = async(
   await exitSourceMode(page, app)
 }
 
-const writeTempMarkdown = (content: string): string => {
+export const writeTempMarkdown = (content: string): string => {
   const dir = trackTempDir(getTempPath('-doc'))
   fs.mkdirSync(dir, { recursive: true })
   const filePath = path.join(dir, 'note.md')

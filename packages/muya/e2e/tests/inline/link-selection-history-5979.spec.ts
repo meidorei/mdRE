@@ -97,7 +97,7 @@ for (const sample of [
         await page.evaluate(({ source, anchor, focus }) => {
             const muya = window.muya!;
             muya.setContent(source);
-            const block = muya.editor.scrollPage!.queryBlock([1])!.firstContentInDescendant()!;
+            const block = window.__e2e!.firstContentAt(1);
             block.setCursor(anchor, focus, true);
         }, { source: documentMarkdown(sample.source), anchor: sample.anchor, focus });
         const before = await selectionState(page);

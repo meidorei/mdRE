@@ -8,7 +8,7 @@ import type { DisplayArea } from '../../src/main/applicationState/windowGeometry
 type Frame = DisplayArea['workArea']
 export type WindowMetrics = { primary: string; displays: DisplayArea[]; bounds: Frame; maximized: boolean }
 
-export const nativeBounds = async(pid: number, bounds?: Frame): Promise<WindowMetrics> => {
+export const nativeBounds = async(pid: number, bounds?: Frame): Promise<WindowMetrics & { pixels: Frame }> => {
   const { stdout } = await promisify(execFile)('pwsh.exe', [
     '-NoProfile', '-NonInteractive', '-File', resolve('test/parity/geometry.ps1'), String(pid),
     ...(bounds ? [bounds.x, bounds.y, bounds.width, bounds.height].map(String) : [])

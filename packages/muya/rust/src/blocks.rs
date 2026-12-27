@@ -12,6 +12,7 @@ const MATH_FENCE: usize = 16;
 const MAX_BLOCKS: usize = 32_768;
 
 mod containers;
+mod footnotes;
 mod isolated;
 
 /// Only recognize optional constructs when explicitly enabled by this parser.
@@ -22,6 +23,7 @@ pub struct BlockOptions {
     pub gfm_math: bool,
     pub alerts: bool,
     pub fenced_quotes: bool,
+    pub footnotes: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -233,6 +235,11 @@ pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option
         if spans.len() == MAX_BLOCKS {
             return None;
         }
+        if options.footnotes && line.starts_with("[^") {
+            previous_end = Some(footnotes::parse(current, &mut lines, &mut spans)?);
+            continued = false;
+            continue;
+        }
         if separated && let Some(section) = isolated::opening(line) {
             let block = section.parse(current, &mut lines)?;
             previous_end = Some(block[1]);
@@ -356,6 +363,7 @@ mod tests {
             gfm_math: true,
             alerts: true,
             fenced_quotes: true,
+            footnotes: true,
         };
         for input in [
             "---\ntitle: text\n---\n\nintro",

@@ -27,6 +27,13 @@ function trackHtmlParents(html: string, parents: string[]) {
     }
 }
 
+// Marked can put the separator into a distinct space token. Losing it
+// can turn the first body block into part of the marker paragraph.
+function hasMarkerSeparator(newline: number, raw: string, next: Token | undefined): boolean {
+    return /\n[ \t]*\n/.test(raw)
+        || (newline < 0 && next?.type === 'space' && /\n[ \t]*\n/.test(next.raw));
+}
+
 /** Only root tokens are eligible; nested quotes keep their Markdown semantics. */
 export function normalizeGithubAlertTokens(tokens: Token[], lexer: Lexer): void {
     const htmlParents: string[] = [];
@@ -49,6 +56,7 @@ export function normalizeGithubAlertTokens(tokens: Token[], lexer: Lexer): void 
         if (inline[0]?.type === 'link')
             continue;
         const body = quote.tokens.slice(firstIndex + 1);
+        const blank = hasMarkerSeparator(newline, first.raw, body[0]);
         if (newline >= 0) {
             const text = first.text.slice(newline + 1);
             if (text.trim())
@@ -59,7 +67,7 @@ export function normalizeGithubAlertTokens(tokens: Token[], lexer: Lexer): void 
         tokens[index] = {
             type: 'githubAlert',
             raw: quote.raw,
-            meta: { type, ...(marker === `[!${type}]` ? {} : { marker }), ...(/\n[ \t]*\n/.test(first.raw) ? { blankLineAfterMarker: true } : {}) },
+            meta: { type, ...(marker === `[!${type}]` ? {} : { marker }), ...(blank ? { blankLineAfterMarker: true } : {}) },
             tokens: body,
         };
     }

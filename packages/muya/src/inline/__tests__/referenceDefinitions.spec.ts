@@ -105,6 +105,27 @@ describe('reference definition collection cache', () => {
         expect(renderer.labels.get('ref')?.href).toBe('https://first.example');
     });
 
+    it('avoids parsing plain paragraphs but still collects indented definitions in document order', () => {
+        const { renderer } = makeRenderer([
+            { name: 'paragraph', text: '普通段落 📝' },
+            { name: 'block-quote', children: [{ name: 'paragraph', text: '  [label]: /nested' }] },
+            { name: 'paragraph', text: 'after the quote' },
+            { name: 'paragraph', text: '[label]: /root' },
+        ]);
+        const scan = vi.spyOn(renderer, 'getLabelInfo');
+        expect(renderer.labels.get('label')?.href).toBe('/nested');
+        expect(scan).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads current labels after a commit even without an intervening patch or outline', () => {
+        const { renderer, jsonState } = makeRenderer([{ name: 'paragraph', text: '[ref]: /first' }]);
+        expect(renderer.labels.get('ref')?.href).toBe('/first');
+        jsonState.setContent([{ name: 'paragraph', text: '[ref]: /second' }]);
+        expect(renderer.labels.get('ref')?.href).toBe('/second');
+        jsonState.apply(json1.removeOp([0]));
+        expect(renderer.labels.size).toBe(0);
+    });
+
     it('recollects after document replacement and applied edits', () => {
         const { jsonState, renderer } = makeRenderer([
             { name: 'paragraph', text: '[ref]: https://first.example' },

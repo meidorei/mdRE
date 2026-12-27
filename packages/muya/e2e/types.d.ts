@@ -28,6 +28,8 @@ declare global {
         // Test-only globals exposed by host/main.ts. Aggregated under a single
         // namespace so the real Window surface stays clean.
         __e2e?: {
+            firstContentAt: (...path: (number | 'last')[]) => Exclude<Muya['editor']['activeContentBlock'], void | null>;
+            isComposing: () => boolean;
             linkJumps: Array<{ href?: string }>;
             INITIAL_MARKDOWN: string;
             PICKED_IMAGE_URL: string;
@@ -41,22 +43,5 @@ declare global {
         // payload survives sanitization and executes, it would set this flag —
         // the spec asserts it remains `undefined`.
         __pwned?: boolean;
-    }
-
-    // `Intl.Segmenter` (Stage 4, ES2022) isn't in the ES2020 lib host/ targets.
-    // Mirrors the minimal shape from examples/src/vite-env.d.ts.
-    namespace Intl {
-        interface ISegmenterOptions {
-            granularity?: 'grapheme' | 'word' | 'sentence';
-        }
-        interface ISegmentData {
-            segment: string;
-            index: number;
-            input: string;
-        }
-        class Segmenter {
-            constructor(locales?: string | string[], options?: ISegmenterOptions);
-            segment(input: string): Iterable<ISegmentData>;
-        }
     }
 }

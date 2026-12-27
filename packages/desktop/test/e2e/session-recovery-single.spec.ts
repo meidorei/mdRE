@@ -106,6 +106,58 @@ test('a completed save cleans recovery contents and restores an ordinary saved f
   }
 })
 
+// A native close has no pending renderer Save call. When a later dialog is
+// canceled, the first document must still receive exactly one saved snapshot.
+test('canceling the second save during close keeps only the second draft dirty', async() => {
+  const directory = mkdtempSync(join(tmpdir(), 'mt-session-close-two-'))
+  const destination = join(directory, 'saved.md')
+  const { app, page } = await launchElectron([], {
+    userDataDir: directory,
+    preferences: { language: 'en', autoSave: false },
+    windowLayout: { showTabBar: true },
+    suppressErrorDialog: true
+  })
+  try {
+    const editor = page.getByRole('textbox', { name: 'Document', exact: true })
+    const dirty = page.locator('.tabs-container > li.unsaved')
+    await editor.fill('Saved on close')
+    await expect(dirty).toHaveCount(1)
+    await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, 'Another document')
+    await expect(editor).toContainText('Another document')
+    await editor.fill('Keep this draft')
+    await expect(dirty).toHaveCount(2)
+    const saved = await page.evaluateHandle(() => {
+      const seen: string[] = []
+      window.electron.ipcRenderer.on('mt::state::document-saved', (_, result) => {
+        seen.push(result.savedMarkdown.trim())
+      })
+      return seen
+    })
+    const prompts = await sessionDialogs(app, { choices: [0], saves: [destination, null] })
+    await page.evaluate(() => window.electron.windowControl.close())
+    await expect.poll(prompts.saveCount).toBe(2)
+    await expect(dirty).toHaveCount(1)
+    await expect(editor).toContainText('Keep this draft')
+    expect(await prompts.count()).toBe(1)
+    expect(readFileSync(destination, 'utf8').trim()).toBe('Saved on close')
+    const readWindow = () =>
+      JSON.parse(readFileSync(join(directory, 'state', 'application-state.json'), 'utf8')).session.windows[0]
+    await expect.poll(() => readWindow().documents.map(
+      (document: { content: { kind: string } }) => document.content.kind
+    )).toEqual(['disk', 'recovery'])
+    const { id, documents } = readWindow()
+    expect(documents[0].resource.location.path).toBe(destination)
+    const recovery = join(directory, 'recovery', id, documents[1].id + '.json')
+    expect(JSON.parse(readFileSync(recovery, 'utf8')).markdown.trim()).toBe('Keep this draft')
+    expect(await saved.jsonValue()).toEqual(['Saved on close'])
+    await saved.dispose()
+    await expectNoRendererErrors(app)
+  } finally {
+    await stop(app)
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('renderer reload restores the live document without the legacy blank bootstrap', async() => {
   const directory = mkdtempSync(join(tmpdir(), 'mt-session-renderer-reload-'))
   const { app, page } = await launchElectron([], {

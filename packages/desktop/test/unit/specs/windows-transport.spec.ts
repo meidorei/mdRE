@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import { gunzipSync } from 'node:zlib'
 import { createDesktopBridge } from '@shared/host/bridge'
 import { createTransport, desktopEvents, resolveDisplayImage } from '@/host/transport'
 import { MenuState } from '@/host/menuState'
 import type { BootInfo } from '@shared/types/ipc'
+import type { WindowCheckpointRequest } from '@shared/types/applicationState'
+import { dirtyRecord, windowSnapshot } from '../fixtures/startupState'
 
 const boot: BootInfo = {
   platform: 'win32',
@@ -24,7 +27,102 @@ const setup = () => {
   return { events, invoke, sameFile, ipc, bridge }
 }
 
+describe('Windows checkpoint transport', () => {
+  const large = '## 中文 📝\r\n- first\n  second\n'.repeat(6000)
+  const prepare = (markdown = large) => {
+    const window = windowSnapshot()
+    const { document, documentId, contentRevision } = dirtyRecord(window.id, markdown)
+    const request: WindowCheckpointRequest = {
+      sequence: 1, contextToken: 'context', closeTransactionId: 'close',
+      layout: window.layout, projectView: window.projectView,
+      activeDocumentId: document.id, documents: [document],
+      dirtyContents: [{ documentId, contentRevision, markdown }]
+    }
+    const invoke = vi.fn()
+    const checkpoint = vi.fn()
+    const ipc = createTransport(boot, desktopEvents(), invoke, vi.fn(), {
+      image: vi.fn(), read: vi.fn(), write: vi.fn(), checkpoint
+    })
+    return { request, checkpoint, invoke, send: () => ipc.invoke('mt::state::checkpoint', request) }
+  }
+
+  it('freezes the exact JSON at dispatch including multiple bodies and close context', async() => {
+    const { request, checkpoint, invoke, send } = prepare()
+    request.dirtyContents.push({ documentId: 'b', contentRevision: 2, markdown: 'x\0\\"' })
+    const json = JSON.stringify(request)
+    const receipt = { status: 'persisted', receipt: { metadataRevision: 5, documents: [] } }
+    checkpoint.mockResolvedValue(receipt)
+    const saving = send()
+    request.dirtyContents[0].markdown = 'newer'
+    expect(await saving).toBe(receipt)
+    expect(invoke).not.toHaveBeenCalled()
+    expect(checkpoint).toHaveBeenCalledTimes(1)
+    const bytes: Uint8Array = checkpoint.mock.calls[0][0]
+    expect(bytes.length).toBeLessThan(Buffer.byteLength(json))
+    expect(gunzipSync(bytes).toString('utf8')).toBe(json)
+  })
+
+  it('keeps the ordinary JSON path for small, oversized and view-only checkpoints', async() => {
+    for (const body of ['draft', '📝'.repeat(2 * 1024 * 1024), '']) {
+      const { request, checkpoint, invoke, send } = prepare(body)
+      if (!body) request.dirtyContents = []
+      await send()
+      expect(checkpoint).not.toHaveBeenCalled()
+      expect(invoke).toHaveBeenCalledWith('desktop_invoke', {
+        channel: 'mt::state::checkpoint', args: [request]
+      })
+    }
+  })
+
+  it('falls back on local compression errors but never resends after a native error', async() => {
+    const { request, checkpoint, invoke, send } = prepare()
+    vi.stubGlobal('CompressionStream', class {
+      constructor() { throw new Error('Unavailable') }
+    })
+    try {
+      await send()
+      expect(invoke).toHaveBeenCalledWith('desktop_invoke', {
+        channel: 'mt::state::checkpoint', args: [request]
+      })
+      expect(checkpoint).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    invoke.mockClear()
+    checkpoint.mockRejectedValueOnce(new Error('connection closed'))
+    await expect(send()).rejects.toThrow('connection closed')
+    expect(checkpoint).toHaveBeenCalledTimes(1)
+    expect(invoke).not.toHaveBeenCalled()
+  })
+})
+
 describe('Windows desktop transport', () => {
+  it('delivers one independent saved event before resolving the renderer save', async() => {
+    const { ipc, invoke, events } = setup()
+    const received: string[] = []
+    const saved = {
+      status: 'saved', document: { id: 'doc', title: 'note.md' }, metadataRevision: 9,
+      savedMarkdown: '📝\n'.repeat(40000), savedFormat: {}
+    }
+    ipc.on('mt::state::document-saved', (_, event) => {
+      received.push(event.savedMarkdown)
+      event.document.title = 'changed by listener'
+    })
+    const save = () => ipc.invoke('mt::state::save-document', 'context', 'doc', false)
+    invoke.mockResolvedValueOnce(saved)
+    expect(await save()).toBe(saved)
+    expect(saved.document.title).toBe('note.md')
+    expect(received).toEqual([saved.savedMarkdown])
+
+    for (const status of ['failed', 'canceled']) {
+      invoke.mockResolvedValueOnce({ status })
+      expect(await save()).toEqual({ status })
+    }
+    expect(received).toHaveLength(1)
+    events.dispatch({ channel: 'mt::state::document-saved', args: [{ ...saved, savedMarkdown: 'close' }] })
+    expect(received).toEqual([saved.savedMarkdown, 'close'])
+  })
+
   it('does not issue a native or an app request for unanchored image paths', () => {
     for (const relative of ['media/rId9.png', './images/note.png', '../图片.png']) {
       expect(resolveDisplayImage(relative)).toBe('')

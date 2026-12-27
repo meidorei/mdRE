@@ -77,6 +77,19 @@ describe('multiline blockquote — parse and serialize', () => {
         expect(new ExportMarkdown({ listIndentation: 1 }).generate(states)).toBe(MD);
     });
 
+    it.each([
+        '>>>\nhello\n>>>\n[^a]: A\n[^b]: B',
+        '>>>\n\n>>>\n[^]:B',
+        '>>>\n**bold**\n>>>\n[label]: ./notes.md',
+        '>>>\nliteral\n>>>\n    indented continuation',
+        '>>>\nhello\n>>>\n[^id]: aa\n    bb',
+        '>>>\nhello\n>>>\n[^🌹]: c\n    **strong**\n    line two',
+    ])('retains the full literal paragraph with an adjacent definition or code line %j', (source) => {
+        const states = toState(source, false);
+        expect(states).toEqual([{ name: 'paragraph', text: source }]);
+        expect(new ExportMarkdown().generate(states)).toBe(`${source}\n`);
+    });
+
     it('recognises a fence on an off → on live toggle', () => {
         const off = bootMuya(MD, false);
         expect(off.getMarkdown()).toBe(MD);
@@ -105,5 +118,11 @@ describe('multiline blockquote — HTML export', () => {
         expect(getHighlightHtml(MD, { multilineBlockquote: false })).toBe(
             '<p>&gt;&gt;&gt;\nline one\n\nline two\n&gt;&gt;&gt;</p>\n',
         );
+    });
+
+    it('queues the literal fence separately from earlier text for inline rendering', () => {
+        const md = '**first**\n\n>>>\n*second*\n>>>\n[ref]: url\n';
+        const html = getHighlightHtml(md, { multilineBlockquote: false });
+        expect(html).toBe('<p><strong>first</strong></p>\n<p>&gt;&gt;&gt;\n<em>second</em>\n&gt;&gt;&gt;\n[ref]: url</p>\n');
     });
 });

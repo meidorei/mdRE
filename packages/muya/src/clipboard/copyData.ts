@@ -39,7 +39,8 @@ function firstAlertBodyContent(container: Parent) {
 
 // Same list separators as a save, so a paste reads back the same lists.
 function clipboardMarkdown(clipboard: Clipboard, states: TState[]) {
-    return new StateToMarkdown({ fancyLists: clipboard.muya.options.fancyLists }).generate(states);
+    const { fancyLists, frontMatter } = clipboard.muya.options;
+    return new StateToMarkdown({ fancyLists, frontMatter }).generate(states);
 }
 
 function buildHtmlOptions(options: Muya['options']) {

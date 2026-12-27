@@ -8,7 +8,7 @@ test('list body Tab inserts text while fixed shortcuts and item-start Tab move t
     await loadMarkdown(page, '- alpha\n- bravo\n');
     await page.evaluate(() => {
         window.muya!.setOptions({ tabSize: 'tab' });
-        const block = window.muya!.editor.scrollPage!.firstChild!.find(1)!.firstContentInDescendant()!;
+        const block = window.__e2e!.firstContentAt(0, 1);
         block.setCursor(2, 2, true);
     });
     await page.keyboard.press('Tab');
@@ -66,10 +66,9 @@ test('fixed paragraph indentation converts at four columns and has separate undo
 test('a backward list selection can be indented and outdented repeatedly with its excluded endpoint', async ({ page }) => {
     await loadMarkdown(page, '- a\n- b\n- c\n- d\n');
     await page.evaluate(() => {
-        const { scrollPage, selection } = window.muya!.editor;
-        const list = scrollPage!.firstChild!;
-        const b = list.find(1)!.firstContentInDescendant()!;
-        const d = list.find(3)!.firstContentInDescendant()!;
+        const { selection } = window.muya!.editor;
+        const b = window.__e2e!.firstContentAt(0, 1);
+        const d = window.__e2e!.firstContentAt(0, 3);
         selection.setSelection({
             kind: 'text' as import('@muyajs/core').SelectionType.TEXT,
             anchor: { path: d.path, offset: 0 },

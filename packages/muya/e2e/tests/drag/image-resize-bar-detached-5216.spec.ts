@@ -26,6 +26,8 @@ test.describe('ImageResizeBar after the image is deleted (#5216)', () => {
         const innerImg = await loadImage(page);
 
         await innerImg.evaluate((img) => {
+            if (!(img instanceof HTMLImageElement))
+                throw new Error('Expected an image for the resize bar');
             img.click();
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
         });

@@ -1,5 +1,13 @@
 import type { MarkedExtension } from 'marked';
-import { Tokenizer } from 'marked';
+import { Marked, Tokenizer } from 'marked';
+
+/** A following paragraph can also be the definition's optional title. */
+export function definitionBeforeText(previous: string, next: string): boolean {
+    if (!/^ {0,3}\[/.test(previous) || !previous.includes(']:'))
+        return false;
+    const first = new Marked(referenceDefinitionTabs()).lexer(`${previous}\n${next}`)[0];
+    return first?.type === 'def' && first.raw.replace(/\n+$/, '') === previous;
+}
 
 export default function referenceDefinitionTabs(): MarkedExtension {
     return {

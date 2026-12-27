@@ -28,6 +28,18 @@ mdRE 在一个窗口中管理多个标签。每个标签有独立的文档标识
 
 上述决策对应[重构范围](REQUIREMENTS.md#目标与边界)。若后续迁移某项计算，先用相同输入和结果对照验证，再决定是否替换调用路径。编辑器继续持有当前事务的唯一提交权。
 
+### Windows 窗口启动
+
+[窗口定位](../packages/desktop/src-tauri/src/windows.rs)区分首次启动和恢复。自定义标题栏首次启动时，目标内容区为 1200 × 800。按实测边框计算外框并居中，[窗口消息处理](../packages/desktop/src-tauri/src/chrome.rs)收回的顶部边框不再计入高度。原生标题栏首次启动时，1200 × 800 指外框。首次启动按物理像素向外取整。在分数缩放的屏幕上，内容区可能因此略大。恢复时沿用会话中保存的外框尺寸，再按当前工作区范围调整，避免每次启动都加减边框。修改后用[真实窗口对照](../packages/desktop/test/parity/frames.ts)检查初始坐标、实际像素、内容布局、全屏与还原。
+
+[窗口尺寸换算](../packages/desktop/src-tauri/src/windows/pixels.rs)保留 `geometry.normalBounds` 中的整数逻辑坐标。旧记录若正好对应半个物理像素，起点按最近像素取整，宽高取较小值。在同一逻辑宽高对应多个像素值时，只有反向换算有损的窗口才额外记录 `geometry.normalPixels`。恢复前核对显示器、缩放、取整后的矩形和可用区域，条件不符就使用正常适配后的逻辑坐标。再次移动到可以无损还原的位置时移除附加字段。
+
+编辑窗口的焦点事件更新会话中的活动窗口和激活时间。WebView2 可能在监听器安装前获得焦点，因此程序请求切换窗口后，还会在界面线程核对 Windows 当前前台窗口的句柄。只有目标编辑窗口确实位于前台时才补记激活。设置窗口不参与文档恢复。窗口事件先进入待写队列，下一次访问会话时合并，空闲时在后台写盘。[恢复逻辑](../packages/desktop/src-tauri/src/session.rs)按已保存的活动窗口标识优先选择，找不到该标识时再比较激活时间。
+
+[构建配置](../packages/desktop/tauri.vite.config.ts)在内容安全策略之后引入样式表，并为主页面、快捷键及其静态依赖各生成一次模块预加载。WebView2 在等待 `desktop_boot` 时可以读取和编译这些脚本。[窗口入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)仍先安装 `window.electron` 再执行依赖它的代码。将高亮、HTML 生成和控件依赖分开打包，减少这些库获取调用位置时需要重新分析的代码量。
+
+修改分包规则后，检查发布版入口的依赖关系、样式表顺序和重复请求。用[发布程序对照](../packages/desktop/test/parity/muya.ts)验证内置和动态加载的高亮语法都能工作。单独记录进程启动到可编辑、窗口内模块执行两个时间，后者不包含原生窗口创建。
+
 ## 从现象定位入口
 
 Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 Vue 页面。Electron 版保留自己的主进程和 preload。Muya 在窗口内同步调用 [Rust 文本计算](#muya-的-rust-计算)，继续管理编辑事务、选区、历史和渲染。宿主的 [markdown.rs](../packages/desktop/src-tauri/src/markdown.rs) 处理文件编码、BOM 和换行，Markdown 语法的入口见[三条处理路径](#markdown-的三条处理路径)。
@@ -77,7 +89,17 @@ Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 V
 4. **回到正文**时，`file-changed` 携带 `reason: 'source-handoff'`。正常回切用 `replaceContent` 将有变化的源码作为一次撤销记录，并恢复光标。跨文档加载则需切换该标签的内容和历史。详见[源码历史与阅读模式](../packages/desktop/src/renderer/src/services/documentMode.ts)。
 5. **切换标签**时，`UPDATE_CURRENT_FILE` 在替换 `currentFile` 前提交旧标签编辑并捕获视图，再更新资源目录和当前文档。换序会使最后一次输入落到另一个标签。切换模式已有光标映射，恢复旧滚动位置时应保留刚映射的光标。
 
+正文变更时，[编辑器状态](../packages/desktop/src/renderer/src/store/editor.ts)按位置比较标题层级、纯文本、HTML、锚点及 GitHub 锚点。只要其中一项或标题顺序、数量变化，就重建大纲。首次加载与切换标签仍直接建立快照。修改 [Muya 的标题字段](../packages/muya/src/state/getTOC.ts)时同步检查[大纲更新用例](../packages/desktop/test/unit/specs/editor-store-anchor.spec.ts)。固定大纲会影响正文宽度，挂载时立刻按容器限制恢复宽度。后续缩放时，[大纲组件](../packages/desktop/src/renderer/src/components/editorWithTabs/outline.vue)监听容器外框，横向滚动条的显隐不会反过来触发宽度调整。
+
+[源码视图](../packages/desktop/src/renderer/src/components/editorWithTabs/sourceCode.vue)在宽度变化的同一帧刷新 CodeMirror 的折行和当前标题。刷新会改变它自身的高度，因此先暂停对该节点的尺寸监听，下一帧重新监听并取得最新宽度。卸载时取消待执行的回调。[缩放回归](../packages/desktop/test/e2e/outline-layout-regressions.spec.ts)同时核对大纲宽度、源码行号、当前标题和浏览器的尺寸通知错误。
+
 运行时选区可能指向文本、图片、表格，也可能为 `null`。跨文档保留选区使用 `getSelectionState()` 和 `setSelection()`。文本偏移按 UTF-16 代码单元计，图片范围左闭右开，表格内部坐标从零开始并包含表头。显示给用户的行列号从一开始。
+
+### Windows 编辑区绘制
+
+[WebView2 入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)只给编辑窗口添加 `data-webview2`。[编辑器](../packages/desktop/src/renderer/src/components/editorWithTabs/editor.vue)沿用标签容器的主题底色，让浏览器能单独绘制正文滚动区域。为保持文字抗锯齿、半透明圆角和浮层阴影，仅在 `window.devicePixelRatio` 精确等于 1，且没有浮层、源码或媒体查看器时使用这条规则。浏览器的 CSS 分辨率查询可能匹配非常接近 1 的像素比，因此窗口大小或分辨率变化时还要检查实际数值。包含列表、代码、插入或删除标记、非表格图形、行内图片、脚注标记、搜索高亮或模拟选区时，编辑区沿用原来的透明背景。[绘制条件](../packages/desktop/src/renderer/src/components/editorWithTabs/scrollLayer.ts)记录一个需要原背景的元素。普通编辑只检查新增节点和类名变化。已记录的元素被移除或出现多处变化时，再查编辑区。[桌面入口](../packages/desktop/src/renderer/src/components/editorWithTabs/editor.vue)调用 `setContent` 或 `replaceContent` 同步重建文档时，暂停这个监听器，避免给每个删除和插入的块创建通知。最外层调用结束后，即使渲染抛错，也会按实际内容重新检查并恢复监听。组件已卸载时不再恢复。浮层状态取自 Muya 的 `shownFloat`，同时显示多个工具时，以集合为空为恢复条件。Graphite、Material Dark 和 Ulysses 的滚动条轨道有透明叠色，因此继续使用原背景。
+
+正文顶层的 `figure.mu-table` 使用 `contain: layout`，保留完整布局和溢出区域。打印或加载用户自定义样式时，上述两条优化都停用。原有表格绘制分组保留。[绘制对照](../packages/desktop/test/parity/tablePaint.ts)按 100% 和 150% 两档缩放分别关闭本轮规则、再关闭原有分组，检查坐标、选区、实际像素比和 PNG 尺寸与内容。
 
 ## 保存、恢复与外部修改
 
@@ -88,6 +110,10 @@ Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 V
 3. **捕获保存版本**　[desktop.rs](../packages/desktop/src-tauri/src/desktop.rs) 校验 `mt::state::save-document` 的窗口上下文。[lifecycle.rs](../packages/desktop/src-tauri/src/lifecycle.rs) 在弹出对话框前捕获正文与格式。普通保存检查磁盘基线，写入前复核文档目标和写权限。
 4. **写入并回执**　[编码](../packages/desktop/src-tauri/src/markdown.rs)后交给 [atomic_write](../packages/desktop/src-tauri/src/storage.rs) 检查冲突并替换文件。前端 `_saved` 按 `metadataRevision`、`savedMarkdown` 和 `savedFormat` 更新已保存版本。等待对话框期间的新输入仍应保留为未保存内容。
 5. **关闭窗口**　宿主用 `mt::state::prepare-close` 请求前端提交最新编辑。核对关闭事务、窗口令牌、取消与回滚。窗口和草稿的归属见 [session.rs](../packages/desktop/src-tauri/src/session.rs)。显式打开文件优先于恢复原窗口，重新打开最近工作区会使用新的文档身份。
+
+Windows 端只在传输时压缩较大的检查点。[传输层](../packages/desktop/src/renderer/src/host/transport.ts)在变更正文合计达到 65,536 个 UTF-16 单元时尝试 gzip。完整请求的 UTF-8 JSON 超过 8 MiB、压缩不可用或体积没有减小时走原 JSON 通道。异步压缩失败时发送压缩前的快照，避免混入后续编辑。[Rust 接收端](../packages/desktop/src-tauri/src/checkpoint.rs)限制输入及解压结果大小，检查尾部和 JSON，再把请求交给同一窗口的检查点处理函数。宿主已接到请求后，前端不会以另一种编码重发。磁盘上的草稿格式保持不变。
+
+主动保存或另存为成功时，Tauri 适配层在返回结果前向当前窗口分发一次 `mt::state::document-saved`，使用回执的独立副本。原生关闭流程仍由宿主发送该事件。失败、取消和冲突均不得触发成功通知。回归用例见[传输测试](../packages/desktop/test/unit/specs/windows-transport.spec.ts)。
 
 恢复存储不可用时，`_save` 对 `storage-unavailable` 有专门分支，仍可尝试手动保存。应分别检查写入结果与会话错误。首次迁移时，[profile.rs](../packages/desktop/src-tauri/src/profile.rs) 在目标旁暂存并校验副本，只在副本中读取旧浏览器选项。路径选择见[应用数据目录](user/APPLICATION_DATA_DIRECTORY.md)。
 
@@ -105,9 +131,15 @@ Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 V
 
 [muya-text](../packages/muya/rust/src/lib.rs) 是工作区内的纯 Rust 库。Windows 宿主在打开、恢复和重新挂载时，随同一版正文传递可选的 `wordCount`。它不进入恢复记录或用户文件。缺少字段时沿用编辑器计算。正常编辑在窗口内处理，无须逐键向宿主请求解析。
 
-- **块解析**　[Rust 扫描器](../packages/muya/rust/src/blocks.rs)按 UTF-16 半开区间描述段落、两类标题、分隔线、代码围栏、[缩进代码、简单引用定义和闭合的 HTML 块](../packages/muya/rust/src/blocks/isolated.rs)。[容器解析](../packages/muya/rust/src/blocks/containers.rs)覆盖常用嵌套列表与引用、任务项和带对齐及转义竖线的表格。每次调用按当前选项识别文档头、数学公式、GitHub 提示和多行引用。
-- **状态构造**　前端[核对范围、间隔和子项](../packages/muya/src/state/blockSpans.ts)，再用共享构造函数生成原有的 `TState[]`。列表沿用 `splitIntoRuns` 的任务分组与编号规则，链接定义仍是原文段落。遇到无法确定的缩进、跨行定义、复杂扩展、超过 16 层的列表或引用，或索引不完整，整篇交给原有 `lexBlock`。两套解析结果不会拼成一份文档。
+- **块解析**　[Rust 扫描器](../packages/muya/rust/src/blocks.rs)按 UTF-16 半开区间描述段落、两类标题、分隔线、代码围栏、[缩进代码、简单引用定义和闭合的 HTML 块](../packages/muya/rust/src/blocks/isolated.rs)。[容器解析](../packages/muya/rust/src/blocks/containers.rs)覆盖常用嵌套列表、任务项、按标记宽度缩进的续行和带对齐及转义竖线的表格。每次按当前选项识别文档头、数学公式、GitHub 提示、多行引用和脚注。
+- **列表边界**　空列表项以标记本身标出范围。换行后，扫描器按缩进把空白归给对应层的同级项。左边界紧接不同的项目符号或有序列表分隔符时，逐组开始新列表。[窗口端校验](../packages/muya/src/state/containerSpans.ts)核对原文标记、缩进和范围。空项后的连续空行或缩进无法确定归属时，整篇交回完整解析器。
+- **长文档**　[块词法分析](../packages/muya/src/utils/marked/lexBlock.ts)在同一段输入的连续后缀之间复用数学、脚注和多行引用的下一个候选位置。嵌套输入独立计算。Muya 单独解析行内内容，所以这里仅保留 Marked 合并相邻文本所需的最后两个排队条目。HTML 导出和剪贴板仍用完整队列。[文档树转换](../packages/muya/src/state/markdownToState.ts)从数组末端逐个取出块，避免反复移动剩余元素，也避免把整篇内容当作一次调用的参数。
+- **续行与嵌套**　任务复选框不增加续行的缩进宽度。顶层列表或单段引用缺少前缀的续行只有在边界明确时才进入 Rust。[引用解析](../packages/muya/rust/src/blocks/containers/quotes.rs)逐行去掉引用前缀，仍以原文坐标记录内层标题、段落和列表。[脚注解析](../packages/muya/rust/src/blocks/footnotes.rs)分别记录定义、标识符和段落，区分相邻定义与缩进四格的后续段落。含嵌套块的脚注仍走完整解析。
+- **状态构造**　前端[核对范围、间隔和子项](../packages/muya/src/state/blockSpans.ts)，再用共享构造函数生成原有的 `TState[]`。列表沿用 `splitIntoRuns` 的任务分组与编号规则，带相对路径或双引号标题的单行链接定义仍保留为原文段落。遇到无法确定的缩进、跨行定义、复杂扩展、超过 16 层的列表或引用，或索引不完整，整篇交给原有 `lexBlock`。两套解析结果不会拼成一份文档。
+- **完整解析与往返**　[引用解析器](../packages/muya/src/utils/marked/extensions/multilineBlockquote.ts)在嵌套解析后恢复外层状态，关闭围栏引用扩展时保留字面量 `>>>` 的行内队列。[扩展列表](../packages/muya/src/utils/marked/extensions/fancyLists.ts)按内容列识别引用内的列表续行。[序列化](../packages/muya/src/state/stateToMarkdown.ts)按当前容器、相邻块和列表松紧度处理缩进与空行，避免脚注、表格、标题和代码被上一个块吸收。列表项以子列表开头且还有后续内容时，先确定父项的正文列。如果合并两行会改变父项缩进或形成分隔线，则将标记分行写入。提示块中的列表如果依赖下一行的短横线才会被识别，导出时保留两行的相邻关系和有效缩进。编辑与复制都传入当前的文档头选项。对照时同时检查第一遍文档树、导出后重开的文档树和再次导出的 Markdown。
 - **行内解析**　先识别当前块的前缀。[Rust](../packages/muya/rust/src/inline.rs)标出纯文本区间，为每串反引号计算完整及首字符被转义时的闭合位置。[代码片段读取器](../packages/muya/src/inline/parser/codeSpan.ts)按当前子范围限制配对。其余标记和优先级仍按原[行内规则](../packages/muya/src/inline/parser/lexer.ts)处理。嵌套解析前复制会重复使用的索引，保留父数组、UTF-16 范围、尾随空白和换行语义。
+- **导出**　[Markdown 写入器](../packages/muya/src/state/stateToMarkdown.ts)对仅含普通段落、ATX 标题、分隔线和 HTML 块的顶层序列直接拼接原文，混合文档沿用原有块间隔规则。代码块正文可能包含闭合标记时，[Rust](../packages/muya/rust/src/fence.rs)扫描去除两端空白后仅含同种标记的行。围栏长度取原始长度、3 和最长冲突行长度加 1 的最大值。模块不可用时沿用原算法。
+- **选区与重绘**　[Selection](../packages/muya/src/selection/index.ts)对只需要端点的查询保留 UTF-16 偏移和有效性检查。需要完整事件时仍计算坐标。[行内格式更新](../packages/muya/src/block/base/format.ts)按实际标记字符决定是否检查公式、代码和表情，引用定义仍按当前事务候选状态解析。
 - **编辑与保存**　[analyzeText](../packages/muya/src/utils/text.ts)对同一份 Markdown 一次计算四项统计和原有的 64 位内容标识。标识按 UTF-16 计算，只忽略末尾 CR 和 LF。[SyntheticHistory](../packages/desktop/src/renderer/src/components/editorWithTabs/syntheticHistory.ts)据此判断撤销回已保存状态，真正的撤销操作仍由编辑器事务处理。
 - **调用边界**　[构建脚本](../packages/desktop/src-tauri/scripts/muya.ts)将无外部导入的 WebAssembly 嵌入 Tauri 前端。每个窗口首次使用时实例化，Rust 管理[工作缓冲区](../packages/muya/rust/src/wasm.rs)。[适配层](../packages/muya/src/utils/rustText.ts)按 ASCII 或 UTF-16 传入原文，在分配后重新取内存视图。单次输入超过 8,388,608 个 UTF-16 单元或单种索引超过 32,768 条时，相关调用回到 TypeScript。模块加载或执行失败时本窗口停用模块，编辑和保存仍可继续。独立 Muya 和 Electron 沿用 TypeScript 路径。
 

@@ -85,6 +85,40 @@ test.describe('search and replace', () => {
         }
     });
 
+    test('hard breaks show a search band while the backslash markers stay hidden', async ({ page }) => {
+        const markdown = 'first\n\none\\\ntwo\\\nthree\n';
+        const result = await page.evaluate((source) => {
+            const muya = window.muya!;
+            muya.setContent(source);
+            const para = document.querySelectorAll('.mu-paragraph-content')[1];
+            const height = para.getBoundingClientRect().height;
+            muya.editor.searchModule.search('\\\\|\\n', { isRegexp: true });
+
+            const matches = ':is(.mu-highlight, .mu-selection)';
+            const breaks = Array.from(para.querySelectorAll('.mu-hard-line-break'));
+            return {
+                sameHeight: para.getBoundingClientRect().height === height,
+                lines: breaks.map((line) => {
+                    const band = line.querySelector(':scope > ' + matches)!;
+                    const marker = line.querySelector('.mu-hide.mu-remove > ' + matches)!;
+                    return {
+                        visibleBand: band.getBoundingClientRect().height > 0,
+                        hiddenMarker: marker.getBoundingClientRect().height === 0,
+                        display: getComputedStyle(marker).display,
+                        active: marker.classList.contains('mu-highlight'),
+                    };
+                }),
+            };
+        }, markdown);
+
+        expect(result.sameHeight).toBe(true);
+        expect(result.lines).toEqual([
+            { visibleBand: true, hiddenMarker: true, display: 'inline', active: true },
+            { visibleBand: true, hiddenMarker: true, display: 'inline', active: false },
+        ]);
+        expect(await getMarkdown(page)).toBe(markdown);
+    });
+
     test('typing into #search records matches in editor.searchModule', async ({ page }) => {
         await page.evaluate(() => {
             window.muya!.setContent('apple banana apple cherry');

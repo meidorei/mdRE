@@ -1,4 +1,3 @@
-import equal from 'deep-equal'
 import { adjustTrailingNewlines } from '@/util/markdown'
 import { prepareReading, applyReadOnly } from '../services/documentMode'
 import { pendingImageWrites } from '../services/imageWrites'
@@ -50,6 +49,16 @@ interface TocItem extends ListItem {
 }
 
 type TocTreeNode = TreeNode<TocItem>
+
+// Muya returns a flat list of primitive heading fields. Compare them before
+// building the tree so an ordinary text edit keeps the active outline nodes.
+const sameToc = (next: TocItem[], current: TocItem[]): boolean =>
+  next.length === current.length && next.every((heading, i) => {
+    const previous = current[i]
+    return heading.lvl === previous.lvl && heading.content === previous.content &&
+      heading.contentHtml === previous.contentHtml && heading.slug === previous.slug &&
+      heading.githubSlug === previous.githubSlug
+  })
 
 interface PushTabNotificationPayload {
   tabId: string
@@ -1094,9 +1103,7 @@ export const useEditorStore = defineStore('editor', {
      * Used on file load and tab switch, where the engine fires no `json-change`
      * event (so `LISTEN_FOR_CONTENT_CHANGE` never runs and the TOC would
      * otherwise stay empty until the first edit). Assigns unconditionally: this
-     * is a re-seed on load/switch, so there is no `equal` guard to short-circuit
-     * — the incoming snapshot always wins, even if it happens to deep-equal the
-     * current TOC.
+     * is a new document snapshot even when all headings match the previous TOC.
      * @param toc Flat list of headings returned by `muya.getTOC()`.
      */
     UPDATE_TOC(toc: TocItem[]): void {
@@ -1169,7 +1176,7 @@ export const useEditorStore = defineStore('editor', {
       if (history) tab.history = history
       if (blocks) tab.blocks = blocks
 
-      if (id === this.currentFile?.id && toc && !equal(toc, this.listToc)) {
+      if (id === this.currentFile?.id && toc && !sameToc(toc, this.listToc)) {
         this.listToc = toc
         this.toc = listToTree<TocItem>(toc)
       }

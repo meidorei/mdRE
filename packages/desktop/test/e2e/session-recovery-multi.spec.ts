@@ -318,6 +318,37 @@ test('stale ordinary-file windows collapse to one blank fallback and an explicit
   }
 })
 
+for (const titleBarStyle of ['custom', 'native'] as const) {
+  test(`idle activation follows the foreground editor with the ${titleBarStyle} title bar`, async() => {
+    test.skip(process.platform !== 'win32', 'Windows foreground and minimize behavior')
+    const directory = mkdtempSync(join(tmpdir(), 'mt-session-focus-'))
+    let running: ElectronApplication | null = null
+    try {
+      const first = await launchElectron([], {
+        userDataDir: directory,
+        preferences: { language: 'en', titleBarStyle },
+        suppressErrorDialog: true
+      })
+      running = first.app
+      const firstId = state(directory).session.windows[0].id
+      const second = await createWindow(first.app)
+      // No document checkpoint should be needed to persist a change of focus.
+      await expect.poll(() => state(directory).session.windows.length).toBe(2)
+      const secondId = state(directory).session.windows.find(
+        (entry: { id: string }) => entry.id !== firstId
+      ).id
+      await expect.poll(() => state(directory).session.activeWindowId).toBe(secondId)
+      await second.evaluate(() => window.electron.windowControl.minimize())
+      await expect.poll(() => state(directory).session.activeWindowId).toBe(firstId)
+      expect(state(directory).session.windows).toHaveLength(2)
+      await expectNoRendererErrors(first.app)
+    } finally {
+      if (running) await stop(running)
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+}
+
 for (const policy of ['restoreLastWindow', 'blank'] as const) {
   test(`${policy} respects its window selection and retains unselected recovery records`, async() => {
     const directory = mkdtempSync(join(tmpdir(), 'mt-session-policy-'))

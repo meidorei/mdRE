@@ -88,6 +88,34 @@ test('source heading measurements follow outline dragging without a window resiz
   await expectAccurateHeading()
 })
 
+test('resizing a wrapped source document settles without a ResizeObserver loop', async() => {
+  const notices = await page.evaluateHandle(() => {
+    const errors: string[] = []
+    window.addEventListener('error', event => {
+      if (event.message.includes('ResizeObserver')) errors.push(event.message)
+    })
+    return errors
+  })
+  await enterSourceMode(page, app)
+  await expectAccurateHeading()
+  const divider = page.getByRole('separator', { name: 'Resize table of contents' })
+  await divider.press('End')
+  const width = () => page.locator('.document-outline').evaluate(el => el.getBoundingClientRect().width)
+  await expect.poll(width).toBe(600)
+  // The outline shrinks as the horizontal scrollbar appears and disappears.
+  await sizeEditor(app, page, 850, 800)
+  await expect.poll(width).toBeLessThan(600)
+  await expectAccurateHeading()
+  await sizeEditor(app, page, 1280, 800)
+  await expect.poll(width).toBe(600)
+  await divider.press('Home')
+  await expect.poll(width).toBe(180)
+  await expectAccurateHeading()
+  await page.evaluate(() => new Promise<void>(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  expect(await notices.jsonValue()).toEqual([])
+})
+
 test('source heading measurements follow outline toggles without remounting', async() => {
   await enterSourceMode(page, app)
   await expectAccurateHeading()

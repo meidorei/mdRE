@@ -29,10 +29,11 @@ function isStaticText(tokens: Token[]): boolean {
 
 class InlineEngine {
     private _initialMarkup?: Map<string, string>;
-    private _labels: Labels = new Map();
 
+    // A lookup (e.g. paste over a link) can follow a commit with no heading
+    // or inline repaint. Read the candidate's cached index in that case too.
     get labels(): Labels {
-        return this._labels;
+        return this.collectReferenceDefinitions();
     }
 
     public renderer: Renderer;
@@ -95,7 +96,6 @@ class InlineEngine {
     }
 
     patch(block: Format, cursor?: IRenderCursor, highlights: IHighlight[] = []) {
-        this.collectReferenceDefinitions();
         const { domNode } = block;
         if (block.isParent())
             debug.error('Patch can only handle content block');
@@ -120,8 +120,7 @@ class InlineEngine {
     }
 
     collectReferenceDefinitions(): Labels {
-        this._labels = this._references.collect(this.muya.editor.transactions.candidateState, state => this.getLabelInfo(state));
-        return this.labels;
+        return this._references.collect(this.muya.editor.transactions.candidateState, state => this.getLabelInfo(state));
     }
 
     getLabelInfo(blockOrState: Pick<IParagraphState, 'text'>) {

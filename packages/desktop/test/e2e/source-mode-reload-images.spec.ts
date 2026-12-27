@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { enterSourceMode, exitSourceMode, launchWithMarkdown, sendIpcToRenderer } from './helpers'
+import { copyFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { enterSourceMode, exitSourceMode, launchWithDoc, sendIpcToRenderer, writeTempMarkdown } from './helpers'
 
 // View -> Reload Images broadcasts `mt::invalidate-image-cache` to the window.
 // `invalidateImageCache()` is a Muya method, so the source view — whose handle
@@ -37,10 +39,20 @@ const probeFired = (page: Page) =>
 test.describe('Reload Images', () => {
   let app: ElectronApplication
   let page: Page
+  let imagePath: string
   const pageErrors: string[] = []
 
+  const expectImage = async(size: number): Promise<void> => {
+    const image = page.locator('.editor-component .mu-inline-image.mu-image-success img')
+    await expect(image).toHaveJSProperty('naturalWidth', size)
+    await expect(image).toHaveJSProperty('naturalHeight', size)
+  }
+
   test.beforeAll(async() => {
-    const launched = await launchWithMarkdown(DOC, { suppressErrorDialog: true })
+    const filePath = writeTempMarkdown(DOC)
+    imagePath = join(dirname(filePath), 'pic.png')
+    copyFileSync(resolve('static/logo-96px.png'), imagePath)
+    const launched = await launchWithDoc(filePath, { suppressErrorDialog: true })
     app = launched.app
     page = launched.page
     page.on('pageerror', (error) => pageErrors.push(String(error)))
@@ -65,6 +77,7 @@ test.describe('Reload Images', () => {
   }
 
   test('does not throw while the source view is open', async() => {
+    await expectImage(96)
     await enterSourceMode(page, app)
     await reloadImages()
 
@@ -74,9 +87,13 @@ test.describe('Reload Images', () => {
 
   test('does not throw back in the WYSIWYG editor', async() => {
     await exitSourceMode(page, app)
+    await expectImage(96)
+    // Replacing the file at the same path distinguishes reloading from keeping a cached image.
+    copyFileSync(resolve('static/logo-small.png'), imagePath)
     await reloadImages()
 
     expect(pageErrors).toEqual([])
     expect(await probeFired(page)).toBe(true)
+    await expectImage(64)
   })
 })

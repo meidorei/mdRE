@@ -7,12 +7,15 @@ The `muya-e2e` workspace uses Playwright to exercise the real contenteditable su
 Start with a [prepared mdRE workspace](../../../docs/DEVELOPMENT.md#环境与依赖) and the browsers needed for the chosen projects. Run these commands from the repository root.
 
 ```sh
+pnpm -C packages/muya exec tsc --noEmit -p e2e/tsconfig.json
 pnpm -C packages/muya/e2e exec playwright test --list
 pnpm -C packages/muya/e2e e2e:chromium
 pnpm -C packages/muya/e2e exec playwright test tests/smoke/boot.spec.ts --project=chromium
 ```
 
 The [Playwright configuration](playwright.config.ts) starts [Vite](vite.config.ts) on `http://localhost:5174` with a strict port. Local runs can reuse a server on that port. Check that it serves [host/](host/) if the wrong page appears. The [examples demo](../examples/README.md) runs separately.
+
+The [segmenter regression](tests/editing/segmenter.spec.ts) exercises search, replacement and undo on combining marks and joined emoji. One run uses the browser default. Another removes `Intl.Segmenter` on a fresh test page so the host has to import its bundled polyfill. Vite converts the package’s UMD entry to an ES module. The browser only requests it when the native constructor is missing. The [accessibility checks](tests/a11y/host-scan.spec.ts) also require the test workspace’s `@axe-core/playwright` package.
 
 | Project | Local command | Browser choice |
 | --- | --- | --- |

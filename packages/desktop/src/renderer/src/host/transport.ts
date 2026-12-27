@@ -9,10 +9,45 @@ export interface NativeMessage {
 
 type Receive = (args: unknown[]) => void
 type Invoke = (command: string, payload: Record<string, unknown>) => Promise<unknown>
-interface AttachmentIO {
+interface BinaryIO {
   image(packet: Uint8Array): Promise<unknown>
   read(path: string): Promise<ArrayBuffer>
   write(path: string, data: Uint8Array, createParents: boolean): Promise<void>
+  checkpoint?(packet: Uint8Array): Promise<unknown>
+}
+
+// WebView2 copies large request bodies several times. Compress a snapshot of
+// the same JSON and use the same native validation, sequence and receipt.
+// Keep this bound in sync with MAX_CHECKPOINT_BYTES in checkpoint.rs.
+const maxCheckpointBytes = 8 * 1024 * 1024
+type Checkpoint = IpcInvokeChannels['mt::state::checkpoint']['args'][0]
+
+const checkpoint = async(
+  request: Checkpoint,
+  send: (packet: Uint8Array) => Promise<unknown>,
+  native: Invoke
+): Promise<unknown> => {
+  const plain = (value: Checkpoint) => native('desktop_invoke', {
+    channel: 'mt::state::checkpoint', args: [value]
+  })
+  const length = request.dirtyContents.reduce((size, update) => size + update.markdown.length, 0)
+  if (length < 64 * 1024 || length > maxCheckpointBytes || typeof CompressionStream === 'undefined')
+    return plain(request)
+
+  const json = JSON.stringify(request)
+  const bytes = new TextEncoder().encode(json)
+  if (bytes.length > maxCheckpointBytes) return plain(request)
+  let packet: Uint8Array
+  try {
+    const stream = new Response(bytes).body?.pipeThrough(new CompressionStream('gzip'))
+    if (!stream) return plain(request)
+    packet = new Uint8Array(await new Response(stream).arrayBuffer())
+  } catch {
+    // No IPC has been sent yet. Use the captured data even if the user kept typing.
+    return plain(JSON.parse(json))
+  }
+  // A failed native request must never cause a second write.
+  return packet.length < bytes.length ? send(packet) : plain(JSON.parse(json))
 }
 
 const imagePacket = (metadata: Record<string, unknown>, data: Uint8Array): Uint8Array => {
@@ -88,29 +123,32 @@ export const createTransport = (
   events: ReturnType<typeof desktopEvents>,
   native: Invoke,
   sameFile: (a: string, b: string) => boolean,
-  attachments?: AttachmentIO
+  binary?: BinaryIO
 ): ElectronIpcRenderer => ({
   invoke: async<K extends keyof IpcInvokeChannels>(
     channel: K,
     ...args: IpcInvokeChannels[K]['args']
   ): Promise<IpcInvokeChannels[K]['ret']> => {
-    if (attachments && channel === 'mt::clipboard::write-image' && args[0] instanceof Uint8Array) {
-      return attachments.image(imagePacket({ action: 'copy', options: args[1] }, args[0]))
+    if (binary?.checkpoint && channel === 'mt::state::checkpoint') {
+      return checkpoint(args[0] as Checkpoint, binary.checkpoint, native)
     }
-    if (attachments && channel === 'mt::uploader::upload') {
+    if (binary && channel === 'mt::clipboard::write-image' && args[0] instanceof Uint8Array) {
+      return binary.image(imagePacket({ action: 'copy', options: args[1] }, args[0]))
+    }
+    if (binary && channel === 'mt::uploader::upload') {
       const request = args[0] as { isPath: boolean; image: { name: string; data: Uint8Array | number[] } }
       if (!request.isPath) {
         const { name, data } = request.image
-        return attachments.image(imagePacket({ action: 'upload', name },
+        return binary.image(imagePacket({ action: 'upload', name },
           data instanceof Uint8Array ? data : Uint8Array.from(data)))
       }
     }
-    if (attachments && typeof args[0] === 'string') {
+    if (binary && typeof args[0] === 'string') {
       if (channel === 'mt::fs::read-file' && !args[1]) {
-        return new Uint8Array(await attachments.read(args[0]))
+        return new Uint8Array(await binary.read(args[0]))
       }
       if ((channel === 'mt::fs::write-file' || channel === 'mt::fs::output-file') && args[1] instanceof Uint8Array) {
-        return attachments.write(args[0], args[1], channel === 'mt::fs::output-file')
+        return binary.write(args[0], args[1], channel === 'mt::fs::output-file')
       }
     }
     const data = await native('desktop_invoke', {
@@ -121,6 +159,19 @@ export const createTransport = (
         return arg
       })
     })
+    if (channel === 'mt::state::save-document') {
+      // Native close still sends this event. For Ctrl+S and Save As the same
+      // window already receives the complete saved snapshot in its reply.
+      const saved = data as IpcInvokeChannels['mt::state::save-document']['ret']
+      if (saved.status === 'saved') {
+        try {
+          events.dispatch({ channel: 'mt::state::document-saved', args: [structuredClone(saved)] })
+        } catch (error) {
+          // A listener error cannot undo a successful write.
+          console.error('Saved document listener failed', error)
+        }
+      }
+    }
     return decode(channel, data) as IpcInvokeChannels[K]['ret']
   },
   send: (channel, ...args) => {

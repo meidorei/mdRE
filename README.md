@@ -4,7 +4,7 @@
 
 mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按需切到源码查看 Markdown。两种模式编辑同一份文件，界面默认使用简体中文。
 
-**本分支继续开发 Windows x64 的 Tauri 2 + Rust 版。** Rust 已接管桌面窗口、文件、会话恢复与工作区搜索。页面沿用 Vue 3 和 Pinia，正文仍由 Muya 编辑，源码模式仍用 CodeMirror。[Muya 的 Rust 模块](docs/ARCHITECTURE.md#muya-的-rust-计算)处理常见 Markdown 块、行内纯文本扫描、字数和保存状态计算。原有解析器处理其余语法。原 Electron 版保留用于对照和回退。
+**本分支继续开发 Windows x64 的 Tauri 2 + Rust 版。** Rust 已接管桌面窗口、文件、会话恢复与工作区搜索。页面沿用 Vue 3 和 Pinia，正文仍由 Muya 编辑，源码模式仍用 CodeMirror。[Muya 的 Rust 模块](docs/ARCHITECTURE.md#muya-的-rust-计算)处理常见 Markdown 块、列表续行与空项、部分引用与脚注、代码围栏长度、行内纯文本扫描、字数和保存状态计算。原有解析器处理其余语法。原 Electron 版保留用于对照和回退。
 
 [用户指南](docs/user/README.md) · [Markdown 语法](docs/user/MARKDOWN_SYNTAX.md) · [Windows 构建](packages/desktop/src-tauri/README.md) · [工程文档](#工程文档) · [重构交接](docs/HANDOFF.md)
 
@@ -22,7 +22,7 @@ mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按�
 **试用 Windows x64 新版**　运行需要 WebView2。请保留 `mdre.exe` 同目录的 `WebView2Loader.dll` 和 `resources/`。
 
 - 使用便携包时，将 `mdRE-Tauri-<版本>-win-x64-portable.zip` 完整解压到新目录，再运行 `mdre.exe`。
-- 从源码构建时，默认程序在 `dist/mdRE-Tauri-win-x64/mdre.exe`。本机留存的 [Muya 第一阶段验收版](docs/TESTING.md#muya-rust-对照)另有存放目录，见[交接说明](docs/HANDOFF.md#接手检查)。
+- 从源码构建时，默认程序在 `dist/mdRE-Tauri-win-x64/mdre.exe`。本机留存的 [Muya 各阶段验收版](docs/TESTING.md#第二阶段修复复核)分目录存放，见[交接说明](docs/HANDOFF.md#接手检查)。
 
 首次启动前退出旧版，按[资料迁移说明](docs/user/APPLICATION_DATA_DIRECTORY.md#从-electron-版迁移到-rust-版)确认资料来源。两版各自保存设置和草稿，已保存的 Markdown 文档仍指向原文件。
 

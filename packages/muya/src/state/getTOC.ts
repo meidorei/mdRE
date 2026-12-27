@@ -1,5 +1,6 @@
 import type Content from '../block/base/content';
 import type Parent from '../block/base/parent';
+import type { Labels } from '../inline/model/types';
 import type { Muya } from '../muya';
 import { parseInline } from '../inline/parser/lexer';
 import { tokensToInlineHtml, tokensToPlainText } from '../inline/projection';
@@ -34,11 +35,9 @@ export function getTOC(muya: Muya): ITocItem[] {
     if (!scrollPage)
         return [];
 
-    // Headings are tokenized outside a rendered block, so the reference
-    // definitions a heading may link to (`[text][ref]`) have to be collected
-    // here instead of from the block's own inline renderer.
-    const labels = muya.editor.inlineEngine.collectReferenceDefinitions();
-
+    // Headings are tokenized outside a rendered block. Only a document with
+    // a heading needs a reference scan here, even on the first edit.
+    let labels: Labels | undefined;
     const items: ITocItem[] = [];
 
     for (const node of scrollPage.children.iterator()) {
@@ -56,7 +55,7 @@ export function getTOC(muya: Muya): ITocItem[] {
         const { cjkEmphasis, superSubScript, footnote, texMathDollars, texMathGfm, texMathSingleBackslash, texMathDoubleBackslash, highlightSyntax, inlineDiff } = muya.options;
         const tokens = parseInline(text, {
             profile: blockName === 'atx-heading' ? 'atx-heading' : 'setext-heading',
-            labels,
+            labels: labels ??= muya.editor.inlineEngine.collectReferenceDefinitions(),
             options: { cjkEmphasis, superSubScript, footnote, texMathDollars, texMathGfm, texMathSingleBackslash, texMathDoubleBackslash, highlightSyntax, inlineDiff },
         });
 

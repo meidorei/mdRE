@@ -1,8 +1,8 @@
 import type { IOrderListState, TState } from '../types';
-import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { MarkdownToState } from '../markdownToState';
 import ExportMarkdown from '../stateToMarkdown';
+import { pandocVersion, readPandoc } from './pandoc';
 
 function toState(markdown: string, fancyLists = true) {
     return new MarkdownToState({ fancyLists }).generate(markdown);
@@ -231,7 +231,11 @@ const PARSE_CASES: IParseCase[] = [
         name: 'a nested list has to start at one',
         markdown: '- x\n  ii. foo\n',
         outline: [{ list: '-', items: [['x\nii. foo']] }],
-        pandoc: [{ list: '-', items: [['x', 'ii. foo']] }],
+        // The bundled 3.8.3 reader starts a Roman sublist here. Muya keeps
+        // its original non-1 continuation rule, including on re-open.
+        pandoc: pandocVersion === '3.8.3'
+            ? [{ list: '-', items: [['x', { list: 'lower-roman .', start: 2, items: [['foo']] }]] }]
+            : [{ list: '-', items: [['x', 'ii. foo']] }],
     },
     {
         name: 'a # list',
@@ -306,10 +310,45 @@ describe('fancy lists: parsing', () => {
         expect(outline(toState(markdown))).toEqual(expected);
     });
 
+    it('keeps a non-1 Roman continuation literal when saving and reopening', () => {
+        const markdown = '- x\n  ii. foo\n';
+        const states = toState(markdown);
+        expect(toMarkdown(states)).toBe(markdown);
+        expect(toState(toMarkdown(states))).toEqual(states);
+    });
+
     it('reads task items in a fancy list', () => {
         const states = toState('(a) [ ] foo\n(b) [x] bar\n');
         expect(outline(states)).toEqual([{ list: 'task lower-alpha ()', start: 1, items: [['foo'], ['bar']] }]);
         expect(states[0]).toMatchObject({ children: [{ meta: { checked: false } }, { meta: { checked: true } }] });
+    });
+
+    it.each([
+        ['a.', 'item'],
+        ['ii.', 'two'],
+        ['(a)', '📝'],
+        ['#.', '[x] task'],
+    ])('resumes a quoted %s list through a lazy line without losing the next block', (marker, text) => {
+        const source = `> ${marker} ${text}\ncontinued\n> next\n\ntail\n`;
+        const indent = ' '.repeat(marker.length + 1);
+        const expected = `> ${marker} ${text}\n> ${indent}continued\n>\n> next\n\ntail\n`;
+        const states = toState(source);
+        expect(states).toEqual(toState(expected));
+        expect(toState(toMarkdown(states))).toEqual(states);
+    });
+
+    it('keeps an empty quoted lettered item and the unmarked text that follows it', () => {
+        expect(toState('>a.\nn')).toEqual(toState('> a.\n>\n> n\n'));
+    });
+
+    it.each(['ii.', '2.'])('does not apply an outer list paragraph to a quoted %s continuation', (marker) => {
+        const source = `- x\n  > ${marker} nested\n  lazy\n\nend`;
+        const expected = `- x\n  > ${marker} nested\n  > lazy\n\nend`;
+        for (const enabled of [false, true]) {
+            const states = toState(source, enabled);
+            expect(states).toEqual(toState(expected, enabled));
+            expect(toState(toMarkdown(states, enabled), enabled)).toEqual(states);
+        }
     });
 });
 
@@ -517,8 +556,6 @@ describe('fancy lists: serialization', () => {
     });
 });
 
-const HAS_PANDOC = spawnSync('pandoc', ['--version']).status === 0;
-
 interface IPandocNode {
     t: string;
     c?: unknown;
@@ -570,7 +607,7 @@ function pandocOutline(blocks: IPandocNode[]): TOutline[] {
 }
 
 function readWithPandoc(markdown: string): TOutline[] {
-    const json = execFileSync('pandoc', ['-f', 'markdown', '-t', 'json'], { input: markdown, encoding: 'utf8' });
+    const json = readPandoc(markdown, 'json');
     return pandocOutline(JSON.parse(json).blocks);
 }
 
@@ -581,7 +618,7 @@ function collapseSpaces(nodes: TOutline[]): TOutline[] {
         : { ...node, items: node.items.map(collapseSpaces) });
 }
 
-describe.skipIf(!HAS_PANDOC)('fancy lists: pandoc reads the same structure', () => {
+describe.skipIf(!pandocVersion)('fancy lists: Pandoc structure and documented differences', () => {
     it.each([5, 10, 50, 100, 500, 1000])('reads generated Roman start %i without alphabetic ambiguity', (start) => {
         for (const style of ['lower-roman', 'upper-roman'] as const) {
             for (const delimiter of ['.', ')', '()'] as const) {

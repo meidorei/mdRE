@@ -8,6 +8,12 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { strict as assert } from 'node:assert'
 import type { Session } from './capture'
 
+// WebView2 applies a single-precision scale relative to the native display.
+// On a 150% desktop a 100% override reports 1.0000000298023224. Predict
+// this exact value without rounding measurements or relaxing PNG checks.
+export const emulatedRatio = (native: number, requested: number): number =>
+  native * Math.fround(requested / native)
+
 // A seeded profile with just preferences.json belongs to Electron until
 // it has the Windows marker. Migration tests intentionally omit this.
 export const markWindowsProfile = (profile: string): void => {
@@ -101,6 +107,15 @@ export const launchWindows = async(
   return startWindows(exe, profile, ['--user-data-dir', profile, ...files], environment)
 }
 
+// A CDP override from 150% to 100% can report a ratio just above 1,
+// bypassing the one-to-one rendering that paint tests must exercise.
+// Only the paint comparisons launch a process with this exact raster scale.
+// Window geometry, transitions, ordinary captures and timings keep the host DPI.
+export const launchPaintWindow = async(exe: string, profile: string, file: string, scale: number) => {
+  assert(scale === 1 || scale === 1.5)
+  return startWindows(exe, profile, ['--user-data-dir', profile, file], process.env, scale)
+}
+
 // Only a newly assembled test copy with its own roaming folder may exercise
 // automatic discovery. All ordinary tests must pass --user-data-dir.
 export const launchWindowsDefault = async(folder: string, portable: boolean) => {
@@ -115,7 +130,9 @@ export const launchWindowsDefault = async(folder: string, portable: boolean) => 
   })
 }
 
-const startWindows = async(exe: string, profile: string, args: string[], environment: NodeJS.ProcessEnv) => {
+const startWindows = async(
+  exe: string, profile: string, args: string[], environment: NodeJS.ProcessEnv, paintScale?: number
+) => {
   assert(isAbsolute(exe) && isAbsolute(profile))
   const connect = debugEndpoint(profile, 'tauri')
   const child = spawn(exe, args, {
@@ -123,7 +140,10 @@ const startWindows = async(exe: string, profile: string, args: string[], environ
       ...environment,
       MDRE_TEST_DISABLE_SHELL_HISTORY: '1',
       // Only the disposable test process exposes devtools, on an ephemeral loopback port.
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-address=127.0.0.1 --remote-debugging-port=0'
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: [
+        '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
+        ...(paintScale === undefined ? [] : ['--force-device-scale-factor=' + paintScale])
+      ].join(' ')
     },
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe']

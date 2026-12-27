@@ -151,6 +151,7 @@ class JSONState {
         const mdGenerator = new StateToMarkdown({
             listIndentation: this._muya.options.listIndentation,
             fancyLists: this._muya.options.fancyLists,
+            frontMatter: this._muya.options.frontMatter,
         });
 
         return mdGenerator.generate(state);

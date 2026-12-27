@@ -1,11 +1,13 @@
 //! Text semantics shared with Muya's UTF-16 editor. No UI, filesystem or IPC.
 
 mod blocks;
+mod fence;
 mod inline;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
 pub use blocks::{BlockOptions, block_spans, block_spans_with_options};
+pub use fence::fence_width;
 pub use inline::{InlineScan, backtick_runs, inline_runs};
 
 // Preserve the editor's existing FNV-1a identity over UTF-16 units. The save
