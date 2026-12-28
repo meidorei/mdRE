@@ -1,0 +1,86 @@
+{
+  "en": {
+    "importReview": "Import with Tracked Changes and Comments…",
+    "title": "Convert Document",
+    "description": "Show document conversion",
+    "detailedDescription": "Show conversion commands in the File menu. The converter is built in."
+  },
+  "zh-CN": {
+    "importReview": "导入并保留修订和批注…",
+    "title": "格式转换",
+    "description": "显示格式转换菜单",
+    "detailedDescription": "在“文件”菜单中显示格式转换命令。转换功能已内置。"
+  },
+  "zh-TW": {
+    "importReview": "匯入並保留修訂和註解…",
+    "title": "格式轉換",
+    "description": "顯示格式轉換選單",
+    "detailedDescription": "在「檔案」選單中顯示格式轉換指令。轉換功能已內建。"
+  },
+  "de": {
+    "importReview": "Mit Änderungen und Kommentaren importieren…",
+    "title": "Dokument konvertieren",
+    "description": "Dokumentkonvertierung anzeigen",
+    "detailedDescription": "Zeigt die integrierten Konvertierungsbefehle im Menü „Datei“ an."
+  },
+  "es": {
+    "importReview": "Importar con cambios y comentarios…",
+    "title": "Convertir documento",
+    "description": "Mostrar la conversión de documentos",
+    "detailedDescription": "Muestra las opciones de conversión integradas en el menú Archivo."
+  },
+  "fr": {
+    "importReview": "Importer avec les révisions et les commentaires…",
+    "title": "Convertir le document",
+    "description": "Afficher la conversion de documents",
+    "detailedDescription": "Affiche les commandes de conversion intégrées dans le menu Fichier."
+  },
+  "it": {
+    "importReview": "Importa con revisioni e commenti…",
+    "title": "Converti documento",
+    "description": "Mostra la conversione dei documenti",
+    "detailedDescription": "Mostra i comandi di conversione integrati nel menu File."
+  },
+  "ja": {
+    "importReview": "変更履歴とコメントを含めてインポート…",
+    "title": "形式を変換",
+    "description": "形式変換メニューを表示",
+    "detailedDescription": "「ファイル」メニューに内蔵の形式変換コマンドを表示します。"
+  },
+  "ko": {
+    "importReview": "변경 내용 및 메모와 함께 가져오기…",
+    "title": "문서 변환",
+    "description": "문서 변환 메뉴 표시",
+    "detailedDescription": "파일 메뉴에 내장 문서 변환 명령을 표시합니다."
+  },
+  "nl": {
+    "importReview": "Met wijzigingen en opmerkingen importeren…",
+    "title": "Document converteren",
+    "description": "Documentconversie tonen",
+    "detailedDescription": "Toont de ingebouwde conversieopdrachten in het menu Bestand."
+  },
+  "pl": {
+    "importReview": "Importuj ze zmianami i komentarzami…",
+    "title": "Konwertuj dokument",
+    "description": "Pokaż konwersję dokumentów",
+    "detailedDescription": "Wyświetla wbudowane polecenia konwersji w menu Plik."
+  },
+  "pt": {
+    "importReview": "Importar com revisões e comentários…",
+    "title": "Converter documento",
+    "description": "Mostrar conversão de documentos",
+    "detailedDescription": "Mostra os comandos de conversão integrados no menu Arquivo."
+  },
+  "ru": {
+    "importReview": "Импортировать с исправлениями и примечаниями…",
+    "title": "Преобразовать документ",
+    "description": "Показывать преобразование документов",
+    "detailedDescription": "Показывать встроенные команды преобразования в меню «Файл»."
+  },
+  "tr": {
+    "importReview": "Değişiklikler ve açıklamalarla içe aktar…",
+    "title": "Belgeyi dönüştür",
+    "description": "Belge dönüştürmeyi göster",
+    "detailedDescription": "Dosya menüsünde yerleşik dönüştürme komutlarını gösterir."
+  }
+}

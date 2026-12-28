@@ -190,27 +190,6 @@ pub fn command(name: &str) -> Option<PathBuf> {
     None
 }
 
-pub fn pandoc(resources: &Path) -> Option<PathBuf> {
-    if let Some(custom) = env::var_os("MARKTEXT_PANDOC").filter(|s| !s.is_empty()) {
-        let path = PathBuf::from(custom);
-        return (path.is_file() && !matches!(extension(&path).trim(), "bat" | "cmd"))
-            .then_some(path);
-    }
-    let bundled = resources.join("resources/pandoc/pandoc.exe");
-    if bundled.is_file() {
-        return Some(bundled);
-    }
-    for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
-        if let Some(dir) = env::var_os(var) {
-            let path = PathBuf::from(dir).join("Pandoc/pandoc.exe");
-            if path.is_file() {
-                return Some(path);
-            }
-        }
-    }
-    command("pandoc.exe")
-}
-
 /// The persisted list includes disconnected drives. Only live entries are
 /// visible in the menu, while a file removed from a live directory is pruned.
 pub fn recent(directory: &Path, update: impl FnOnce(&mut Vec<PathBuf>)) -> io::Result<Value> {

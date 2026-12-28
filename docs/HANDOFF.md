@@ -27,11 +27,12 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 - 本轮[便携版与校验摘要](TESTING.md#编辑延迟与长文档)位于 `dist/muya-rust-latency-win-x64/`。同名 ZIP 曾多次更新，请按 SHA-256 前缀 `37d48ded` 辨认本轮版本。在新目录完整解压 `mdRE-Tauri-0.24.0-dev-win-x64-portable.zip` 后运行 `mdre.exe`，也可直接运行旁边 `mdRE-Tauri-win-x64/` 内的程序。203 个文件已逐项核对。原始测量记录在 ZIP 旁的 `measurements/`，根目录为本轮 25 份 JSON。`native-100/` 为同一版本在另一缩放下的首批记录，`before-unlink/` 仅供复核中间版本。列表阶段的对照程序和测量记录仍在 `dist/muya-rust-lists-win-x64/`。便携版默认可能共用现有 Tauri 资料，测试需另指定专用目录。未改动已安装程序，未重新生成安装包。
 - 本机修复版在 `dist/muya-rust-fixes-win-x64/`，修复前的第二阶段在 `dist/muya-rust-stage2-win-x64/`，第一阶段在 `dist/muya-rust-win-x64/`。每个目录包括 `mdRE-Tauri-win-x64/mdre.exe` 及配套资源、ZIP、安装包和 `mdRE-Tauri-0.24.0-dev-win-x64-验收报告.md`。`dist/muya-rust-preview-win-x64/mdre.exe` 可免安装试用。交付时，该目录下的 203 个文件与修复版解压目录逐字节相同。真实启动时，两个 Tauri 副本可能使用同一份资料。以上文件和隔离工具均不随 Git 检出。
 - `pnpm dev`、`pnpm build` 和 `pnpm build:win` 仍走 Electron。Rust 版按[开发指南](DEVELOPMENT.md#windows-x64-rust-版)构建。验收时 `dist/mdRE-Tauri-win-x64/mdre.exe` 仍是首次交付版，重新构建会覆盖该文件。
-- 隔离工具与缓存位于 `temp/tauri-tools/`。复用现有工具，Cargo 使用 `--locked --offline`。`dist/mdre/` 中的原便携版是对照程序及默认 Pandoc 来源，旁边可能有真实资料。测试只用专用资料目录和文档副本。不要清空旧目录。
+- 隔离工具与缓存位于 `temp/tauri-tools/`。复用现有工具，Cargo 使用 `--locked --offline`。`dist/mdre/` 中的原便携版只用于对照，旁边可能有真实资料。测试只用专用资料目录和文档副本。不要清空旧目录。
 
 ## 当前实现
 
-- **Rust 宿主**已接入窗口、文件读写、会话恢复、资料迁移、目录监听、搜索、菜单、拼写、剪贴板和导出。保留 rg、Pandoc 及离线词典。迁移后两版分别保存设置和草稿，用户文件仍可能共用。
+- **Rust 宿主**已接入窗口、文件读写、会话恢复、资料迁移、目录监听、搜索、菜单、拼写、剪贴板和导出。保留 rg 和离线词典。Windows 版通过 [mdre-convert](../packages/convert/README.md) 处理 9 个导出目标和 14 种导入扩展名，运行及打包均无需 Pandoc。迁移后两版分别保存设置和草稿，用户文件仍可能共用。
+- **文档转换**　普通导入和拖放生成定稿。“导入并保留修订和批注…”仅接受通过文件选择器选中的 DOCX 和 ODT，草稿会含删改原文及署名。两种模式共享同一套格式偏好。分节、浮动图表、旋转图组、字符格式修订、嵌套增删和 LaTeX 宏变更请按[转换验证](TESTING.md#windows-文档转换)回读，保留原件。开发对照可通过 `MARKTEXT_PANDOC` 使用外部参考程序。
 - **原前端**继续使用 Vue、Pinia、Muya 和 CodeMirror。编辑器保留 DOM、选区、事务、历史和 `flush()`。宿主中的 `markdown.rs` 负责文件编码与换行。
 - **编辑与显示**　[Muya](../packages/muya/src/editor/index.ts) 批量挂载块，复用已校验的普通段落、未激活的简单 ATX 标题和行内解析结果。替换整篇内容时校验文档代次，防止旧文档的拖拽、菜单、异步粘贴或图片回调写入新内容。延迟粘贴还会核对选区和目标文字。整篇重建时断开已卸载顶级块的前后连接，避免原生编辑记录保留整个文档。常规输入仍经事务更新选区和历史。
 - **源码与会话**　[长源码](../packages/desktop/src/renderer/src/codeMirror/sourceViewport.ts)按可见范围渲染，保留外层滚动条。恢复记录增加可选的行号及行内像素偏移，旧记录仍按原滚动位置恢复。[检查点](../packages/desktop/src/renderer/src/store/checkpoint.ts)复用未变化的正文摘要，并校验标签、版本和保存格式。保留额外末尾换行的源码先恢复历史再设置光标。切标签前同步尚未派发滚动事件的位置。外部变更先与当前正文和格式比较，避免覆盖未保存的改动。已接受的磁盘摘要仅确认当次更新，文件恢复到相同字节仍按新的外部变更处理。窗口等待关闭时，暂缓仅记录光标移动的定时请求，让取消关闭后的新编辑能及时写入草稿。

@@ -24,7 +24,7 @@ mdRE 在一个窗口中管理多个标签。每个标签有独立的文档标识
 | 在编辑器内提交事务，宿主负责文件和恢复               | 选区、中文输入、DOM 与撤销边界在编辑器中协同变化         | 跨进程传递的是已提交的状态。异步任务需关联文档及版本，计入传输和等待开销       |
 | 沿用类型化的桌面接口，适配不同传输方式               | 让菜单、标签、命令和测试共用调用入口                     | TypeScript 只约束编译期。Rust 继续核验窗口身份、权限、参数和文件目标           |
 | 首次复制资料，此后各自保存                           | 支持从 Electron 迁移和回退，避免两个版本并发改写同一会话 | 旧版无法自动得到新版草稿。两个版本对同一用户文件的写入仍会冲突                 |
-| 原生搜索保留 rg 回退，转换保留 Pandoc                | 兼容原查询语义、格式及离线工作流                         | 分发时需要配套资源，测试要覆盖结果顺序、取消与文件格式                         |
+| 原生搜索保留 rg 回退，转换使用进程内 Rust 库 | 保留离线工作流和已有格式入口 | 分发包含 rg，文档转换按格式检查内容、资源路径、取消和写入冲突 |
 
 上述决策对应[重构范围](REQUIREMENTS.md#目标与边界)。若后续迁移某项计算，先用相同输入和结果对照验证，再决定是否替换调用路径。编辑器继续持有当前事务的唯一提交权。
 
@@ -52,7 +52,7 @@ Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 V
 | 文件树、多根目录、移动         | [项目状态](../packages/desktop/src/renderer/src/store/project.ts)                                                                                                                 | [根目录](../packages/desktop/src-tauri/src/projects.rs)、[移动](../packages/desktop/src-tauri/src/relocate.rs)、[监控](../packages/desktop/src-tauri/src/monitor.rs)                                                           |
 | 正文查找、快速打开、工作区搜索 | [文档内查找](../packages/muya/src/search/)、[快速打开](../packages/desktop/src/renderer/src/commands/quickOpen.ts)                                                                | [查询与取消](../packages/desktop/src-tauri/src/ripgrep.rs)、[目录和正文匹配](../packages/desktop/src-tauri/src/search/native.rs)                                                                                               |
 | 大纲、锚点、折叠、滚动         | [标题提取](../packages/muya/src/state/getTOC.ts)、[大纲组件](../packages/desktop/src/renderer/src/components/editorWithTabs/outline.vue)                                          | 前端[映射源码位置](../packages/desktop/src/renderer/src/util/sourceModeToc.ts)和[恢复视图](../packages/desktop/src/renderer/src/services/documentViewState.ts)，会话保留视图快照                                               |
-| 图片、导出、打印               | [HTML 组装](../packages/desktop/src/renderer/src/util/exportHtml.ts)、[打印服务](../packages/desktop/src/renderer/src/services/printService.ts)                                   | [资源预览](../packages/desktop/src-tauri/src/media.rs)、[导出](../packages/desktop/src-tauri/src/export.rs)、[Pandoc](../packages/desktop/src-tauri/src/pandoc.rs)                                                             |
+| 图片、导出、打印               | [HTML 组装](../packages/desktop/src/renderer/src/util/exportHtml.ts)、[打印服务](../packages/desktop/src/renderer/src/services/printService.ts)                                   | [资源预览](../packages/desktop/src-tauri/src/media.rs)、[导出](../packages/desktop/src-tauri/src/export.rs)、[转换宿主](../packages/desktop/src-tauri/src/conversion.rs)、[转换库](../packages/convert/README.md)                                                             |
 
 ### 一套界面如何接入两个宿主
 
@@ -132,6 +132,14 @@ Windows 端只在传输时压缩较大的检查点。[传输层](../packages/des
 - **打开与保存**　[MarkdownToState](../packages/muya/src/state/markdownToState.ts) 将块解析为文档状态，[StateToMarkdown](../packages/muya/src/state/stateToMarkdown.ts) 序列化。引用定义以原文段落保留，行内引擎从候选快照只读收集定义。
 - **实时编辑**　[行内引擎](../packages/muya/src/inline/)解析、投影和渲染行内内容。[标题数据](../packages/muya/src/state/getTOC.ts)中的 `slug` 绑定当前块，供编辑器定位。`githubSlug` 来自标题文本，用于复制链接和导出锚点。
 - **导出**　[MarkdownToHtml](../packages/muya/src/state/markdownToHtml.ts) 异步生成 HTML 和标题信息，桌面层插入 `[TOC]` 目录、处理本地链接和打印选项。[renderToStaticHTML](../packages/muya/src/state/renderToStaticHTML.ts) 是同步正文输出，保留图表代码占位。静态规范测试与实时词法测试覆盖不同路径。
+
+### Windows 文档转换
+
+[文件菜单](../packages/desktop/src/renderer/src/host/applicationMenu.ts)在提交当前编辑后沿用原有格式清单和导出消息。[宿主](../packages/desktop/src-tauri/src/export.rs)检查窗口角色和文件路径，确认目标后才读取图片。转换由进程内的 [mdre-convert](../packages/convert/README.md) 完成。HTML、PDF 和打印仍走原有渲染流程。
+
+`mt::cmd-import-file` 不带参数时读取定稿，唯一支持的可选参数是 `review`。后者仅打开宿主的 DOCX、ODT 文件选择器，渲染层不能传路径。拖入文档仍采用普通导入。两种入口都生成未保存的草稿。保留修订的草稿包含可能已经删除的原文，另存和恢复时按正文处理。
+
+转换库通过受限的 HTML 标记保留 Markdown 不能直接表达的合并单元格、分节、段落版式和修订。字体、颜色、浮动图表和组合图形分别解析成[受限的值和坐标](../packages/convert/README.md#审阅与排版)。导出时按目标格式生成样式和图形，避免照搬原始 XML。题注、脚注和书签按文档顺序建立关联。Word 批注及回复使用重新分配的包内标识符，审阅草稿保留它们的关系和解决状态。CJK 强调、高亮、多行引用、行内差异通过可选偏好字段随最新正文传递。行内差异只表达视觉样式。嵌套的增删按层处理，公式内部修订以原文和定稿两种完整表达式保存。[LaTeX 宏展开](../packages/convert/README.md#latex-宏)受参数、深度、调用次数和输出长度限制。页眉页脚只解释当前页和总页数，其他域只读取结果文字。文档包内的链接不能用于访问宿主文件或加载外部子文档。
 
 ### Muya 的 Rust 计算
 

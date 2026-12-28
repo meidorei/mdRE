@@ -1,15 +1,24 @@
 use mdre::{
-    pandoc::{Export, FORMATS, import},
+    conversion::{Export, FORMATS, import},
     storage::Baseline,
 };
 use serde_json::json;
-use std::{fs, path::PathBuf};
+use std::{fs, path::Path};
+
+fn write(export: &Export<'_>, output: &Path) -> Result<(), String> {
+    export.prepare()?.write_with(
+        output,
+        &Baseline::default(),
+        |p| {
+            assert_eq!(p.file_name().unwrap(), "example.png");
+            Ok(())
+        },
+        |_| panic!("unexpected network access"),
+    )
+}
 
 #[test]
-#[ignore = "Requires MARKTEXT_PANDOC pointing to an existing Windows Pandoc"]
 fn word_round_trip_respects_the_fancy_list_preference() {
-    let binary =
-        PathBuf::from(std::env::var_os("MARKTEXT_PANDOC").expect("Specify MARKTEXT_PANDOC"));
     let temp = tempfile::tempdir().unwrap();
     let format = FORMATS.iter().find(|format| format.id == "docx").unwrap();
     // Use an unambiguous i./ii. pair for nesting. With fancy lists off, even
@@ -35,20 +44,14 @@ fn word_round_trip_respects_the_fancy_list_preference() {
             title: "列表",
             locale: "zh-CN",
         };
-        export
-            .write(&binary, &output, &Baseline::default())
-            .unwrap();
-        let restored = import(&binary, &output).unwrap();
+        write(&export, &output).unwrap();
+        let restored = import(&output).unwrap();
         assert_eq!(restored.replace("\r\n", "\n"), expected);
     }
 }
 
 #[test]
-#[ignore = "Requires MARKTEXT_PANDOC pointing to an existing Windows Pandoc"]
 fn windows_formats_and_linked_media() {
-    let binary =
-        PathBuf::from(std::env::var_os("MARKTEXT_PANDOC").expect("Specify MARKTEXT_PANDOC"));
-    assert!(binary.is_file());
     let temp = tempfile::tempdir().unwrap();
     let source_dir = temp.path().join("笔记 #1");
     let destination = temp.path().join("导出 files");
@@ -72,17 +75,18 @@ fn windows_formats_and_linked_media() {
             title: "标题: Example",
             locale: "zh-CN",
         };
-        let warnings = export
-            .write(&binary, &output, &Baseline::default())
-            .unwrap();
+        write(&export, &output).unwrap();
         let data = fs::read(&output).unwrap();
         assert!(!data.is_empty(), "{} produced no output", format.id);
-        println!("{} {} bytes {}", format.id, data.len(), warnings);
-        assert!(!warnings.contains("Could not fetch"), "{warnings}");
+        println!("{} {} bytes", format.id, data.len());
         if matches!(format.id.as_str(), "docx" | "odt" | "epub") {
             assert_eq!(&data[0..2], b"PK");
-            let restored = import(&binary, &output).unwrap();
+            let restored = import(&output).unwrap();
             assert!(restored.contains("heading") && restored.contains("strong"));
+            assert!(
+                restored.contains("data:image/png;base64,") && restored.contains("demo"),
+                "{restored}"
+            );
         }
         if format.links_media() {
             assert!(String::from_utf8_lossy(&data).contains("example.png"));
@@ -91,11 +95,7 @@ fn windows_formats_and_linked_media() {
                 fs::read(source_dir.join("example.png")).unwrap()
             );
         }
-        assert!(
-            export
-                .write(&binary, &output, &Baseline::default())
-                .is_err()
-        );
+        assert!(write(&export, &output).is_err());
         assert_eq!(fs::read(&output).unwrap(), data);
     }
     assert_eq!(fs::read(&note).unwrap(), markdown.as_bytes());

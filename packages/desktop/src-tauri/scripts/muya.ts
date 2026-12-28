@@ -15,7 +15,7 @@ export const buildMuyaText = (root: string): string | undefined => {
   }
   const output = join(target, 'muya-text')
   const file = join(output, 'muya_text.wasm')
-  const temp = join(tools, 'tmp')
+  const temp = resolve(process.env.MDRE_TAURI_TEMP || join(tools, 'tmp'))
   mkdirSync(output, { recursive: true })
   execFileSync(rustc, [
     '--crate-name', 'muya_text', '--edition', '2024', '--target', triple,

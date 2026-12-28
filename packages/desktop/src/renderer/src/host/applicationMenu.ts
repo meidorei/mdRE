@@ -120,8 +120,19 @@ export const items = async(
     getAll: () => preferences,
     getItem: (key: keyof typeof preferences) => preferences[key]
   } as unknown as Preference
+  const fileMenu = file(shortcuts, prefs, recent.map(entry => entry.pathname))
+  if (Array.isArray(fileMenu.submenu)) {
+    const index = fileMenu.submenu.findIndex(item => item.id === 'fileImportMenuItem')
+    if (index >= 0) {
+      fileMenu.submenu.splice(index + 1, 0, {
+        id: 'fileImportReviewMenuItem',
+        label: t('menu.file.importReview'),
+        click: () => ipc.send('mt::cmd-import-file', 'review')
+      })
+    }
+  }
   const menu = model([
-    file(shortcuts, prefs, recent.map(entry => entry.pathname)),
+    fileMenu,
     edit(shortcuts), paragraph(shortcuts, prefs), format(shortcuts), windowMenu(shortcuts),
     theme(prefs), view(shortcuts), help()
   ])

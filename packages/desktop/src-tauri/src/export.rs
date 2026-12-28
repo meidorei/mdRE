@@ -1,18 +1,14 @@
-use crate::{
-    desktop::{Host, resources},
-    lifecycle::save_dialog,
-    webview, windows,
-};
+use crate::{desktop::Host, lifecycle::save_dialog, scope::Access, webview, windows};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mdre::{
-    filesystem::{extension, pandoc},
-    pandoc::{Export, FORMATS, IMPORT, import},
+    conversion::{Export, FORMATS, IMPORT, import, import_with_review},
+    filesystem::extension,
     profile::is_markdown,
     storage::{Baseline, Result, atomic_write, canonical},
 };
 use rfd::FileDialog;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tauri::{Manager, WebviewWindow};
 
 fn safe_name(name: &str) -> String {
@@ -84,41 +80,33 @@ fn source_path(payload: &Value) -> Option<&Path> {
         .map(Path::new)
 }
 
-impl Host {
-    fn converter(&self, label: &str, export: bool) -> Option<PathBuf> {
-        let command = pandoc(&resources());
-        if command.is_none() {
-            let prefs = self.settings();
-            let title = prefs.t(if export {
-                "dialog.exportWarning"
-            } else {
-                "dialog.importWarning"
-            });
-            let message = prefs.t("dialog.installPandoc");
-            self.event(
-                label,
-                "mt::pandoc-not-exists",
-                json!([{
-                    "title":title,"type":"warning","message":message,"time":10000
-                }]),
-            );
-        }
-        command
-    }
+pub(crate) enum Import<'a> {
+    Open,
+    Review,
+    Drop(&'a Value),
+}
 
-    pub fn import_files(&self, window: &WebviewWindow, files: Option<&Value>) -> Result<()> {
+impl Host {
+    pub(crate) fn import_files(&self, window: &WebviewWindow, action: Import<'_>) -> Result<()> {
         let label = window.label();
-        let candidate = if let Some(files) = files {
+        let candidate = if let Import::Drop(files) = action {
+            let entries = files.as_array().ok_or("Expected file list")?;
+            let confirmed = webview::consume_drop(self, label, entries);
             let mut target = None;
-            for entry in files.as_array().ok_or("Expected file list")? {
+            for entry in entries {
                 let Some(path) = entry.as_str().map(Path::new) else {
                     continue;
                 };
                 if is_markdown(path) && path.is_file() {
                     self.open_path_in_editor(window, path, json!({}))?;
-                } else if IMPORT.contains(&extension(path)) && path.is_file() {
-                    target = Some(path.to_path_buf());
-                    break;
+                } else if IMPORT.contains(&extension(path)) {
+                    if !confirmed {
+                        self.authorize(label, path, Access::Read)?;
+                    }
+                    if path.is_file() {
+                        target = Some(path.to_path_buf());
+                        break;
+                    }
                 }
             }
             let Some(path) = target else { return Ok(()) };
@@ -126,18 +114,27 @@ impl Host {
         } else {
             None
         };
-        let Some(binary) = self.converter(label, false) else {
-            return Ok(());
-        };
+        // Only the explicit menu action opens a review picker. No pathname
+        // provided by the webview can select the private revision history.
+        let review = matches!(action, Import::Review);
         let Some(path) = candidate.or_else(|| {
-            FileDialog::new()
-                .set_parent(window)
-                .add_filter("All Files", &IMPORT[..])
-                .pick_file()
+            let dialog = FileDialog::new().set_parent(window);
+            if review {
+                dialog
+                    .set_title(self.settings().t("menu.file.importReview"))
+                    .add_filter("Word / OpenDocument", &["docx", "odt"])
+                    .pick_file()
+            } else {
+                dialog.add_filter("All Files", &IMPORT[..]).pick_file()
+            }
         }) else {
             return Ok(());
         };
-        let markdown = import(&binary, &path)?;
+        let markdown = if review {
+            import_with_review(&path)?
+        } else {
+            import(&path)?
+        };
         let new_window = self.settings().prefs()["openFilesInNewWindow"] == true;
         if new_window {
             let label = {
@@ -169,19 +166,16 @@ impl Host {
         let label = window.label();
         let source = source_path(payload);
         let title = payload["title"].as_str().unwrap_or_default();
-        let (file_type, filter, suffix, conversion) = if convert {
+        let (file_type, filter, suffix, format) = if convert {
             let format = FORMATS
                 .iter()
                 .find(|f| payload["target"] == f.id)
                 .ok_or("Unknown export target")?;
-            let Some(binary) = self.converter(label, true) else {
-                return Ok(());
-            };
             (
                 format.id.as_str(),
                 format.label.as_str(),
                 format.extension.as_str(),
-                Some((format, binary)),
+                Some(format),
             )
         } else {
             match payload["type"].as_str() {
@@ -209,6 +203,23 @@ impl Host {
                 })
                 .unwrap_or(title),
         );
+        let locale;
+        let conversion = if let Some(format) = format {
+            locale = self.settings().language.clone();
+            let request = Export {
+                format,
+                payload,
+                source,
+                title: if title.is_empty() { &stem } else { title },
+                locale: &locale,
+            };
+            if let Some(path) = source {
+                self.authorize(label, path, Access::Read)?;
+            }
+            Some((format, request.prepare()?))
+        } else {
+            None
+        };
         let dir = source
             .and_then(Path::parent)
             .map(Path::to_path_buf)
@@ -229,21 +240,14 @@ impl Host {
         }
         let baseline = Baseline::inspect(&path).map_err(|e| e.to_string())?;
         let mut success = json!({"type":file_type,"filePath":path});
-        if let Some((format, binary)) = conversion {
-            let locale = self.settings().language.clone();
-            let export = Export {
-                format,
-                payload,
-                source,
-                title: if title.is_empty() { &stem } else { title },
-                locale: &locale,
-            };
-            let warnings = export.write(&binary, &path, &baseline)?;
+        if let Some((format, plan)) = conversion {
+            plan.write_with(
+                &path,
+                &baseline,
+                |asset| self.authorize(label, asset, Access::Read),
+                crate::media::export_image,
+            )?;
             success["linksMedia"] = json!(format.links_media());
-            if !warnings.is_empty() {
-                let title = self.settings().t("dialog.exportWarning");
-                self.export_notice(label, title, "warning", &warnings);
-            }
         } else {
             let data;
             let bytes = if file_type == "pdf" {

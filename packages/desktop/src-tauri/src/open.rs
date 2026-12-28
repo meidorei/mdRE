@@ -249,8 +249,17 @@ impl Host {
     ) -> Result<()> {
         let label = window.label();
         match channel {
-            "mt::window::drop" => return self.import_files(window, Some(arg(args, 0))),
-            "mt::cmd-import-file" => return self.import_files(window, None),
+            "mt::window::drop" => {
+                return self.import_files(window, crate::export::Import::Drop(arg(args, 0)));
+            }
+            "mt::cmd-import-file" => {
+                let action = match args {
+                    [] => crate::export::Import::Open,
+                    [mode] if mode == "review" => crate::export::Import::Review,
+                    _ => return Err("Unknown import mode".into()),
+                };
+                return self.import_files(window, action);
+            }
             "mt::cmd-open-file" => {
                 let Some(paths) = FileDialog::new()
                     .set_parent(window)

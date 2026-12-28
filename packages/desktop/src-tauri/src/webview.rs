@@ -1,13 +1,38 @@
 use crate::desktop::{Host, lock};
 use mdre::storage::Result;
 use serde_json::{Value, json};
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, Microsoft::Web::WebView2::Win32::*,
     WebMessageReceivedEventHandler, take_pwstr,
 };
 use windows::core::{HSTRING, Interface, PWSTR};
+
+pub enum FileDrop {
+    Pending(u64, u32),
+    Received(Instant, Vec<String>),
+}
+
+// The DOM replay is a separate IPC call. Match the entire native selection
+// once, in the same window, within the renderer's ten-second drop timeout.
+pub fn consume_drop(host: &Host, label: &str, entries: &[Value]) -> bool {
+    let mut drops = lock(&host.file_drops);
+    let Some(FileDrop::Received(time, paths)) = drops.get(label) else {
+        return false;
+    };
+    let matches = time.elapsed() <= Duration::from_secs(10)
+        && paths.len() == entries.len()
+        && paths
+            .iter()
+            .zip(entries)
+            .all(|(path, value)| value.as_str() == Some(path.as_str()));
+    drops.remove(label);
+    matches
+}
 
 // Only messages posted by the packaged top-level page with real File objects
 // can provide paths. No DOM-supplied file name is interpreted as a local path.
@@ -47,11 +72,13 @@ fn receive_files(
             return Ok(());
         };
         let host = app.state::<Host>();
-        if message["cmd"] != "desktop_file_drop"
-            || lock(&host.file_drops).remove(label) != Some((id, count))
-        {
+        if message["cmd"] != "desktop_file_drop" {
             return Ok(());
-        };
+        }
+        let pending = |drop: &FileDrop| matches!(drop, FileDrop::Pending(seq, n) if *seq == id && *n == count);
+        if !lock(&host.file_drops).get(label).is_some_and(pending) {
+            return Ok(());
+        }
         let mut paths = Vec::new();
         for index in 0..count {
             let found = objects
@@ -66,6 +93,13 @@ fn receive_files(
             paths.push(found);
         }
         let reply = json!({"mdreFileDrop":id,"paths":paths});
+        {
+            let mut drops = lock(&host.file_drops);
+            let Some(drop) = drops.get_mut(label).filter(|d| pending(d)) else {
+                return Ok(());
+            };
+            *drop = FileDrop::Received(Instant::now(), paths);
+        }
         view.PostWebMessageAsJson(&HSTRING::from(reply.to_string()))?;
     }
     Ok(())

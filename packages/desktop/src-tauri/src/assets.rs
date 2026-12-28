@@ -32,7 +32,7 @@ impl Startup {
             return vec![];
         };
         // Only use links present in the embedded Vite entry page. In particular
-        // do not load Mermaid, Pandoc, fonts or other optional resources here.
+        // do not load Mermaid, fonts or other optional resources here.
         String::from_utf8_lossy(&index)
             .split('"')
             .filter_map(|s| s.strip_prefix("./"))

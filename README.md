@@ -13,7 +13,7 @@ mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按�
 - **编辑**　在段首输入 `/` 快速插入内容。通过段落菜单调整表格行列与对齐方式，在源码模式检查标记。
 - **导航**　将多个文件夹添加到同一窗口，按文件名快速打开，按内容搜索，用大纲跳转和折叠章节。
 - **阅读**　单独将当前标签切到阅读模式，浏览图片、公式和图表。也可以让已有文件默认以阅读模式打开。
-- **保存与导出**　可配置自动保存和启动时恢复的内容。内置 HTML 和 PDF 导出，检测到 Pandoc 后还可启用 Word、EPUB 等格式转换。
+- **保存与导出**　可配置自动保存和启动时恢复的内容。Windows Tauri 版内置 HTML、PDF 导出和 [Word、EPUB 等格式转换](docs/user/PORTABLE.md#内置格式转换)，无需安装 Pandoc。
 
 第一次使用可从[新建一份笔记](docs/user/README.md#新建一份笔记)开始。迁移、备份或使用解压版时，先看[应用数据目录](docs/user/APPLICATION_DATA_DIRECTORY.md)和[便携模式](docs/user/PORTABLE.md)。应用内的“帮助 → 用户指南”和“帮助 → Markdown 参考”可离线打开。
 
@@ -65,4 +65,4 @@ pnpm run dev
 
 ## 许可证
 
-项目沿用 [MIT 许可证](LICENSE)。Rust 构建在[基础许可清单](packages/desktop/build/THIRD-PARTY-LICENSES.txt)上补入随包依赖信息，见成品中的 `resources/THIRD-PARTY-LICENSES.txt` 及词典、Pandoc 目录。
+项目沿用 [MIT 许可证](LICENSE)。Rust 构建在[基础许可清单](packages/desktop/build/THIRD-PARTY-LICENSES.txt)上补入随包依赖信息，见成品中的 `resources/THIRD-PARTY-LICENSES.txt` 及词典目录。

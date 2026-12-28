@@ -496,7 +496,7 @@
     "default": true
   },
   "showPandocConvert": {
-    "description": "General--Show the Pandoc conversion menu. Uses bundled or system Pandoc.",
+    "description": "General--Show document conversion commands in the File menu.",
     "type": "boolean",
     "default": false
   },
