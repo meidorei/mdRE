@@ -226,23 +226,19 @@ onMounted(async () => {
 
   notificationStore.listenForNotification()
 
+  // Apply the bootstrap fonts before CodeMirror measures lines and restores
+  // scrollTop. A later change in line height would move the reading position.
+  await nextTick()
+  const init = window.marktext?.initialState
+  const style: AddStylesOptions = {
+    theme: init?.theme ?? DEFAULT_STYLE.theme,
+    codeFontFamily: init?.codeFontFamily ?? DEFAULT_STYLE.codeFontFamily,
+    codeFontSize: init?.codeFontSize ?? DEFAULT_STYLE.codeFontSize,
+    hideScrollbar: init?.hideScrollbar ?? DEFAULT_STYLE.hideScrollbar
+  }
+  addStyles(style)
   stopWindowSession = await startWindowSession()
-
   setupDragDropHandler()
-
-  nextTick(() => {
-    // `initialState` from bootstrap carries nullable URL params (string|null);
-    // `addStyles` requires non-null `theme` / `codeFontFamily` strings.
-    // Coalesce against DEFAULT_STYLE for every nullable field.
-    const init = window.marktext?.initialState
-    const style: AddStylesOptions = {
-      theme: init?.theme ?? DEFAULT_STYLE.theme,
-      codeFontFamily: init?.codeFontFamily ?? DEFAULT_STYLE.codeFontFamily,
-      codeFontSize: init?.codeFontSize ?? DEFAULT_STYLE.codeFontSize,
-      hideScrollbar: init?.hideScrollbar ?? DEFAULT_STYLE.hideScrollbar
-    }
-    addStyles(style)
-  })
 })
 </script>
 

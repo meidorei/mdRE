@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { parse, compileScript } from 'vue/compiler-sfc'
 import ts from 'typescript'
+import CodeMirror from 'codemirror'
 import { ref, shallowRef } from 'vue'
+import { captureSourceHistory, pruneSourceHistory, restoreSourceHistory } from '@/services/documentMode'
+import { adjustTrailingNewlines } from '@/util/markdown'
 import {
   findMarkdownHeadingLine,
   getMarkdownHeadingLines,
@@ -29,6 +32,9 @@ interface CMCursor {
 
 interface SetupBindings {
   editor: { value: unknown }
+  tabId: { value: string | null }
+  listenChange: (editor: CodeMirror.Editor) => void
+  handleFileChange: (payload: unknown) => void
   handleImageAction: (payload: unknown) => void
 }
 
@@ -134,6 +140,61 @@ const bootHandler = (cm: StubCM, deps: Record<string, unknown> = makeDeps()) => 
   ret.editor.value = cm
   return ret.handleImageAction
 }
+
+it('reads outgoing source once, restores its literal newlines and keeps undo scoped to that tab', () => {
+  const createRange = document.createRange.bind(document)
+  const ranges = vi.spyOn(document, 'createRange').mockImplementation(() =>
+    Object.assign(createRange(), {
+      getBoundingClientRect: () => new DOMRect(),
+      getClientRects: () => [] as unknown as DOMRectList
+    })
+  )
+  const host = document.createElement('div')
+  document.body.append(host)
+  try {
+    const tabs = [{ id: 'one', markdown: 'first' }, { id: 'two', markdown: 'second' }]
+    const headings = vi.fn(getMarkdownHeadingLines)
+    const store = {
+      tabs,
+      listToc: [],
+      SET_ACTIVE_HEADING: vi.fn(),
+      LISTEN_FOR_CONTENT_CHANGE({ id, markdown }: { id: string; markdown: string }) {
+        const tab = tabs.find((file) => file.id === id)
+        if (tab) tab.markdown = adjustTrailingNewlines(markdown, 0)
+      }
+    }
+    const component = loadComponent(makeDeps({
+      useEditorStore: () => store,
+      captureSourceHistory,
+      restoreSourceHistory,
+      getMarkdownHeadingLines: headings
+    }))
+    const view = component.setup({ textDirection: 'ltr' }, { expose: () => {} })
+    const editor = CodeMirror(host, { value: 'first' })
+    view.editor.value = editor
+    view.tabId.value = 'one'
+    view.listenChange(editor)
+    editor.replaceRange('!\n', { line: 0, ch: 5 })
+    const read = vi.spyOn(editor, 'getValue')
+    view.handleFileChange(tabs[1])
+    expect(read.mock.results.filter((result) => result.value === 'first!\n')).toHaveLength(1)
+    expect(tabs[0].markdown).toBe('first!')
+    expect(editor.getValue()).toBe('second')
+    expect(editor.historySize().undo).toBe(0)
+    view.handleFileChange(tabs[0])
+    expect(editor.getValue()).toBe('first!\n')
+    editor.undo()
+    expect(editor.getValue()).toBe('first')
+    editor.redo()
+    expect(editor.getValue()).toBe('first!\n')
+    expect(headings).not.toHaveBeenCalled()
+    read.mockRestore()
+  } finally {
+    pruneSourceHistory(new Set())
+    host.remove()
+    ranges.mockRestore()
+  }
+})
 
 describe('sourceCode handleImageAction', () => {
   it('rewrites ![id](old) to ![alt](result) on the matched line', () => {

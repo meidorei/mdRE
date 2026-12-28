@@ -65,6 +65,9 @@ export class ParagraphFrontButton {
     private _dragTimer: ReturnType<typeof setTimeout> | null = null;
     private _dragInfo: {
         block: Parent;
+        documentGeneration: number;
+        cancelMove: () => void;
+        cursor: string;
         target?: Parent | null;
         position?: 'down' | 'up' | null;
     } | null = null;
@@ -197,23 +200,37 @@ export class ParagraphFrontButton {
 
     private _cancelDrag = () => {
         this._dragBarMouseUp();
+        if (this._dragInfo) {
+            this.muya.eventCenter.off('selection-change', this._cancelStaleDrag);
+            this._dragInfo.cancelMove();
+            this._cancelHover?.();
+            document.body.style.cursor = this._dragInfo.cursor;
+        }
         for (const eventId of this._dragEvents)
             this.muya.eventCenter.detachDOMEvent(eventId);
         this._dragEvents = [];
         this._ghost?.remove();
         this._ghost = null;
         this._destroyShadow();
-        if (this._dragInfo)
-            document.body.style.cursor = 'auto';
         this._dragInfo = null;
         this._disableListen = false;
     };
 
-    private _mouseMove = (event: Event) => {
-        if (this.muya.isReadOnly) {
-            this._cancelDrag();
+    // A whole-document replacement can retain both paragraph nodes. A reload
+    // also publishes selection-change, even when it emits no json-change.
+    private _cancelStaleDrag = () => {
+        if (!this._dragInfo)
             return;
+        const { block, target, documentGeneration } = this._dragInfo;
+        if (this.muya.isReadOnly || documentGeneration !== this.muya.editor.documentGeneration
+            || !block.parent || !this.muya.isBlockInDocument(block)
+            || (target && (target.parent !== block.parent || !this.muya.isBlockInDocument(target)))) {
+            this._cancelDrag();
         }
+    };
+
+    private _mouseMove = (event: Event) => {
+        this._cancelStaleDrag();
         if (!this._dragInfo || !isMouseEvent(event))
             return;
 
@@ -257,15 +274,16 @@ export class ParagraphFrontButton {
     };
 
     private _mouseUp = (event: Event) => {
+        this._cancelStaleDrag();
+        if (!this._dragInfo)
+            return;
         event.preventDefault();
         event.stopPropagation();
 
-        const { block, target, position } = this._dragInfo || {};
+        const { block, target, position } = this._dragInfo;
         this._cancelDrag();
-        if (this.muya.isReadOnly)
-            return;
 
-        if (target && position && block) {
+        if (target && position) {
             if (
                 (position === 'down' && block.prev === target)
                 || (position === 'up' && block.next === target)
@@ -292,8 +310,6 @@ export class ParagraphFrontButton {
                 anchorBlock.setCursor(begin, end);
             }
         }
-
-        this._dragInfo = null;
     };
 
     private _startDrag = () => {
@@ -302,24 +318,25 @@ export class ParagraphFrontButton {
         if (this.muya.isReadOnly || !block || block.blockName === 'frontmatter')
             return;
 
+        const move = throttle(this._mouseMove, 100);
         this._disableListen = true;
         this._dragInfo = {
             block,
+            documentGeneration: this.muya.editor.documentGeneration,
+            cancelMove: move.cancel,
+            cursor: document.body.style.cursor,
         };
         this._createStyledShadow();
-        this.hide();
         const { eventCenter } = this.muya;
 
         document.body.style.cursor = 'grabbing';
 
+        eventCenter.on('selection-change', this._cancelStaleDrag);
         this._dragEvents = [
-            eventCenter.attachDOMEvent(
-                document,
-                'mousemove',
-                throttle(this._mouseMove, 100),
-            ),
+            eventCenter.attachDOMEvent(document, 'mousemove', move),
             eventCenter.attachDOMEvent(document, 'mouseup', this._mouseUp),
         ];
+        this.hide();
     };
 
     private _createStyledGhost(rect: DOMRect, position: 'down' | 'up') {
@@ -396,6 +413,7 @@ export class ParagraphFrontButton {
     }
 
     hide() {
+        this._dragBarMouseUp();
         if (!this._status)
             return;
 

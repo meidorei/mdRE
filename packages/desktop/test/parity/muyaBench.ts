@@ -1,12 +1,15 @@
 // Compare two Tauri releases on the same WebView2 runtime, without injecting
-// a profiler. Run on an idle desktop. All edits target generated files.
-// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [standard|lists]
+// a profiler by default. Run on an idle desktop. All edits target generated files.
+// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [standard|lists|indent] [--events|--open]
 import { strict as assert } from 'node:assert'
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import type { Page } from 'playwright'
+import type { Muya } from '@muyajs/core'
 import { openBenchmarkFile, settle, showBenchmarkTabs, state } from './editor'
 import { emulatedRatio, markWindowsProfile, startPortable } from './webview'
 
@@ -16,7 +19,9 @@ type Example = {
   size: Size
   label: string
   replacement?: string
+  saved?: string
   items: number
+  paragraphs?: number
 }
 
 const original: Example[] = ([1000, 10000] as const).map(size => ({ size, label: '正文', items: 0 }))
@@ -27,8 +32,29 @@ const standard = original.concat(original.map(({ size }) => ({
 const lists: Example[] = [
   { size: 10000, label: '空项', replacement: '- foo\n- \n- bar', items: 3 },
   { size: 10000, label: '子项分段', replacement: '- a\n  - b\n\n  - c\n- d', items: 4 },
-  { size: 10000, label: '制表符', replacement: '- a\n\t\n- b', items: 2 },
+  { size: 10000, label: '制表符', replacement: '- a\n\t\n- b', saved: '- a\n\n- b', items: 2 },
   { size: 10000, label: '相邻列表', replacement: '- foo\n- bar\n+ foobar\n+ baz', items: 4 }
+]
+
+// Both writers normalize whitespace. Check against a fixed Markdown result,
+// then compare the actual bytes across builds and rounds.
+const indent: Example[] = [
+  {
+    size: 10000, label: '子项制表符', items: 4,
+    replacement: '- 甲📝\n\t- 子项\n\t  - 末级\n- 乙', saved: '- 甲📝\n  - 子项\n    - 末级\n- 乙'
+  },
+  {
+    size: 10000, label: '空项续行', items: 3,
+    replacement: '- first\n-\n  今天📝\n  inner\n- last', saved: '- first\n- 今天📝\n  inner\n- last'
+  },
+  {
+    size: 10000, label: '空行子项', items: 4,
+    replacement: '1. 甲\n   \n   - 子项\n   - 同级\n2. 乙', saved: '1. 甲\n\n   - 子项\n   - 同级\n\n2. 乙'
+  },
+  {
+    size: 10000, label: '段落中断', items: 2, paragraphs: 3,
+    replacement: '正文📝\n- 甲\n- 乙\n# 结束', saved: '正文📝\n\n- 甲\n- 乙\n\n# 结束'
+  }
 ]
 
 // Both releases see the same order. Each pair of rounds swaps which binary
@@ -36,13 +62,22 @@ const lists: Example[] = [
 // four positions in both orders. Adjacent documents have distinct block counts.
 const examples = (group: string, round: number) => {
   if (group === 'standard') return standard
-  const first = Math.floor(round / 2) % lists.length
-  return lists.slice(first).concat(lists.slice(0, first))
+  const cases = group === 'indent' ? indent : lists
+  const first = Math.floor(round / 2) % cases.length
+  return cases.slice(first).concat(cases.slice(0, first))
+}
+
+const processMemory = async(pid: number) => {
+  const { stdout } = await promisify(execFile)('pwsh.exe', [
+    '-NoProfile', '-NonInteractive', '-File', resolve('test/parity/memory.ps1'), String(pid)
+  ], { windowsHide: true, timeout: 18000 })
+  const { processes, privateWorkingSet } = JSON.parse(stdout)
+  assert(Number.isSafeInteger(processes) && processes > 1, 'Missing WebView2 children')
+  assert(Number.isSafeInteger(privateWorkingSet) && privateWorkingSet > 0)
+  return { processes, privateWorkingSet }
 }
 
 const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
-const normalize = (text: string) => text.replaceAll('\r\n', '\n').trimEnd()
-
 // Preserve the plain fixtures and input order used by bench.ts. In the
 // second pair exactly one paragraph becomes a list item with a soft wrap.
 const fixture = ({ size, replacement }: Example) => {
@@ -54,19 +89,146 @@ const fixture = ({ size, replacement }: Example) => {
   return { first: paragraph(0), content, text }
 }
 
-const exercise = async(page: Page, directory: string, example: Example) => {
-  const { size, label, items } = example
+// In the isolated test window, time the synchronous parse and live tree
+// replacement separately. The latter excludes subsequent style and paint.
+const observeOpening = async(page: Page) => {
+  const probe = await page.evaluateHandle(() => {
+    type Content = HTMLElement & { __MUYA_BLOCK__?: Muya['editor']['activeContentBlock'] }
+    const node = document.querySelector<Content>('.mu-editor .mu-paragraph-content')
+    const editor = node?.__MUYA_BLOCK__?.muya.editor
+    if (!editor?.scrollPage) throw new Error('Missing live Muya editor')
+    const { jsonState, scrollPage, inlineEngine } = editor
+    if (Object.hasOwn(jsonState, 'markdownToState') || Object.hasOwn(scrollPage, 'updateState') ||
+      Object.hasOwn(scrollPage, 'empty') || Object.hasOwn(inlineEngine, 'buildDocument')) {
+      throw new Error('Unexpected existing open probe')
+    }
+    const parse = jsonState.markdownToState
+    const mount = scrollPage.updateState
+    const empty: unknown = Reflect.get(scrollPage, 'empty')
+    if (typeof empty !== 'function') throw new Error('Missing block disposal method')
+    const build = inlineEngine.buildDocument
+    const times: number[] = []
+    jsonState.markdownToState = markdown => {
+      if (times.length !== 0) throw new Error('Unexpected additional document parse')
+      times.push(performance.now())
+      const state = parse.call(jsonState, markdown)
+      times.push(performance.now())
+      return state
+    }
+    scrollPage.updateState = state => {
+      if (times.length !== 2) throw new Error('Unexpected tree replacement order')
+      times.push(performance.now())
+      mount.call(scrollPage, state)
+      times.push(performance.now())
+    }
+    // Use the same boundaries even when a release batches DOM insertion.
+    Object.defineProperty(scrollPage, 'empty', {
+      configurable: true,
+      value() {
+        if (times.length !== 3) throw new Error('Unexpected block disposal order')
+        times.push(performance.now())
+        empty.call(scrollPage)
+        times.push(performance.now())
+      }
+    })
+    inlineEngine.buildDocument = <T>(create: () => T): T => {
+      if (times.length !== 5) throw new Error('Unexpected block creation order')
+      times.push(performance.now())
+      const blocks = build.call(inlineEngine, create) as T
+      times.push(performance.now())
+      return blocks
+    }
+    return { jsonState, scrollPage, inlineEngine, times }
+  })
+  return async() => {
+    const times = await probe.evaluate(({ jsonState, scrollPage, inlineEngine, times }) => {
+      // All originals are inherited. Restore them before editing.
+      Reflect.deleteProperty(jsonState, 'markdownToState')
+      Reflect.deleteProperty(scrollPage, 'updateState')
+      Reflect.deleteProperty(scrollPage, 'empty')
+      Reflect.deleteProperty(inlineEngine, 'buildDocument')
+      return times
+    })
+    await probe.dispose()
+    assert.equal(times.length, 8, 'Expected one parse and one live tree replacement')
+    assert(times.every((ms, i) => Number.isFinite(ms) && (!i || ms >= times[i - 1])))
+    return {
+      parseMs: times[1] - times[0], mountMs: times[7] - times[2],
+      disposeMs: times[4] - times[3], createMs: times[6] - times[5], attachMs: times[7] - times[6]
+    }
+  }
+}
+
+// Diagnostic runs only. Record page-local intervals without adding a protocol
+// round trip per character. These callbacks cannot measure GPU presentation.
+const observeInputs = async(page: Page) => {
+  const probe = await page.evaluateHandle(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const editor = document.querySelector('.editor-component.mu-editor')
+    if (!editor) throw new Error('Missing active editor')
+    const rows: number[][] = []
+    for (const type of ['beforeinput', 'input']) {
+      window.addEventListener(type, event => {
+        if (!(event.target instanceof Node) || !editor.contains(event.target)) return
+        if (type === 'beforeinput') rows.push([performance.now()])
+        else rows.at(-1)?.push(performance.now())
+      }, { capture: true, signal })
+    }
+    window.addEventListener('beforeinput', event => {
+      if (event.target instanceof Node && editor.contains(event.target)) rows.at(-1)?.push(performance.now())
+    }, { signal })
+    editor.addEventListener('input', () => {
+      const row = rows.at(-1)
+      if (!row) return
+      queueMicrotask(async() => {
+        row.push(performance.now())
+        await document.fonts.ready
+        row.push(performance.now())
+        for (let i = 0; i < 2; i++) {
+          row.push(await new Promise<number>(resolve => requestAnimationFrame(() => resolve(performance.now()))))
+        }
+      })
+    }, { signal })
+    return { controller, rows }
+  })
+  return async(count: number) => {
+    const rows = await probe.evaluate(({ controller, rows }) => {
+      controller.abort()
+      return rows
+    })
+    await probe.dispose()
+    assert.equal(rows.length, count, 'Expected one beforeinput per character')
+    return rows.map((row, i) => {
+      assert.equal(row.length, 7, 'Missing input or frame marker')
+      assert(row.every((ms, j) => Number.isFinite(ms) && (!j || ms >= row[j - 1])))
+      const [before, bubbled, input, handled, fonts, first, second] = row
+      const gapMs = i ? before - rows[i - 1][6] : undefined
+      assert(gapMs === undefined || gapMs >= 0, 'Overlapping input samples')
+      return {
+        gapMs, beforeMs: input - before, beforeHandlerMs: bubbled - before, editMs: input - bubbled,
+        handlerMs: handled - input, fontsMs: fonts - handled,
+        firstFrameMs: first - fonts, nextFrameMs: second - first, pageMs: second - before
+      }
+    })
+  }
+}
+
+const exercise = async(page: Page, directory: string, example: Example, option?: '--events' | '--open') => {
+  const { size, label, items, paragraphs = Math.max(1, items) } = example
   const name = String(size) + '-' + label
   const file = join(directory, name + '.md')
   const wrapped = label === '续行'
   const { first, content, text } = fixture(example)
   writeFileSync(file, content, { flag: 'wx' })
+  const measureOpening = option === '--open' ? await observeOpening(page) : undefined
   const start = performance.now()
   await openBenchmarkFile(page, file)
   await page.waitForFunction(n =>
-    document.querySelectorAll('.editor-component .mu-paragraph-content').length === n, size + Math.max(0, items - 1))
+    document.querySelectorAll('.editor-component .mu-paragraph-content').length === n, size - 1 + paragraphs)
   await settle(page)
   const openMs = performance.now() - start
+  const opening = await measureOpening?.()
   const top = page.locator('.editor-component .mu-paragraph-content').first()
   assert.equal(await top.innerText(), first)
   if (items > 1) assert.equal(await page.locator('.mu-editor li').count(), items)
@@ -75,6 +237,7 @@ const exercise = async(page: Page, directory: string, example: Example) => {
   await page.keyboard.press('End')
   await settle(page)
 
+  const collect = option === '--events' ? await observeInputs(page) : undefined
   const events = []
   let previous = ''
   for (const char of text) {
@@ -86,25 +249,29 @@ const exercise = async(page: Page, directory: string, example: Example) => {
     events.push({ kind, insertMs, totalMs: performance.now() - at })
     previous = char
   }
+  const phases = await collect?.(events.length)
   assert.equal(await top.innerText(), first + text)
   const snapshot = await state(page)
   assert(snapshot.dirty && snapshot.name === file)
-  // Both writers canonicalize the tab-only line to an empty separator.
-  const saved = label === '制表符' ? content.replace('\n\t\n', '\n\n') : content
-  const expected = normalize(saved.replace(first, first + text))
-  assert.equal(normalize(snapshot.text), expected)
+  const saved = example.saved && example.replacement ? content.replace(example.replacement, example.saved) : content
+  // The small fixture ends in a blank line. Muya writes one final LF.
+  // The 10k fixtures have no final LF and must retain that choice.
+  const expected = saved.replace(first, first + text).replace(/\n\n$/, '\n')
+  assert.equal(snapshot.text, expected)
   const saving = performance.now()
   await page.keyboard.press('Control+s')
   await page.waitForFunction(() => !!document.querySelector('.tabs-container li.active:not(.unsaved)'))
   const saveMs = performance.now() - saving
   assert.equal((await state(page)).dirty, false)
-  assert.equal(normalize(readFileSync(file, 'utf8')), expected)
-  return { name, size, wrapped, openMs, events, saveMs, sha256: sha256(file) }
+  assert.equal(readFileSync(file, 'utf8'), expected)
+  return { name, size, wrapped, openMs, opening, events, phases, saveMs, sha256: sha256(file) }
 }
 
 const main = async() => {
-  const [output, before, after, count = '10', group = 'standard'] = process.argv.slice(2)
-  assert(group === 'standard' || group === 'lists')
+  const [output, before, after, count = '10', group = 'standard', option, ...extra] = process.argv.slice(2)
+  assert(!extra.length && (option === undefined || option === '--events' || option === '--open'))
+  const trace = option === '--events'
+  assert(group === 'standard' || group === 'lists' || group === 'indent')
   const rounds = Number(count)
   assert(Number.isInteger(rounds) && rounds > 0)
   const local = relative(resolve('../..'), output)
@@ -145,14 +312,22 @@ const main = async() => {
         await delay(400)
         const display = await viewport()
         assert.deepEqual(display, [1200, 800, emulatedRatio(initial[2], 1)])
-        for (const example of examples(group, round)) {
-          const row = await exercise(page, directory, example)
+        const documents = examples(group, round)
+        for (const example of documents) {
+          const row = await exercise(page, directory, example, option)
           assert.deepEqual(errors, [])
           if (saved.has(row.name)) assert.equal(row.sha256, saved.get(row.name), 'Saved bytes differ for ' + row.name)
           saved.set(row.name, row.sha256)
           assert.deepEqual(await viewport(), display)
-          samples.push({ round, edition, initial, display, ...row })
-          writeFileSync(join(root, 'measurements.json'), JSON.stringify({ hashes, rounds, samples }))
+          // Sample the process tree once, outside all four timed operations.
+          let memory: Awaited<ReturnType<typeof processMemory>> | undefined
+          if (group === 'indent' && example === documents.at(-1)) {
+            assert(host.child.pid)
+            await delay(450)
+            memory = await processMemory(host.child.pid)
+          }
+          samples.push({ round, edition, initial, display, ...row, ...memory })
+          writeFileSync(join(root, 'measurements.json'), JSON.stringify({ hashes, group, rounds, trace, option, samples }))
           console.log(round, edition, row.name, row.openMs.toFixed(1), row.saveMs.toFixed(1), row.events.length)
         }
       } finally {

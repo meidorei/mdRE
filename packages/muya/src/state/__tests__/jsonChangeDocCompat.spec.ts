@@ -110,6 +110,28 @@ describe('json-change snapshot compatibility', () => {
         expect((state.getState()[1] as IOrderListState).meta.sourceMarkers).toEqual(['1.']);
     });
 
+    it('builds one reversible operation for sparse replacements and both tail directions', () => {
+        const { muya } = boot();
+        const long: TState[] = Array.from({ length: 256 }, (_, i) => ({ name: 'paragraph', text: String(i) }));
+        const short = long.slice(0, 128).map((node, i) => i % 2 ? orderList() : node);
+        const compose = vi.spyOn(json1.type, 'compose');
+        for (const [before, after] of [[long, short], [short, long]]) {
+            const state = new JSONState(muya, before);
+            expect(state.buildReplaceOp(before)).toBeNull();
+            const input = utils.deepClone(after);
+            const op = state.buildReplaceOp(input);
+            if (input[1].name === 'order-list')
+                input[1].meta.sourceMarkers![0] = '99.';
+            else if (input[1].name === 'paragraph')
+                input[1].text = 'changed after building';
+            expect(state.preview(op)).toEqual(after);
+            expect(state.rawState).toEqual(before);
+            const inverse = json1.type.invertWithDoc(op, asDoc(before));
+            expect(json1.type.apply(asDoc(after), inverse)).toEqual(before);
+        }
+        expect(compose).not.toHaveBeenCalled();
+    });
+
     it('keeps outer and nested dispatch snapshots separate', () => {
         const { muya, payloads, dispatch } = boot();
         let nested = false;

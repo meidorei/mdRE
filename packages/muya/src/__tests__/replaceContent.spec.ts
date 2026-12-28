@@ -8,9 +8,8 @@ import { Muya } from '../muya';
 // replacement used when the desktop shell hands a tab back from source-code
 // mode (parity gap PG14). The first `undo()` after a bulk replacement must
 // revert the ENTIRE change in one step, and `redo()` must re-apply it; both
-// directions rebuild the block tree wholesale (ScrollPage.updateState) rather
-// than walking it incrementally, so arbitrary block-type changes round-trip
-// without desyncing the live DOM from the authoritative json state.
+// directions must reconcile the live tree with the authoritative json state,
+// including when a single plain paragraph can be replaced in place.
 //
 // Each case asserts on `getMarkdown()` (the authoritative json state) AND on a
 // fresh `setContent` of the same target (the ground-truth DOM) so a walker that
@@ -119,6 +118,219 @@ const cases: Array<[string, string, string]> = [
 ];
 
 describe('muya replaceContent — single undo boundary', () => {
+    it('reparses untouched paragraphs after a deferred inline syntax change', () => {
+        const muya = bootMuya('==highlight==\n\nold\n');
+        muya.editor.scrollPage!.lastContentInDescendant()!.setCursor(2, 2, true);
+        expect(muya.domNode.querySelector('mark')).toBeNull();
+        muya.setOptions({ highlightSyntax: true });
+        expect(muya.replaceContent('==highlight==\n\nnew\n')).toBe(true);
+        expect(muya.domNode.querySelector('mark')?.textContent).toBe('highlight');
+    });
+
+    it.each([0, 1, 2])('retains sibling DOM and restores selections across a change to paragraph %i', (index) => {
+        const original = 'first paragraph\n\nmiddle paragraph\n\nlast\n';
+        const lines = ['first paragraph', 'middle paragraph', 'last paragraph'];
+        const before = groundTruth(lines.join('\n\n'));
+        const edited = [...lines];
+        edited[index] = 'edited paragraph';
+        const after = groundTruth(edited.join('\n\n'));
+        const muya = bootMuya(original);
+        const page = muya.editor.scrollPage!;
+        muya.transact(() => {
+            const last = page.lastContentInDescendant()!;
+            last.text = lines[2];
+            last.update();
+        });
+        muya.editor.history.cutoff();
+        const prior = muya.getHistory().stack.undo;
+        expect(prior).toHaveLength(1);
+        const nodes = page.children.map(block => block.domNode);
+        const content = () => {
+            const leaf = page.queryBlock([index, 'text']);
+            if (!leaf?.isContent())
+                throw new Error('Expected a live paragraph');
+            return leaf;
+        };
+        const check = (truth: typeof before, start: number, end: number) => {
+            expect(muya.getMarkdown()).toBe(truth.md);
+            expect(domHtml(muya)).toBe(truth.dom);
+            for (const [i, node] of nodes.entries()) {
+                if (i !== index) {
+                    expect(node?.isConnected).toBe(true);
+                    expect(page.find(i)?.domNode).toBe(node);
+                }
+            }
+            const span = content();
+            expect(muya.editor.activeContentBlock).toBe(span);
+            expect(muya.getSelectionState()).toEqual({
+                kind: 'text',
+                anchor: { path: [index, 'text'], offset: start },
+                focus: { path: [index, 'text'], offset: end },
+            });
+            expect(muya.getSelectedText()).toBe(span.text.slice(start, end));
+            expect(span.domNode!.contains(document.getSelection()!.anchorNode)).toBe(true);
+        };
+        muya.editor.activeContentBlock = content();
+        content().setCursor(1, 4, true);
+        expect(muya.replaceContent(after.md)).toBe(true);
+        check(after, 1, 4);
+        expect(undoDepth(muya)).toBe(2);
+        expect(redoDepth(muya)).toBe(0);
+
+        content().setCursor(6, 6, true);
+        muya.undo();
+        check(before, 1, 4);
+        expect(muya.getHistory().stack.undo).toEqual(prior);
+        expect(redoDepth(muya)).toBe(1);
+        muya.redo();
+        check(after, 6, 6);
+        expect(undoDepth(muya)).toBe(2);
+        expect(redoDepth(muya)).toBe(0);
+        muya.undo();
+        muya.undo();
+        expect(muya.getMarkdown()).toBe(original);
+    });
+
+    it.each<[string, (paragraph: HTMLElement) => void]>([
+        ['cloned content wrapper', paragraph => paragraph.replaceChildren(paragraph.firstChild!.cloneNode(true))],
+        ['bare text', (paragraph) => { paragraph.textContent = 'native text'; }],
+        ['extra paragraph child', paragraph => paragraph.append(document.createElement('br'))],
+        ['reordered paragraphs', paragraph => paragraph.previousSibling!.before(paragraph)],
+        ['missing paragraph', paragraph => paragraph.remove()],
+        ['trailing root node', paragraph => paragraph.parentNode!.append(document.createTextNode(''))],
+    ])('rebuilds instead of patching stale DOM with %s', (_reason, mutate) => {
+        const before = groundTruth('first\n\nmiddle\n\nlast\n');
+        const after = groundTruth('first\n\nchanged\n\nlast\n');
+        const muya = bootMuya(before.md);
+        const page = muya.editor.scrollPage!;
+        const first = page.firstChild!.domNode!;
+        const check = (truth: typeof before) => {
+            expect(muya.getMarkdown()).toBe(truth.md);
+            expect(domHtml(muya)).toBe(truth.dom);
+            page.forEach((block, index) => {
+                expect(block.domNode).toBe(page.domNode!.children[index]);
+                expect(page.queryBlock([index, 'text'])?.domNode).toBe(block.domNode!.firstChild);
+            });
+        };
+
+        mutate(page.find(1)!.domNode!);
+        expect(muya.replaceContent(after.md)).toBe(true);
+        expect(first.isConnected).toBe(false);
+        check(after);
+        muya.undo();
+        check(before);
+        muya.redo();
+        check(after);
+    });
+
+    it('keeps untouched ATX controls and duplicate heading slugs through a paragraph edit and replay', () => {
+        const before = groundTruth('first\n\n## Topic\n\nold paragraph\n\n## Topic\n\nlast\n');
+        const after = groundTruth(before.md.replace('old', 'new'));
+        const muya = bootMuya(before.md);
+        const page = muya.editor.scrollPage!;
+        const nodes = page.children.map(block => block.domNode);
+        const outline = muya.getTOC();
+        expect(outline).toHaveLength(2);
+        expect(outline[0].slug).not.toBe(outline[1].slug);
+        const heading = nodes[1]!;
+        const copy = heading.querySelector<HTMLElement>('.mu-copy-header-link')!;
+        const fold = heading.querySelector<HTMLElement>('.mu-fold-toggle')!;
+        const callback = vi.fn();
+        muya.on('heading-copy-link', callback);
+        copy.click();
+        expect(callback.mock.calls[0][0].key).toBe(outline[0].slug);
+        const paragraph = page.queryBlock([2, 'text']);
+        if (!paragraph?.isContent())
+            throw new Error('Missing paragraph');
+        paragraph.setCursor(1, 4, true);
+        const selected = muya.getSelectionState();
+        const check = (truth: typeof before) => {
+            expect(muya.getMarkdown()).toBe(truth.md);
+            expect(domHtml(muya)).toBe(truth.dom);
+            expect(muya.getSelectionState()).toEqual(selected);
+            for (const [i, node] of nodes.entries())
+                expect(page.find(i)?.domNode).toBe(node);
+            expect(muya.getTOC()).toEqual(outline);
+        };
+
+        expect(muya.replaceContent(after.md)).toBe(true);
+        check(after);
+        callback.mock.calls[0][0].onCopied(true);
+        expect(copy.classList.contains('mu-copy-success')).toBe(false);
+        expect(undoDepth(muya)).toBe(1);
+        muya.undo();
+        check(before);
+        muya.redo();
+        check(after);
+        fold.click();
+        expect(muya.getHeadingFoldState()).toEqual([{ path: [1], end: 2 }]);
+        fold.click();
+        expect(muya.getHeadingFoldState()).toEqual([]);
+        copy.click();
+        expect(callback.mock.calls[1][0].key).toBe(outline[0].slug);
+        callback.mock.calls[1][0].onCopied(true);
+        expect(copy.classList.contains('mu-copy-success')).toBe(true);
+    });
+
+    it.each(['folded', 'attachment', 'label', 'marker', 'focus', 'selection'])('rebuilds a heading with changed %s state', (reason) => {
+        const next = groundTruth('first\n\n## Topic\n\nnew\n');
+        const muya = bootMuya('first\n\n## Topic\n\nold\n');
+        const page = muya.editor.scrollPage!;
+        const heading = page.find(1)!.domNode!;
+        const copy = heading.querySelector<HTMLElement>('.mu-copy-header-link')!;
+        const label = heading.querySelector<HTMLElement>('.mu-plain-text')!;
+        placeCursorOnFirstBlock(muya);
+        if (reason === 'folded')
+            muya.setHeadingFoldState([{ path: [1], end: 2 }]);
+        if (reason === 'attachment')
+            copy.replaceWith(copy.cloneNode(true));
+        if (reason === 'label')
+            label.textContent = 'stale';
+        if (reason === 'marker')
+            label.parentElement!.firstElementChild!.remove();
+        if (reason === 'focus')
+            copy.focus();
+        if (reason === 'selection') {
+            const leaf = page.queryBlock([1, 'text']);
+            if (!leaf?.isContent())
+                throw new Error('Missing heading');
+            leaf.setCursor(4, 4, true);
+        }
+        muya.replaceContent(next.md);
+        expect(page.find(1)?.domNode).not.toBe(heading);
+        expect(muya.getMarkdown()).toBe(next.md);
+        expect(muya.getHeadingFoldState()).toEqual([]);
+        expect(domHtml(muya)).toBe(next.dom);
+    });
+
+    it.each([
+        ['formatted heading', '## **Title**\n\nold', '## **Title**\n\nnew'],
+        ['modified heading', '## Title\n\nold', '## Other\n\nnew'],
+        ['changed heading level', '# Title\n\nold', '## Title\n\nnew'],
+        ['added definition', 'old', '[ref]: https://example.com'],
+        ['removed definition', '[ref]: https://example.com', 'new'],
+        ['changed reference target', '[ref]: https://a.example\n\n[text][ref]', '[ref]: https://b.example\n\n[text][ref]'],
+        ['nested list', '- item\n\nold', '- item\n\nnew'],
+        ['inserted paragraph', 'old', 'old\n\nnew'],
+        ['removed paragraph', 'old\n\nnew', 'old'],
+        ['two changed paragraphs', 'old\n\none', 'new\n\ntwo'],
+    ])('rebuilds the document for %s', (_reason, from, to) => {
+        const before = groundTruth(`anchor\n\n${from}`);
+        const after = groundTruth(`anchor\n\n${to}`);
+        const muya = bootMuya(before.md);
+        const first = () => muya.editor.scrollPage!.find(0)!.domNode;
+        const original = first();
+        expect(muya.replaceContent(after.md)).toBe(true);
+        expect(first()).not.toBe(original);
+        expect(domHtml(muya)).toBe(after.dom);
+        const replaced = first();
+        muya.undo();
+        expect(first()).not.toBe(replaced);
+        expect(domHtml(muya)).toBe(before.dom);
+        muya.redo();
+        expect(domHtml(muya)).toBe(after.dom);
+    });
+
     it.each(cases)(
         'records ONE boundary and round-trips: %s',
         async (_name, before, after) => {

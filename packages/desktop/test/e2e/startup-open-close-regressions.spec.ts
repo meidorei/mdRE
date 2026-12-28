@@ -19,8 +19,8 @@ test.afterEach(async() => {
   running.clear()
   rmSync(directory, { recursive: true, force: true })
 })
-const state = (): ApplicationState =>
-  JSON.parse(readFileSync(join(profile, 'state', 'application-state.json'), 'utf8'))
+const statePath = () => join(profile, 'state', 'application-state.json')
+const state = (): ApplicationState => JSON.parse(readFileSync(statePath(), 'utf8'))
 const launch = async(args: string[], preferences: Record<string, unknown> = {}) => {
   const launched = await launchElectron(args, {
     userDataDir: profile,
@@ -28,6 +28,8 @@ const launch = async(args: string[], preferences: Record<string, unknown> = {}) 
     suppressErrorDialog: true
   })
   running.add(launched.app)
+  // A cold window can be ready before the first session checkpoint reaches disk.
+  await expect.poll(() => existsSync(statePath())).toBe(true)
   return launched
 }
 

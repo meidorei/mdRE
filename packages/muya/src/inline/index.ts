@@ -3,16 +3,26 @@ import type { Muya } from '../muya';
 import type { IRenderCursor } from '../selection/types';
 import type { IParagraphState } from '../state/types';
 import type { IHighlight, Labels, Token } from './model/types';
+import type { IInlineFeatures } from './parser/types';
 import { prepareReadingLinks } from '../editor/readOnly';
 import logger from '../utils/logger';
 import { tokenizer } from './lexer';
 import { tokenEvents } from './model/traversal';
+import { INLINE_FEATURE_KEYS, resolveInlineFeatures } from './parser/features';
 import { profileForBlock } from './parser/profiles';
 import { getReferenceDefinition, ReferenceDefinitionIndex } from './referenceDefinitions';
 import Renderer from './renderer';
+import { renderPlainText } from './renderer/text';
 import { ImageMounts } from './resources/imageMounts';
 
 const debug = logger('inlineEngine:');
+
+// Defer Markdown decisions to the lexer. Trimmed whitespace uses a second
+// span, and the HTML parser normalizes CR and NUL characters.
+function isPlainText(tokens: Token[], text: string, highlights: IHighlight[]): boolean {
+    return !highlights.length && tokens.length === 1 && tokens[0].type === 'text'
+        && tokens[0].content === text && !text.includes('\r') && !text.includes('\0');
+}
 
 // These tokens render only their own text and static markers. Resource
 // mounts, reference resolution, links, math and interactive elements must
@@ -28,7 +38,9 @@ function isStaticText(tokens: Token[]): boolean {
 }
 
 class InlineEngine {
-    private _initialMarkup?: Map<string, string>;
+    // null means the lexer identified the entire source as plain text.
+    private _initialMarkup?: Map<string, string | null>;
+    private _documentFeatures?: IInlineFeatures;
 
     // A lookup (e.g. paste over a link) can follow a commit with no heading
     // or inline repaint. Read the candidate's cached index in that case too.
@@ -83,12 +95,27 @@ class InlineEngine {
         this.renderer.dispose();
     }
 
+    get canReusePlainText(): boolean {
+        const features = this._documentFeatures;
+        return !!features && INLINE_FEATURE_KEYS.every(key => features[key] === this.muya.options[key]);
+    }
+
+    // setOptions may defer a repaint. A later change back to the original
+    // options does not guarantee that every intervening edit used them.
+    invalidateChangedFeatures(): void {
+        if (!this.canReusePlainText)
+            this._documentFeatures = undefined;
+    }
+
     /** Share markup only during one synchronous construction of the block tree. */
     buildDocument<T>(build: () => T): T {
         const previous = this._initialMarkup;
         this._initialMarkup = new Map();
         try {
-            return build();
+            const features = resolveInlineFeatures(this.muya.options);
+            const result = build();
+            this._documentFeatures = features;
+            return result;
         }
         finally {
             this._initialMarkup = previous;
@@ -96,22 +123,30 @@ class InlineEngine {
     }
 
     patch(block: Format, cursor?: IRenderCursor, highlights: IHighlight[] = []) {
-        const { domNode } = block;
+        const { domNode, text } = block;
         if (block.isParent())
             debug.error('Patch can only handle content block');
 
-        const cache = !cursor && !highlights.length && block.text.length <= 512 ? this._initialMarkup : undefined;
-        const key = cache ? `${block.blockName}:${block.text}` : '';
+        const cache = !cursor && !highlights.length && text.length <= 512 ? this._initialMarkup : undefined;
+        const key = cache ? `${block.blockName}:${text}` : '';
         const markup = cache?.get(key);
+        const canCache = cache && cache.size < 1024;
+        if (markup === null)
+            return renderPlainText(domNode!, text);
         if (markup !== undefined) {
             domNode!.innerHTML = markup;
             return;
         }
 
         const tokens = this._tokenizer(block, highlights);
+        if (isPlainText(tokens, text, highlights)) {
+            if (canCache)
+                cache.set(key, null);
+            return renderPlainText(domNode!, text);
+        }
         const renderCursor = !this.muya.isReadOnly && cursor?.block === block ? cursor : {};
         const html = this.renderer.output(tokens, block, renderCursor);
-        if (cache && cache.size < 1024 && html.length <= 3072 && isStaticText(tokens))
+        if (canCache && html.length <= 3072 && isStaticText(tokens))
             cache.set(key, html);
         domNode!.innerHTML = html;
 

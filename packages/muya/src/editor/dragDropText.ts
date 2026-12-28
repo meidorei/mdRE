@@ -18,6 +18,7 @@ const TEXT_BLOCKS = new Set([
 
 export interface ITextDragSource {
     block: Content;
+    documentGeneration: number;
     start: number;
     end: number;
     original: string;
@@ -45,6 +46,7 @@ export function getTextDragSource(muya: Muya): ITextDragSource | null {
         return null;
     return {
         block,
+        documentGeneration: muya.editor.documentGeneration,
         start,
         end,
         original: block.text,
@@ -55,10 +57,15 @@ export function getTextDragSource(muya: Muya): ITextDragSource | null {
     };
 }
 
+function isCurrentSource(muya: Muya, source: ITextDragSource): boolean {
+    return source.documentGeneration === muya.editor.documentGeneration
+        && source.block.text === source.original && muya.isBlockInDocument(source.block);
+}
+
 export function canDropText(muya: Muya, source: ITextDragSource, target: IAnchorFocusInfo, copy: boolean): boolean {
-    if (muya.isReadOnly || muya.editor.isComposing || source.block.text !== source.original)
+    if (muya.isReadOnly || muya.editor.isComposing || !isCurrentSource(muya, source))
         return false;
-    if (!muya.isBlockInDocument(source.block) || !muya.isBlockInDocument(target.block) || !validOffset(target.block, target.offset))
+    if (!muya.isBlockInDocument(target.block) || !validOffset(target.block, target.offset))
         return false;
     if (target.block.blockName === 'atxheading.content') {
         const body = atxHeadingBodyRange(target.block.text);
@@ -240,7 +247,7 @@ export class TextDrag {
         this._preview = this._indicator = null;
         delete this._muya.domNode.dataset.textDragging;
         this._muya.domNode.style.cursor = this._cursor;
-        if (restore && source && source.block.text === source.original && this._muya.isBlockInDocument(source.block))
+        if (restore && isCurrentSource(this._muya, source))
             this._muya.setSelection(source.selection);
     }
 

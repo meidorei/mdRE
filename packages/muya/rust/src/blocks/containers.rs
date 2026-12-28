@@ -15,7 +15,7 @@ const FENCED_QUOTE: usize = 18;
 const CONTINUATION: usize = 22;
 const QUOTED_ITEM: usize = 3;
 const LAZY_CONTINUATION: usize = 29;
-// The span contains the marker itself, optionally followed by one space.
+// The span contains the original marker line, even if its text starts later.
 const EMPTY_ITEM: usize = 30;
 const MAX_DEPTH: usize = 16;
 
@@ -29,7 +29,9 @@ pub(super) enum Opening {
 }
 
 fn list_marker(line: &str) -> Option<(&str, u8)> {
-    let marker = line.split_once(' ').map_or(line, |(marker, _)| marker);
+    let marker = line
+        .split_once([' ', '\t'])
+        .map_or(line, |(marker, _)| marker);
     let (&delimiter, digits) = marker.as_bytes().split_last()?;
     match delimiter {
         b'*' | b'+' | b'-' if digits.is_empty() => Some((marker, delimiter)),
@@ -60,21 +62,55 @@ pub(super) fn opening(line: &str, options: BlockOptions) -> Option<Opening> {
 }
 
 pub(super) fn plain(text: &str) -> bool {
-    !text.ends_with(char::is_whitespace)
+    !text.contains('\t')
+        && !text.ends_with(char::is_whitespace)
         && !text.ends_with('\u{feff}')
         && paragraph_or_heading(text) == Some(PARAGRAPH)
 }
 
-fn item(line: Line, delimiter: u8) -> Option<([usize; 3], usize)> {
+// Only structural whitespace is expanded. Its length in the original
+// UTF-16 input can be smaller than the number of columns it occupies.
+fn spacing(text: &str, start_column: usize) -> (usize, usize) {
+    let mut column = start_column;
+    let mut units = 0;
+    for byte in text.bytes() {
+        column += match byte {
+            b' ' => 1,
+            b'\t' => 4 - column % 4,
+            _ => break,
+        };
+        units += 1;
+    }
+    (units, column - start_column)
+}
+
+struct ListItem {
+    span: [usize; 3],
+    width: usize,
+    padding: usize,
+}
+
+fn item(line: Line, delimiter: u8, relative_indent: usize) -> Option<ListItem> {
     let (marker, suffix) = list_marker(line.text)?;
     if suffix != delimiter {
         return None;
     }
-    let mut start = marker.len() + 1;
-    if start >= line.text.len() {
-        return Some(([line.start, line.end, EMPTY_ITEM], start));
+    let rest = &line.text[marker.len()..];
+    if matches!(rest, "" | " " | "\t") {
+        return Some(ListItem {
+            span: [line.start, line.end, EMPTY_ITEM],
+            width: marker.len() + 1,
+            padding: 1,
+        });
     }
-    let status = match line.text[start..].as_bytes() {
+    // Marked tokenizes the child after stripping its parent's content
+    // column. A tab after the marker is relative to that local origin.
+    let (gap, padding) = spacing(rest, relative_indent + marker.len());
+    if !(1..=4).contains(&padding) {
+        return None; // possible indented code
+    }
+    let mut start = marker.len() + gap;
+    let status = match &line.text.as_bytes()[start..] {
         [b'[', b' ', b']', b' ', ..] => 1,
         [b'[', b'x' | b'X', b']', b' ', ..] => 2,
         [b'>', b' ', ..] => QUOTED_ITEM,
@@ -86,19 +122,23 @@ fn item(line: Line, delimiter: u8) -> Option<([usize; 3], usize)> {
         _ => 0,
     };
     // All removed prefixes are ASCII, so their byte and UTF-16 lengths agree.
-    plain(&line.text[start..]).then_some(([line.start + start, line.end, status], marker.len() + 1))
+    plain(&line.text[start..]).then_some(ListItem {
+        span: [line.start + start, line.end, status],
+        width: marker.len() + padding,
+        padding,
+    })
 }
 
-fn indentation(line: Line) -> usize {
-    line.text.len() - line.text.trim_start_matches(' ').len()
-}
-
-fn dedent(line: Line, indent: usize) -> Line {
-    Line {
-        text: &line.text[indent..],
-        start: line.start + indent,
-        end: line.end,
-    }
+fn indented(line: Line) -> (Line, usize) {
+    let (units, column) = spacing(line.text, 0);
+    (
+        Line {
+            text: &line.text[units..],
+            start: line.start + units,
+            end: line.end,
+        },
+        column,
+    )
 }
 
 // Before accepting another lazy line, marked checks the preceding line
@@ -123,35 +163,44 @@ struct ListEnd {
     padded: bool,
 }
 
-fn blank(line: Line) -> bool {
-    line.text.bytes().all(|b| b == b' ')
-}
-
-// A nested list follows its owning item's text and has its own extent.
-// Only exact marker-width indentation is accepted. In particular, "2. ..."
-// can be a continuation of a paragraph even where "1. ..." opens a list.
+// Indentation is measured from the start of the outer list. A child
+// marker may have up to three extra columns relative to the item text.
 fn list<'a>(
     first: Line<'a>,
     delimiter: u8,
     depth: usize,
+    parent_column: usize,
     lines: &mut Peekable<impl Iterator<Item = Line<'a>>>,
     spans: &mut Vec<[usize; 3]>,
 ) -> Option<ListEnd> {
     if depth > MAX_DEPTH || spans.len() >= MAX_BLOCKS {
         return None;
     }
-    let indent = indentation(first);
+    let (mut line, indent) = indented(first);
+    let relative_indent = indent.checked_sub(parent_column)?;
+    if relative_indent > 3 {
+        return None;
+    }
+    // Marked's Setext lookahead stops at "- " but not "-\t". With
+    // paragraph text before such a child, a later bare dash can be an
+    // underline for the entire paragraph instead of an empty sibling.
+    let possible_underline = depth > 1 && line.text.starts_with("-\t");
     let index = spans.len();
-    spans.push([first.start + indent, first.end, LIST]);
-    let mut line = first;
+    spans.push([line.start, line.end, LIST]);
     let mut loose = false;
     let mut end;
     loop {
-        if spans.len() >= MAX_BLOCKS || indentation(line) != indent {
+        if spans.len() >= MAX_BLOCKS {
             return None;
         }
-        let (entry, width) = item(dedent(line, indent), delimiter)?;
-        spans.push(entry);
+        let entry = item(line, delimiter, relative_indent)?;
+        let content_column = indent + entry.width;
+        let quoted = entry.span[2] == QUOTED_ITEM;
+        let mut empty = entry.span[2] == EMPTY_ITEM;
+        if empty && possible_underline {
+            return None;
+        }
+        spans.push(entry.span);
         end = ListEnd {
             offset: line.end,
             blank: false,
@@ -161,16 +210,29 @@ fn list<'a>(
         // determines its indent, including in task lists (the checkbox does
         // not add four columns). A child list may follow the last wrap.
         while let Some(child) = lines.peek().copied() {
-            if entry[2] == EMPTY_ITEM || blank(child) {
-                break;
+            let (body, column) = indented(child);
+            if body.text.is_empty() {
+                // Two blanks after an empty marker may end the list.
+                if empty && end.blank {
+                    return None;
+                }
+                end.blank = true;
+                end.padded |= !child.text.is_empty();
+                lines.next();
+                continue;
             }
-            if depth == 1 && entry[2] != QUOTED_ITEM && plain(child.text) {
+            if depth == 1 && !empty && !end.blank && !quoted && plain(child.text) {
+                // On the opening line Marked checks the padding itself for
+                // a code indent before deciding whether a lazy line belongs.
+                if entry.padding == 4 && end.offset == line.end {
+                    return None;
+                }
                 // An unindented line may still be the start of a marker as
                 // the user types. Require a following line to bound it.
                 lines.next();
                 let next = lines.peek()?;
                 if spans.len() == MAX_BLOCKS
-                    || (plain(next.text) && !can_continue_lazy(child.text, width))
+                    || (plain(next.text) && !can_continue_lazy(child.text, entry.width))
                 {
                     return None;
                 }
@@ -178,46 +240,50 @@ fn list<'a>(
                 end.offset = child.end;
                 continue;
             }
-            if indentation(child) <= indent {
+            if column <= indent {
                 break;
             }
             lines.next();
-            if entry[2] == QUOTED_ITEM || indentation(child) != indent + width {
+            if quoted || column < content_column {
                 return None;
             }
-            let body = dedent(child, indent + width);
-            if plain(body.text) {
+            if !end.blank && column == content_column && plain(body.text) {
                 if spans.len() >= MAX_BLOCKS {
                     return None;
                 }
                 spans.push([body.start, body.end, CONTINUATION]);
+                empty = false;
                 end.offset = body.end;
                 continue;
             }
             let (marker, suffix) = list_marker(body.text)?;
             // An empty marker cannot interrupt the parent's paragraph.
-            if body.text.len() <= marker.len() + 1
+            if empty
+                || body.text.len() <= marker.len() + 1
                 || (marker.len() > 1 && !matches!(marker, "1." | "1)"))
             {
                 return None;
             }
-            end = list(child, suffix, depth + 1, lines, spans)?;
+            // A blank before a child belongs to the parent. Blanks inside
+            // the child are accounted for recursively at their own depth.
+            loose |= end.blank;
+            end = list(child, suffix, depth + 1, content_column, lines, spans)?;
             break;
         }
-        while let Some(gap) = lines.next_if(|next| blank(*next)) {
-            // After an empty item a second blank may end this list even
-            // when the following marker has the same delimiter.
-            if entry[2] == EMPTY_ITEM && end.blank {
+        let Some(next) = lines.peek().copied() else {
+            if end.padded {
                 return None;
             }
-            end.blank = true;
-            end.padded |= !gap.text.is_empty();
+            break;
+        };
+        let (next_line, column) = indented(next);
+        if column < indent {
+            break;
         }
-        if depth > 1 {
-            if lines.peek().is_none_or(|next| indentation(*next) < indent) {
-                break;
-            }
-        } else if let Some(next) = lines.peek() {
+        if column != indent {
+            return None;
+        }
+        if depth == 1 {
             // Changing the marker at the left margin starts another list.
             // Spaces are only allowed in a gap *within* the current list.
             if let Some((_, suffix)) = list_marker(next.text) {
@@ -227,17 +293,15 @@ fn list<'a>(
                     }
                     break;
                 }
-            } else if end.blank && !end.padded && indentation(*next) == 0 {
+            } else if !end.padded && (end.blank || super::interrupts_list(next.text)) {
                 break;
             } else {
                 return None;
             }
-        } else if end.padded {
-            return None;
         }
-        let Some(next) = lines.next() else { break };
+        lines.next();
         loose |= end.blank;
-        line = next;
+        line = next_line;
     }
     spans[index][1] = end.offset;
     if loose {
@@ -325,14 +389,16 @@ pub(super) fn parse<'a>(
             if math { DOLLAR_MATH } else { FENCED_QUOTE }
         }
         Opening::List(delimiter) => {
-            let mut tail = list(first, delimiter, 1, lines, spans)?;
-            // Only a marker change can immediately follow a complete list.
+            let mut tail = list(first, delimiter, 1, 0, lines, spans)?;
+            // Leave an interrupting heading or rule for the outer parser.
             // Consume the sequence here, without recursing per sibling.
             while !tail.blank
-                && let Some(next) = lines.next()
+                && let Some(next) = lines.peek().copied()
+                && !super::interrupts_list(next.text)
             {
                 let (_, suffix) = list_marker(next.text)?;
-                tail = list(next, suffix, 1, lines, spans)?;
+                lines.next();
+                tail = list(next, suffix, 1, 0, lines, spans)?;
             }
             return Some(tail.offset);
         }
@@ -399,12 +465,74 @@ mod tests {
         );
         for text in [
             "-\n\n\n-",
-            "- a\n- \n  line",
+            "- a\n- \n line",
             "-\ntext",
             "- a\n  -",
             "- a\n \nend",
         ] {
             assert!(block_spans(text).is_none(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn empty_marker_and_first_line_have_distinct_utf16_ranges() {
+        assert_eq!(
+            block_spans("📝\n\n12.\n\t正文\n\t续行\n13. 尾").unwrap(),
+            [
+                [0, 2, PARAGRAPH],
+                [4, 21, LIST],
+                [4, 7, EMPTY_ITEM],
+                [9, 11, CONTINUATION],
+                [13, 15, CONTINUATION],
+                [20, 21, 0],
+            ]
+        );
+        assert_eq!(
+            block_spans("- a\n- \n  line").unwrap(),
+            [
+                [0, 13, LIST],
+                [2, 3, 0],
+                [4, 6, EMPTY_ITEM],
+                [9, 13, CONTINUATION]
+            ]
+        );
+        for text in ["-\n\n  a", "-\n  [x] task", "-\n  - nested", "123.\n\tline"] {
+            assert!(block_spans(text).is_none(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn tab_stops_use_the_local_origin_after_the_parent_indent_is_removed() {
+        // First expand the tab to four columns. After removing two columns
+        // of parent indentation, the next marker ends at local column three.
+        let md = "- outer\n\t-\tinner\n\t  wrap\n- end";
+        let spans = block_spans(md).unwrap();
+        assert_eq!(spans[2], [9, 24, LIST]);
+        assert_eq!(spans[3], [11, 16, 0]);
+        assert_eq!(spans[4], [20, 24, CONTINUATION]);
+        for text in [
+            "-\tparent\n   - too shallow",
+            "- parent\n\t- first\n  - different column",
+            "- parent\n\t\t- code",
+            "- text\tpayload",
+            "-\t\tcode",
+            "12. item\n\t~~~\n\t\tpass\n\t~~~",
+        ] {
+            assert!(block_spans(text).is_none(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn dash_after_a_tabbed_child_may_underline_the_parent_paragraph() {
+        for text in [
+            "- a\n  -\tb\n  -",
+            "12. 📝\n\t-\tchild\n\t- \n\t  more",
+            "- a\n  - b\n\t-\tc\n\t-\t",
+        ] {
+            assert!(block_spans(text).is_none(), "{text:?}");
+        }
+        for text in ["- a\n  -\tb\n  - c", "- a\n  - b\n  -", "-\tb\n-"] {
+            assert!(block_spans(text).is_some(), "{text:?}");
         }
     }
 
@@ -416,6 +544,8 @@ mod tests {
             ("\n  \n", "\n", LIST, LOOSE_LIST),
             ("\n", "\n \n", LOOSE_LIST, LIST),
             ("\n   \n", "\n\n", LOOSE_LIST, LOOSE_LIST),
+            ("\n\t\n", "\n", LIST, LOOSE_LIST),
+            ("\n", "\n \t\n", LOOSE_LIST, LIST),
         ] {
             let input = format!("- a\n  - b{between}  - c{after}- d");
             let spans = block_spans(&input).unwrap();
@@ -424,6 +554,23 @@ mod tests {
             assert_eq!(spans[2][1], input.find("- c").unwrap() + 3);
             assert_eq!(spans[0][1], input.len());
             assert_eq!(spans.len(), 6);
+        }
+    }
+
+    #[test]
+    fn blank_before_the_first_child_makes_only_its_parent_loose() {
+        for gap in ["\n\n", "\n   \n", "\n\t\n"] {
+            let md = format!("1. parent{gap}   - child\n   - another\n2. tail");
+            let spans = block_spans(&md).unwrap();
+            assert_eq!(spans[0], [0, md.len(), LOOSE_LIST]);
+            assert_eq!(
+                spans[2],
+                [md.find("- child").unwrap(), md.find("\n2.").unwrap(), LIST]
+            );
+        }
+        for text in ["- item\n   - nested", "- item\n\n  - nested"] {
+            let spans = block_spans(text).unwrap();
+            assert_eq!(spans[2], [text.find("- nested").unwrap(), text.len(), LIST]);
         }
     }
 
@@ -438,6 +585,14 @@ mod tests {
         assert_eq!(
             block_spans("1. x\n2) y").unwrap(),
             [[0, 4, LIST], [3, 4, 0], [5, 9, LIST], [8, 9, 0]]
+        );
+        assert_eq!(
+            block_spans("1. x\n2)  y").unwrap(),
+            [[0, 4, LIST], [3, 4, 0], [5, 10, LIST], [9, 10, 0]]
+        );
+        assert_eq!(
+            block_spans("- one\n+  two").unwrap(),
+            [[0, 5, LIST], [2, 5, 0], [6, 12, LIST], [9, 12, 0]]
         );
         let input = "- a\n+ b\n* c\n1. d\n2) e";
         let spans = block_spans(input).unwrap();
@@ -482,6 +637,8 @@ mod tests {
     #[test]
     fn lazy_lines_must_not_hide_block_markers_after_slicing() {
         for text in [
+            "-    a\nb\n- c",
+            "-\t [x] 文字📝\n正文\n- tail",
             "- a\nab---\nnext\n- end",
             "- a\n📝***\nnext\n- end",
             "10. a\nfoo <!ELEMENT br EMPTY>\nbaz\n10. next",
@@ -491,6 +648,7 @@ mod tests {
             assert!(block_spans(text).is_none(), "{text:?}");
         }
         assert!(block_spans("- a\nplain\n中文\n- next").is_some());
+        assert!(block_spans("-    a\n     wrapped\nlazy\n- c").is_some());
     }
 
     #[test]
@@ -538,18 +696,18 @@ mod tests {
     #[test]
     fn leaves_ambiguous_or_incomplete_sections_to_muya() {
         for text in [
-            "text\n1. a",
+            "text\n2. a",
             "- item\n  2. continuation",
             "- item\n - nested",
-            "- item\n   - nested",
-            "- item\n\n  - nested",
+            "- item\n      - nested",
+            "- item\n\n - nested",
             "- item\n  - nested\n   - ambiguous",
             "- a\nlazy",
-            "- one\n+  two",
+            "- one\n+     two",
             "- [ ]",
             "- [x]  task",
             "1234567890. long",
-            "1. x\n2)  y",
+            "1. x\n2)     y",
             "> quote\nmore",
             "> [!NOTE]\n> abc",
             "> > nested\n> lazy",

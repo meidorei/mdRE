@@ -27,9 +27,15 @@ const wrapped = [
   '[^n]: 脚注', '    补充内容', '[^b]: 第二条', '', '收尾', ''
 ].join('\n')
 
+const indented = [
+  '正文📝', '- 甲', '\t- 子项', '\t  - 末级', '-', '  续写', '- 乙', '# 结束', '',
+  '1. 开始', '   ', '   - 左', '   - 右', '2. 末尾', '',
+  ':tada: [帮助][manual]', '', '[manual]: ./help.md \'写作手册\'', ''
+].join('\n')
+
 type Mode = 'WebAssembly' | 'fallback' | 'interrupted' | 'baseline' | 'previous'
 
-const roundTripSource = async(page: Page, file: string, saved: string) => {
+const editFirstLineInSource = async(page: Page) => {
   await page.keyboard.press('Control+e')
   const source = page.locator('.source-code .CodeMirror-lines')
   await source.waitFor()
@@ -41,6 +47,10 @@ const roundTripSource = async(page: Page, file: string, saved: string) => {
   // final edit during the handoff back to the rich-text editor.
   await page.keyboard.press('Control+e')
   await source.waitFor({ state: 'detached' })
+}
+
+const roundTripSource = async(page: Page, file: string, saved: string) => {
+  await editFirstLineInSource(page)
   const expected = saved.replace('# 记录 📝', '# 记录 📝 复查')
   await until(page, 'source edit survives immediate handoff', s => s.dirty && s.text === expected)
   await page.keyboard.press('Control+s')
@@ -102,6 +112,95 @@ const exerciseListMarkers = async(page: Page, dir: string, mode: Mode) => {
   assert.equal(await items.count(), 8)
   assert.equal(await child.innerText(), '内二 已读')
   return { layout, markdown: expected }
+}
+
+const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: 'lf' | 'bom-crlf') => {
+  const file = join(dir, '列表缩进-' + format + '.md')
+  // Both files reach the editor as LF text. The host must retain the
+  // original on-disk format even when Muya normalizes the list markers.
+  const bytes = (text: string) => Buffer.from(format === 'lf' ? text : '\uFEFF' + text.replaceAll('\n', '\r\n'))
+  const canonical = [
+    '正文📝', '', '- 甲', '  - 子项', '    - 末级', '- 续写', '- 乙', '', '# 结束', '',
+    '1. 开始', '', '   - 左', '   - 右', '', '2. 末尾', '',
+    ':tada: [帮助][manual]', '', '[manual]: ./help.md \'写作手册\'', ''
+  ].join('\n')
+  const leaf = page.locator('.mu-editor li li li .mu-paragraph-content')
+  const checkTree = async(text: string) => {
+    await leaf.waitFor()
+    assert.equal(await page.locator('.mu-editor li').count(), 9)
+    assert.equal(await leaf.innerText(), text)
+    assert.deepEqual(await page.locator('.mu-editor ol li li .mu-paragraph-content').allInnerTexts(), ['左', '右'])
+    assert.equal(await page.locator('.mu-editor h1').filter({ hasText: '结束' }).count(), 1)
+    assert.equal(await page.locator('.mu-editor li h1').count(), 0)
+    assert.equal(await page.locator('.mu-editor [data-emoji="🎉"]').count(), 1)
+    const link = page.locator('.mu-editor a.mu-reference-link').filter({ hasText: '帮助' })
+    assert.equal(await link.getAttribute('href'), './help.md')
+    assert.equal(await link.getAttribute('title'), '写作手册')
+  }
+  const indexCount = () => page.evaluate<number>(() => Reflect.get(window, '__muyaCalls').indexed)
+  const before = await indexCount()
+  writeFileSync(file, bytes(indented), { flag: 'wx' })
+  await openBenchmarkFile(page, file)
+  await until(page, 'open tab-indented lists without rewriting ' + format, s => s.name === file && s.text === indented && !s.dirty)
+  await checkTree('末级')
+  assert.equal((await indexCount()) > before, mode === 'WebAssembly', 'Only the active Rust module must index this file')
+  await leaf.click()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(' 已读📝')
+  const expected = canonical.replace('末级', '末级 已读📝')
+  await until(page, 'edit tab-indented descendant', s => s.dirty && s.text === expected)
+  await page.keyboard.press('Control+z')
+  // Undo restores the original tree. The normalized source differs from disk.
+  await until(page, 'undo nested edit', s => s.dirty && s.text === canonical)
+  await checkTree('末级')
+  assert.deepEqual(readFileSync(file), bytes(indented))
+  await page.keyboard.press('Control+y')
+  await until(page, 'redo nested edit', s => s.dirty && s.text === expected)
+  await page.keyboard.press('Control+s')
+  await until(page, 'save normalized lists', s => !s.dirty && s.text === expected)
+  assert.deepEqual(readFileSync(file), bytes(expected))
+  await page.keyboard.press('Control+w')
+  await until(page, 'close normalized lists', s => !s.tabs.includes(file))
+  await openBenchmarkFile(page, file)
+  await until(page, 'reopen normalized lists', s => s.name === file && !s.dirty && s.text === expected)
+  await checkTree('末级 已读📝')
+}
+
+// This document needs the full lexer. An edit elsewhere must not promote
+// the literal checkbox, expand the lazy tab or trim either line of code.
+const exerciseListWhitespace = async(page: Page, dir: string) => {
+  const file = join(dir, '列表正文与代码.md')
+  const raw = [
+    '# 样本', '', '123.', '     [x] 原文', '\t续写', '124. [ ] 待办', '',
+    '分隔', '', '-     code  ', '        ', '- next', '', '收尾', ''
+  ].join('\n')
+  const check = async() => {
+    await page.locator('.mu-editor li .mu-paragraph-content').filter({ hasText: '[x] 原文' }).waitFor()
+    await page.locator('.mu-editor li .mu-code').filter({ hasText: 'code' }).waitFor()
+    const tasks = page.locator('.mu-editor .mu-task-list-checkbox')
+    assert.equal(await tasks.count(), 1)
+    assert.equal(await tasks.isChecked(), false)
+  }
+  writeFileSync(file, raw, { flag: 'wx' })
+  await openBenchmarkFile(page, file)
+  await until(page, 'open literal checkbox and code', s => s.name === file && !s.dirty && s.text === raw)
+  await check()
+  await page.locator('.mu-editor .mu-paragraph-content').filter({ hasText: '收尾' }).click()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(' 确认')
+  const draft = raw.replace('收尾', '收尾 确认')
+  await until(page, 'keep list whitespace on an unrelated edit', s => s.dirty && s.text === draft)
+  await editFirstLineInSource(page)
+  const expected = draft.replace('# 样本', '# 样本 复查')
+  await until(page, 'keep list whitespace across mode changes', s => s.dirty && s.text === expected)
+  await page.keyboard.press('Control+s')
+  await until(page, 'save literal checkbox and code', s => !s.dirty && s.text === expected)
+  assert.equal(readFileSync(file, 'utf8'), expected)
+  await page.keyboard.press('Control+w')
+  await until(page, 'close whitespace sample', s => !s.tabs.includes(file))
+  await openBenchmarkFile(page, file)
+  await until(page, 'reopen literal checkbox and code', s => s.name === file && !s.dirty && s.text === expected)
+  await check()
 }
 
 const exerciseWraps = async(page: Page, dir: string, mode: Mode) => {
@@ -267,6 +366,46 @@ const exerciseAlertList = async(page: Page, dir: string) => {
   await checkTree()
 }
 
+// A tab in place of the footnote's four literal spaces moves the list
+// outside the note. Dropping a quote prefix also shifts the next tab stop.
+const exerciseTabFootnote = async(page: Page, dir: string) => {
+  const file = join(dir, '引用与脚注列表.md')
+  const raw = [
+    '正文[^n]', '', '> - 甲', '  续行', '> - 乙', '', '~~~js', 'const n = 1', '~~~', '', '收尾', '',
+    '[^n]: 注释', '', '    - 一', '      - 子项', '    - 二', ''
+  ].join('\n')
+  const bytes = (text: string) => Buffer.from('\uFEFF' + text.replaceAll('\n', '\r\n'))
+  const leaf = page.locator('.mu-editor .mu-footnote li li .mu-paragraph-content')
+  const checkTree = async(text: string) => {
+    await leaf.waitFor()
+    assert.equal(await leaf.innerText(), text)
+    assert.equal(await page.locator('.mu-editor .mu-footnote li').count(), 3)
+    assert.equal(await page.locator('.mu-editor blockquote ul').count(), 2)
+    assert.equal(await page.locator('.mu-editor .mu-paragraph-content').filter({ hasText: '收尾' }).count(), 1)
+  }
+  writeFileSync(file, bytes(raw), { flag: 'wx' })
+  await openBenchmarkFile(page, file)
+  await until(page, 'open CRLF footnote with tab indentation enabled', s => s.name === file && s.text === raw && !s.dirty)
+  await checkTree('子项')
+  await leaf.click()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(' 保存')
+  const expected = raw.replace('子项', '子项 保存')
+  await until(page, 'edit inside the footnote list', s => s.dirty && s.text === expected)
+  await page.keyboard.press('Control+z')
+  await until(page, 'undo inside the footnote list', s => !s.dirty && s.text === raw)
+  await page.keyboard.press('Control+y')
+  await until(page, 'redo inside the footnote list', s => s.dirty && s.text === expected)
+  await page.keyboard.press('Control+s')
+  await until(page, 'save the footnote and quote', s => !s.dirty && s.text === expected)
+  assert.deepEqual(readFileSync(file), bytes(expected))
+  await page.keyboard.press('Control+w')
+  await until(page, 'close the footnote', s => !s.tabs.includes(file))
+  await openBenchmarkFile(page, file)
+  await until(page, 'reopen the footnote and quote', s => s.name === file && !s.dirty && s.text === expected)
+  await checkTree('子项 保存')
+}
+
 // The task marker shares a line with the first column. Duplicating it
 // turns a two-column table into a paragraph when the file is reopened.
 const exerciseTaskTable = async(page: Page, dir: string) => {
@@ -387,8 +526,8 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
     }
     // Install the probe only in the disposable page, before its next boot.
     // A passing fallback alone must not mask a missing module or a CSP error.
-    await page.addInitScript(block => {
-      const calls = { loads: 0, parsed: 0, inline: 0, code: 0, measured: 0, keys: 0, traps: 0, fences: 0 }
+    await page.addInitScript(({ block, source }) => {
+      const calls = { loads: 0, parsed: 0, inline: 0, code: 0, measured: 0, keys: 0, traps: 0, fences: 0, indexed: 0 }
       Object.defineProperty(window, '__muyaCalls', { value: calls })
       WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
         construct(Target, args: [WebAssembly.Module, WebAssembly.Imports?]) {
@@ -399,9 +538,18 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
             typeof code !== 'function' || typeof key !== 'function' || typeof measure !== 'function') return instance
           calls.loads++
           if (block) throw new WebAssembly.CompileError('Simulated unavailable text module')
-          const width = api.fence_width
+          const { fence_width: width, input: reserve, memory, spans } = api
+          if (typeof reserve !== 'function' || !(memory instanceof WebAssembly.Memory) || typeof spans !== 'function') {
+            throw new Error('Missing Muya input or index exports')
+          }
+          let candidate = 0
           Object.defineProperty(instance, 'exports', { value: {
             ...api,
+            input(length: number, ascii: number) {
+              const address = reserve(length, ascii)
+              candidate = !ascii && length === source.length ? address : 0
+              return address
+            },
             ...typeof width === 'function' ? {
               fence_width(tilde: number) {
                 calls.fences++
@@ -411,6 +559,12 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
             parse_blocks(flags: number) {
               const count = parse(flags)
               if (count) calls.parsed++
+              // A different parse on the same page must not satisfy this probe.
+              if (count && candidate && String.fromCharCode(...new Uint16Array(memory.buffer, candidate, source.length)) === source) {
+                const index = new Uint32Array(memory.buffer, spans(), count * 3)
+                const start = source.indexOf('末级')
+                if (index.some((offset, i) => i % 3 === 0 && offset === start && index[i + 1] === start + 2)) calls.indexed++
+              }
               return count
             },
             scan_inline() {
@@ -439,7 +593,7 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
           return instance
         }
       })
-    }, mode === 'fallback')
+    }, { block: mode === 'fallback', source: indented })
     await page.reload({ waitUntil: 'domcontentloaded' })
     const scale = await page.evaluate(() => window.devicePixelRatio)
     console.log('Device scale', mode, scale)
@@ -470,10 +624,21 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
     const active = mode === 'WebAssembly' || mode === 'previous'
     if (active) assert(first.parsed > 0 && first.inline > 0 && first.measured > 0 && first.keys > 0)
     if (mode === 'interrupted') assert(first.parsed > 0 && first.inline > 0 && first.traps === 1)
+    // Retain the edited paragraph across the tab switch, as native edit
+    // history can do. Check its links directly without waiting for GC.
+    const discarded = mode === 'baseline' || mode === 'previous' ? null : await paragraphs.first().evaluateHandle(node => {
+      const block = Reflect.get(node, '__MUYA_BLOCK__')
+      if (!block?.parent || !block.prev || !block.next) throw new Error('Expected a paragraph between two blocks')
+      return () => !node.isConnected && block.parent === null && block.prev === null && block.next === null
+    })
     await openBenchmarkFile(page, next)
     await until(page, 'open task list and table in a new tab', s => s.text === mixed && !s.dirty)
     await page.locator('.mu-table td').nth(1).waitFor()
     await settle(page)
+    if (discarded) {
+      assert(await discarded.evaluate(check => check()), 'An edited paragraph retained its old siblings')
+      await discarded.dispose()
+    }
     assert.deepEqual(await page.locator('.mu-task-list-checkbox').evaluateAll(items =>
       items.map(item => (item as HTMLInputElement).checked)), [true, false])
     const blocks = await page.locator('.mu-editor .mu-task-list, .mu-editor blockquote, .mu-editor .mu-table td')
@@ -496,6 +661,11 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
     assert.equal(readFileSync(file, 'utf8'), edited)
     const wraps = await exerciseWraps(page, dir, mode)
     const lists = await exerciseListMarkers(page, dir, mode)
+    if (mode !== 'baseline' && mode !== 'previous') {
+      await exerciseIndentation(page, dir, mode, 'lf')
+      await exerciseIndentation(page, dir, mode, 'bom-crlf')
+      await exerciseListWhitespace(page, dir)
+    }
     const calls = await page.evaluate(() => Reflect.get(window, '__muyaCalls'))
     assert.equal(calls.loads, mode === 'baseline' ? 0 : 1)
     assert.equal(calls.traps, mode === 'interrupted' ? 1 : 0)
@@ -511,6 +681,7 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
       await exerciseHighlight(page, dir)
       await exerciseCheckpoint(page, dir, profile)
       await exerciseAlertList(page, dir)
+      await exerciseTabFootnote(page, dir)
       await exerciseAlertPaste(page, dir, '')
       await exerciseAlertPaste(page, dir, '\n')
     }
@@ -530,7 +701,7 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
 const main = async() => {
   const [output, exe, baseline, previous] = process.argv.slice(2)
   const local = relative(resolve('../..'), output)
-  assert(isAbsolute(output) && (isAbsolute(local) || local.startsWith('..')) && isAbsolute(exe))
+  assert(isAbsolute(output) && (isAbsolute(local) || local.startsWith('..\\')) && isAbsolute(exe))
   mkdirSync(output, { recursive: true })
   const normal = await exercise(output, exe, 'WebAssembly')
   const fallback = await exercise(output, exe, 'fallback')

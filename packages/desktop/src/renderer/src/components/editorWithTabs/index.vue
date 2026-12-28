@@ -71,6 +71,7 @@ const { effectiveSideBarWidth } = storeToRefs(useLayoutStore())
   }
 }
 .document-body {
+  position: relative;
   flex: 1;
   min-width: var(--editor-min-width);
   container-type: inline-size;

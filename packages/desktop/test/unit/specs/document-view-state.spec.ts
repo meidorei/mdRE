@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CodeMirror from 'codemirror'
 import { Muya, SelectionType, type TSelectionState } from '@muyajs/core'
 import { createHash, webcrypto } from 'node:crypto'
-import { DocumentViewAdapter, isDocumentViewReady, registerRenderedViewState } from '@/services/documentViewState'
+import {
+  DocumentViewAdapter,
+  isDocumentViewReady,
+  registerRenderedViewState,
+  registerSourceViewState
+} from '@/services/documentViewState'
 import type { DocumentViewState } from '../../../src/shared/types/files'
 
 const hash = async(text: string) => createHash('sha256').update(text).digest('hex')
@@ -37,6 +42,54 @@ describe('document view adapters with reconstructed editors', () => {
     const markdown = '# 标题 🌱\n'
     const state = await new DocumentViewAdapter().capture(markdown, {})
     expect(state.contentSha256).toBe(await hash(markdown))
+  })
+
+  it('shares pending and completed digests for identical text but captures fresh selections and scroll', async() => {
+    const digest = vi.fn(hash)
+    const views = new DocumentViewAdapter(digest)
+    const source = sourceView(CodeMirror(document.body, { value: '中文' }))
+    const first = views.capture('中文', { source })
+    source.editor.setCursor({ line: 0, ch: 1 })
+    source.container.scrollTop = 240
+    const second = await views.capture('中文', { source })
+    expect((await first).sourceScrollTopPx).toBe(0)
+    expect(second.sourceScrollTopPx).toBe(240)
+    expect(second.sourceSelection?.focus).toEqual({ line: 0, ch: 1 })
+    await views.restore('中文', second, { source })
+    expect(digest).toHaveBeenCalledTimes(1)
+    // Even when the newline policy treats these as equivalent, the hash must not.
+    const edited = await views.capture('中文\n', { source, trimTrailingNewline: 0 })
+    expect(edited.contentSha256).toBe(await hash('中文\n'))
+    expect(digest).toHaveBeenCalledTimes(2)
+    await views.capture('中文\n', { source: sourceView(source.editor) })
+    expect(digest).toHaveBeenCalledTimes(3)
+  })
+
+  it('reports digest failures and retries on the next capture of unchanged text', async() => {
+    const digest = vi.fn(hash).mockRejectedValueOnce(new Error('digest failed'))
+    const views = new DocumentViewAdapter(digest)
+    const source = sourceView(CodeMirror(document.body, { value: 'text' }))
+    await expect(views.capture('text', { source })).rejects.toThrow('digest failed')
+    expect((await views.capture('text', { source })).contentSha256).toBe(await hash('text'))
+    expect(digest).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads the live source snapshot for readiness and selection without copying CodeMirror text again', async() => {
+    const editor = CodeMirror(document.body, { value: 'text' })
+    const read = vi.spyOn(editor, 'getValue')
+    let markdown = 'text'
+    const source = { ...sourceView(editor), markdown: () => markdown }
+    const release = registerSourceViewState({ documentId: () => 'tab', view: source })
+    try {
+      expect(isDocumentViewReady('tab', 'text')).toBe(true)
+      expect((await adapter.capture('text', { source })).sourceSelection).not.toBeNull()
+      markdown = 'edited'
+      expect(isDocumentViewReady('tab', 'text')).toBe(false)
+      expect((await adapter.capture('text', { source })).sourceSelection).toBeNull()
+      expect(read).not.toHaveBeenCalled()
+    } finally {
+      release()
+    }
   })
 
   it('restores a backward source selection in a new CodeMirror instance and clamps invalid positions', async() => {
@@ -107,6 +160,27 @@ describe('document view adapters with reconstructed editors', () => {
     expect(second.editor.getScrollInfo().top).toBe(0)
     await adapter.restore('source', state, { source: second }, false)
     expect(second.container.scrollTop).toBe(0)
+  })
+
+  it('uses the measured line anchor only for the matching source text', async() => {
+    const saved = { line: 1, offsetPx: -49.75 }
+    const source = {
+      ...sourceView(CodeMirror(document.body, { value: 'first\nsecond' })),
+      scrollAnchor: () => saved,
+      syncScroll: vi.fn()
+    }
+    source.container.scrollTop = 320
+    const state = await adapter.capture('first\nsecond', { source })
+    expect(state.sourceScrollAnchor).toEqual(saved)
+    expect((await adapter.capture('different', { source })).sourceScrollAnchor).toBeUndefined()
+    await adapter.restore('first\nsecond', state, { source })
+    expect(source.syncScroll).toHaveBeenLastCalledWith(saved)
+    await adapter.restore('other', state, { source })
+    expect(source.syncScroll).toHaveBeenLastCalledWith(undefined)
+    expect(source.container.scrollTop).toBe(320)
+    await adapter.restore('first\nsecond', state, { source }, false)
+    expect(source.syncScroll).toHaveBeenLastCalledWith(undefined)
+    expect(source.container.scrollTop).toBe(0)
   })
 
   it('restores source scrolling without replacing a caret supplied by a mode handoff', async() => {

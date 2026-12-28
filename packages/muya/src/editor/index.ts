@@ -29,6 +29,7 @@ import { isIndentShortcut, isTabKey } from '../utils/tab';
 import { attachDragDropImageHandlers } from './dragDropImage';
 import { TextDrag } from './dragDropText';
 import { attachLinkMouseHandlers } from './linkMouseEvents';
+import { findParagraphReplacement } from './paragraphReplacement';
 import { handleIndentShortcut, handleTabSelection, shouldHandleIndentation } from './tab';
 import { EditTransactions } from './transactions';
 
@@ -285,6 +286,7 @@ export class Editor {
     textDrag: TextDrag | null = null;
 
     private _activeContentBlock: Nullable<Content> = null;
+    private _documentGeneration = 0;
     private _inputSelection: Nullable<TSelectionState> | undefined;
     private _isComposing = false;
 
@@ -310,6 +312,14 @@ export class Editor {
         this.searchModule = new Search(_muya);
         this.clipboard = Clipboard.create(_muya);
         this.history = new History(_muya);
+    }
+
+    /**
+     * Whole-document replacements can retain live DOM nodes.
+     * @internal
+     */
+    get documentGeneration(): number {
+        return this._documentGeneration;
     }
 
     get activeContentBlock() {
@@ -579,6 +589,8 @@ export class Editor {
         try {
             const commit = () => {
                 this.jsonState.apply(operation);
+                if (view === 'rebuild')
+                    this._documentGeneration++;
                 this._updateBlocks(blockOperation, view, selection, () => this.jsonState.getState());
                 if (replay && !selection)
                     this.selection.clear();
@@ -616,7 +628,9 @@ export class Editor {
 
     private _updateBlocks(operation: JSONOp, view: ICompletedTransaction['view'], selection: Nullable<TSelectionState>, recover: () => TState[]) {
         if (view === 'rebuild') {
-            this.scrollPage!.updateState(recover());
+            const state = recover();
+            if (!this._replaceSingleParagraph(state, selection))
+                this.scrollPage!.updateState(state);
             this._restoreSelection(selection);
             return;
         }
@@ -635,6 +649,20 @@ export class Editor {
             this.scrollPage!.updateState(recover());
             this._restoreSelection(selection);
         }
+    }
+
+    // Source mode often changes only one paragraph. In-place rendering avoids
+    // invalidating sibling styles across the rest of a long document.
+    private _replaceSingleParagraph(state: TState[], selection: Nullable<TSelectionState>): boolean {
+        if (!this.isUpdating || this._isComposing || this._muya.isReadOnly || !this.inlineEngine.canReusePlainText)
+            return false;
+
+        const replacement = findParagraphReplacement(this.scrollPage!, state, selection);
+        if (!replacement)
+            return false;
+        this._muya.ui.hideAllFloatTools();
+        replacement.target.syncCommittedText(replacement.text);
+        return true;
     }
 
     private _restoreSelection(selection: Nullable<TSelectionState>) {
@@ -656,13 +684,9 @@ export class Editor {
     }
 
     /**
-     * Apply a history op by rebuilding the live block tree wholesale instead of
-     * walking it incrementally (`updateContents`). The op is dispatched to the
-     * authoritative json state, then `ScrollPage.updateState` re-creates the DOM
-     * from that state — the same safe path `setContent` uses. Used for undo/redo
-     * of whole-document boundaries (e.g. exiting source-code mode) whose op
-     * shapes the incremental pick/drop walker cannot apply without desyncing the
-     * DOM from the json state.
+     * Apply a whole-document boundary to JSONState and render its completed
+     * snapshot. Only a single plain paragraph edit can retain sibling blocks.
+     * Arbitrary replacements and their inverses still bypass pick/drop.
      */
     rebuildContents(operation: JSONOp, selection: Nullable<TSelectionState>, source: ChangeSource, options: ITransactionOptions = {}) {
         if (!this._muya.canMutate)
@@ -673,6 +697,7 @@ export class Editor {
     setContent(content: TState[] | string, autoFocus = false) {
         this.textDrag?.cancel(false);
         this.transactions.assertStandalone();
+        this._documentGeneration++;
         this.transactions.cancel();
         this.selection.cancel();
         this.isUpdating = true;

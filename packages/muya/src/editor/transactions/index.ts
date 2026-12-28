@@ -168,6 +168,7 @@ export class EditTransactions {
         if (this._depth > 0)
             return;
         const operation = this._pending;
+        const candidate = this._candidate;
         const source = this._pendingSource;
         const history = this._pendingHistory;
         const recordSelection = this._recordSelection;
@@ -176,7 +177,7 @@ export class EditTransactions {
             return;
         let transaction: ICompletedTransaction;
         try {
-            transaction = this._complete(operation, { source, history, recordSelection }, true);
+            transaction = this._complete(operation, { source, history, recordSelection }, { candidate });
         }
         catch (error) {
             this._rollback();
@@ -203,16 +204,26 @@ export class EditTransactions {
             throw new Error('History and document replacement cannot run inside an edit transaction');
     }
 
-    private _complete(input: JSONOp, options: ITransactionOptions, mutated = false): ICompletedTransaction {
-        const view = mutated ? 'mutated' : options.view ?? 'incremental';
+    private _complete(
+        input: JSONOp,
+        options: ITransactionOptions,
+        pending?: { candidate: readonly TState[] | null },
+    ): ICompletedTransaction {
+        const view = pending ? 'mutated' : options.view ?? 'incremental';
         const history = options.history ?? 'merge';
-        let operation = deepClone(input);
+        // enqueue owns each pending operation and invalidates its preview on
+        // every edit. Standalone API operations still belong to the caller.
+        let operation = pending ? input : deepClone(input);
         let corrections: JSONOp = null;
         if (operation !== null && !options.replay) {
             const before = this._state.rawState;
+            let candidate = pending?.candidate;
             for (const rule of EDITING_RULES) {
-                const after = this._state.preview(operation);
-                const correction = rule(before, after, operation, this._options());
+                candidate ??= this._state.preview(operation);
+                const correction = rule(before, candidate, operation, this._options());
+                if (correction === null)
+                    continue;
+                candidate = null;
                 operation = json1.type.compose(operation, correction);
                 corrections = json1.type.compose(corrections, correction);
             }

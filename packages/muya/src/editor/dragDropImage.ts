@@ -31,6 +31,12 @@ const GHOST_HEIGHT = 3;
 interface IDropTarget {
     anchor: Parent;
     position: 'up' | 'down';
+    documentGeneration: number;
+}
+
+function isCurrentDropTarget(muya: Muya, target: IDropTarget): boolean {
+    return target.documentGeneration === muya.editor.documentGeneration
+        && !muya.isReadOnly && muya.isBlockInDocument(target.anchor);
 }
 
 function hideGhost(): void {
@@ -66,7 +72,7 @@ function isWebImageDrag(dataTransfer: DataTransfer): boolean {
 
 // Resolve the drop target to an outermost block + insert position. Returns
 // `null` when the pointer is not over an editor content block.
-function resolveDropTarget(event: DragEvent): IDropTarget | null {
+function resolveDropTarget(muya: Muya, event: DragEvent): IDropTarget | null {
     const contentDom = findContentDOM(event.target as Node | null);
     if (!contentDom)
         return null;
@@ -78,7 +84,7 @@ function resolveDropTarget(event: DragEvent): IDropTarget | null {
 
     const rect = anchor.domNode.getBoundingClientRect();
 
-    return { anchor, position: verticalPosition(event, rect) };
+    return { anchor, position: verticalPosition(event, rect), documentGeneration: muya.editor.documentGeneration };
 }
 
 // Draw the horizontal drop indicator at the anchor block's top/bottom edge.
@@ -176,11 +182,13 @@ function handleWebLinkImage(
             return;
 
         const html = await htmlPromise;
+        if (!isCurrentDropTarget(muya, target))
+            return;
         const isImage
             = /<img\b/i.test(html)
                 || IMAGE_EXT_REG.test(url)
                 || (await checkImageContentType(url));
-        if (!isImage || muya.isReadOnly || !muya.isBlockInDocument(target.anchor))
+        if (!isImage || !isCurrentDropTarget(muya, target))
             return;
 
         insertImageParagraph(muya, target, imageToMarkdown({ src: url }));
@@ -202,9 +210,10 @@ async function persistDroppedImage(
     if (!imageAction)
         return;
 
+    const { documentGeneration } = muya.editor;
     try {
         const newSrc = await imageAction({ src: path, alt: name, title: '' });
-        if (muya.isReadOnly || !muya.isBlockInDocument(targetBlock))
+        if (documentGeneration !== muya.editor.documentGeneration || muya.isReadOnly || !muya.isBlockInDocument(targetBlock))
             return;
         const { src } = getImageSrc(path);
         if (src)
@@ -235,16 +244,17 @@ async function insertPersistedImage(
     target: IDropTarget,
 ): Promise<void> {
     try {
-        if (!await ready || muya.isReadOnly || !muya.isBlockInDocument(target.anchor))
+        if (!await ready || !isCurrentDropTarget(muya, target))
             return;
         const src = await muya.options.imageAction?.({ src: path, alt: name, title: '' }) ?? path;
-        if (!src || muya.isReadOnly || !muya.isBlockInDocument(target.anchor))
+        if (!src || !isCurrentDropTarget(muya, target))
             return;
         insertImageParagraph(muya, target, imageToMarkdown({ alt: name, src }));
     }
     catch (error) {
         debug.warn(`Unexpected error on image drop: ${String(error)}`);
-        muya.eventCenter.emit('image-drop-error', error);
+        if (target.documentGeneration === muya.editor.documentGeneration)
+            muya.eventCenter.emit('image-drop-error', error);
     }
 }
 
@@ -319,7 +329,7 @@ export function attachDragDropImageHandlers(muya: Muya): void {
         if (!isImageFileDrag(dataTransfer) && !isWebImageDrag(dataTransfer))
             return;
 
-        const target = resolveDropTarget(dragEvent);
+        const target = resolveDropTarget(muya, dragEvent);
         if (!target) {
             hideGhost();
             return;
@@ -337,7 +347,7 @@ export function attachDragDropImageHandlers(muya: Muya): void {
             return;
 
         hideGhost();
-        const target = resolveDropTarget(dragEvent);
+        const target = resolveDropTarget(muya, dragEvent);
         if (!target)
             return;
 

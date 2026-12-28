@@ -37,8 +37,8 @@ function makeAnchorBlock(initialText = '', cursor = 0) {
     return block as unknown as Content;
 }
 
-function makeClipboard(options: Record<string, unknown>, anchorBlock: Content) {
-    const clipboard = new Clipboard({ canMutate: true, isBlockInDocument: () => true, options } as unknown as Muya);
+function makeClipboard(options: Record<string, unknown>, anchorBlock: Content, editor = { documentGeneration: 0 }) {
+    const clipboard = new Clipboard({ canMutate: true, isBlockInDocument: () => true, options, editor } as unknown as Muya);
     Object.defineProperty(clipboard, 'selection', {
         get: () => ({
             getTextSelection: () => ({
@@ -59,6 +59,19 @@ function makePasteEvent() {
 }
 
 describe('pasteHandler image paste — loading placeholder then replace (sub-item 5)', () => {
+    it('leaves a matching placeholder untouched when it belongs to a later document', async () => {
+        const editor = { documentGeneration: 0 };
+        const anchor = makeAnchorBlock();
+        const clipboard = makeClipboard({ imageAction: async () => 'assets/stale.png' }, anchor, editor);
+        const done = clipboard.pasteImage('/pending.png');
+        const placeholder = anchor.text;
+        expect(placeholder).toContain('loading-');
+        editor.documentGeneration++;
+        await done;
+        expect(anchor.text).toBe(placeholder);
+        expect(anchor.setCursor).toHaveBeenCalledOnce();
+    });
+
     it('inserts a placeholder image BEFORE imageAction resolves, then swaps in the final src', async () => {
         let resolveAction: (src: string) => void = () => {};
         const actionPromise = new Promise<string>((resolve) => {

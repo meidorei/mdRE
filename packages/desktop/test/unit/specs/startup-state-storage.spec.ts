@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rmSync } from 'node:fs'
 import { ApplicationStateStore, RecoveryStore } from '../../../src/main/applicationState/storage'
+import { parseDocument } from '../../../src/main/applicationState/codec'
 import { applicationState, dirtyRecord, windowSnapshot } from '../fixtures/startupState'
 import type { RecoveryRecord } from '../../../src/shared/types/applicationState'
 import { createFileLocation } from '../../../src/main/applicationState/identity'
@@ -21,6 +22,35 @@ afterEach(() => {
 })
 
 describe('application metadata storage', () => {
+  it('round-trips signed source offsets and drops only an invalid or unknown anchor', () => {
+    const { document, contentSha256 } = dirtyRecord()
+    const legacy = {
+      contentSha256,
+      sourceSelection: { anchor: { line: 0, ch: 0 }, focus: { line: 0, ch: 1 } },
+      muyaSelection: null,
+      sourceScrollTopPx: 42.25,
+      renderedScrollTopPx: 96,
+      collapsedOutlineKeys: ['heading']
+    }
+    const read = (view: unknown) => parseDocument({ ...document, view })?.view
+    expect(read(legacy)).toStrictEqual(legacy)
+    for (const sourceScrollAnchor of [
+      { line: 0, offsetPx: -12.75 },
+      { line: 42, offsetPx: 0 },
+      { line: Number.MAX_SAFE_INTEGER, offsetPx: 3.125 }
+    ]) {
+      const view = { ...legacy, sourceScrollAnchor }
+      expect(read(view)).toStrictEqual(view)
+    }
+    for (const sourceScrollAnchor of [
+      null, [], 'unknown', {}, { line: 0 }, { offsetPx: 1 }, { line: 0, offsetPx: 0, version: 2 },
+      ...[-1, 1.5, Number.MAX_SAFE_INTEGER + 1, Infinity, NaN, '1'].map(line => ({ line, offsetPx: 1 })),
+      ...[Infinity, -Infinity, NaN, '1', null].map(offsetPx => ({ line: 1, offsetPx }))
+    ]) {
+      expect(read({ ...legacy, sourceScrollAnchor })).toStrictEqual(legacy)
+    }
+  })
+
   it('repairs duplicate document identities across windows without dropping other windows', async() => {
     const store = new ApplicationStateStore(await profile())
     const first = windowSnapshot()
@@ -262,9 +292,11 @@ describe('latest document recovery storage', () => {
     const store = new RecoveryStore(await profile())
     const record = dirtyRecord()
     const sourceSelection = { anchor: { line: 0, ch: 0 }, focus: { line: 0, ch: 1 } }
+    const sourceScrollAnchor = { line: 0, offsetPx: -3.125 }
     record.document.view = {
       contentSha256: record.contentSha256,
       sourceSelection,
+      sourceScrollAnchor,
       muyaSelection: null,
       sourceScrollTopPx: 0,
       renderedScrollTopPx: 0,
@@ -273,6 +305,7 @@ describe('latest document recovery storage', () => {
     const requested = structuredClone(record)
     const written = store.write(record)
     sourceSelection.anchor.ch = 7
+    sourceScrollAnchor.offsetPx = 20
     await written
     expect(await store.readWindow(record.ownerWindowId)).toEqual([requested])
   })

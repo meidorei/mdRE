@@ -27,6 +27,7 @@ const measure = (editor: Locator) => editor.evaluate(node => {
   return {
     viewport: [innerWidth, innerHeight, devicePixelRatio],
     dark: document.body.classList.contains('dark'),
+    active: !!document.querySelector('.title-bar.active'),
     text: (node as HTMLElement).innerText,
     selected: getSelection()?.toString(),
     size: [node.scrollHeight, node.scrollWidth, node.scrollTop, node.clientWidth, node.clientHeight],
@@ -71,7 +72,9 @@ const capture = async(dir: string, exe: string, mode: string, kind: Fixture, dev
       await page.evaluate(theme => window.electron.ipcRenderer.send('mt::set-user-preference', { theme }), theme)
       await page.waitForFunction(expected => {
         const parent = document.querySelector('.editor-with-tabs')
-        return parent && getComputedStyle(parent).backgroundColor === expected
+        // An inactive title has different text colour and no save-dot gutter.
+        return parent && document.querySelector('.title-bar.active') &&
+          getComputedStyle(parent).backgroundColor === expected
       }, 'rgb(' + rgb.join(', ') + ')')
       // The title bar and checkboxes have their own transitions.
       await settle(page)
@@ -80,6 +83,7 @@ const capture = async(dir: string, exe: string, mode: string, kind: Fixture, dev
       await delay(250)
       await settle(page)
       const state = await measure(editor)
+      assert(state.active, 'Window lost focus before capture: ' + theme)
       assert.equal(state.dark, isDarkThemeId(theme), theme)
       assert.deepEqual(state.viewport, [width, height, ratio])
       assert(state.boxes.length > 40)

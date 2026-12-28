@@ -102,16 +102,20 @@ describe('Windows desktop transport', () => {
     const received: string[] = []
     const saved = {
       status: 'saved', document: { id: 'doc', title: 'note.md' }, metadataRevision: 9,
-      savedMarkdown: '📝\n'.repeat(40000), savedFormat: {}
+      savedMarkdown: '📝\n'.repeat(40000), savedFormat: { encoding: { encoding: 'utf8', isBom: false } }
     }
     ipc.on('mt::state::document-saved', (_, event) => {
       received.push(event.savedMarkdown)
       event.document.title = 'changed by listener'
+      event.savedFormat.encoding.isBom = true
+      event.savedMarkdown = 'changed by listener'
     })
     const save = () => ipc.invoke('mt::state::save-document', 'context', 'doc', false)
     invoke.mockResolvedValueOnce(saved)
     expect(await save()).toBe(saved)
     expect(saved.document.title).toBe('note.md')
+    expect(saved.savedFormat.encoding.isBom).toBe(false)
+    expect(saved.savedMarkdown).toBe('📝\n'.repeat(40000))
     expect(received).toEqual([saved.savedMarkdown])
 
     for (const status of ['failed', 'canceled']) {

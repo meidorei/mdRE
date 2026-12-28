@@ -337,6 +337,7 @@ impl Document {
         if !snapshot.valid() {
             return Err("Invalid document metadata".into());
         }
+        sanitize_source_scroll_anchor(&mut snapshot.view);
         if let Content::Recovery { content_revision } = snapshot.content {
             let record = record.ok_or("Missing recovery record")?;
             if record.content_revision != content_revision || record.status != "dirty" {
@@ -630,6 +631,25 @@ impl Document {
     }
 }
 
+// A bad optional anchor must not discard the pixel fallback or the selections.
+// Keep the original JSON numbers, including fractional and negative CSS offsets.
+pub(crate) fn sanitize_source_scroll_anchor(view: &mut Value) {
+    let Some(fields) = view.as_object_mut() else {
+        return;
+    };
+    let Some(anchor) = fields.get("sourceScrollAnchor") else {
+        return;
+    };
+    let valid = anchor.as_object().is_some_and(|a| a.len() == 2)
+        && anchor["line"]
+            .as_f64()
+            .is_some_and(|n| (0.0..=9_007_199_254_740_991.0).contains(&n) && n.fract() == 0.0)
+        && anchor["offsetPx"].as_f64().is_some_and(f64::is_finite);
+    if !valid {
+        fields.remove("sourceScrollAnchor");
+    }
+}
+
 fn sanitized_view(mut view: Value) -> Value {
     if !view["contentSha256"].as_str().is_some_and(valid_hash)
         || !view["sourceScrollTopPx"].as_f64().is_some_and(|n| n >= 0.0)
@@ -639,6 +659,7 @@ fn sanitized_view(mut view: Value) -> Value {
     {
         return Value::Null;
     }
+    sanitize_source_scroll_anchor(&mut view);
     if let Some(keys) = view["collapsedOutlineKeys"].as_array_mut() {
         keys.retain(Value::is_string);
         keys.truncate(2000);
@@ -651,6 +672,52 @@ fn sanitized_view(mut view: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_scroll_anchor_is_optional_on_checkpoint_and_restore() {
+        let legacy = json!({
+            "contentSha256": digest(""),
+            "sourceSelection": {"anchor": {"line": 0, "ch": 0}, "focus": {"line": 0, "ch": 0}},
+            "muyaSelection": null, "sourceScrollTopPx": 42.25, "renderedScrollTopPx": 96,
+            "collapsedOutlineKeys": ["heading"]
+        });
+        let prefs = json!({});
+        let check = |view: Value, expected: &Value| {
+            assert_eq!(&sanitized_view(view.clone()), expected);
+            let mut snapshot = Document::blank("empty".into(), "".into(), &prefs).snapshot;
+            snapshot.view = view;
+            let restored = Document::restore(snapshot, None, &prefs).unwrap();
+            assert_eq!(&restored.snapshot.view, expected);
+        };
+        check(legacy.clone(), &legacy);
+        for anchor in [
+            json!({"line": 0, "offsetPx": -12.75}),
+            json!({"line": 42.0, "offsetPx": 0}),
+            json!({"line": 9_007_199_254_740_991_u64, "offsetPx": 3.125}),
+        ] {
+            let mut view = legacy.clone();
+            view["sourceScrollAnchor"] = anchor;
+            check(view.clone(), &view);
+        }
+        for anchor in [
+            Value::Null,
+            json!([]),
+            json!("unknown"),
+            json!({"line": 1}),
+            json!({"offsetPx": 1}),
+            json!({"line": 0, "offsetPx": 0, "version": 2}),
+            json!({"line": -1, "offsetPx": 1}),
+            json!({"line": 1.5, "offsetPx": 1}),
+            json!({"line": 9_007_199_254_740_992_u64, "offsetPx": 1}),
+            json!({"line": "1", "offsetPx": 1}),
+            json!({"line": 1, "offsetPx": "1"}),
+            json!({"line": 1, "offsetPx": null}),
+        ] {
+            let mut view = legacy.clone();
+            view["sourceScrollAnchor"] = anchor;
+            check(view, &legacy);
+        }
+    }
 
     // Compare with the version 1 JSON shape, including absent fields vs null.
     fn check_record(dir: &Path, owner: &str, doc: &Document, discard: bool, status: &str) {

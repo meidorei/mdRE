@@ -18,30 +18,33 @@ fn advance(hash: u64, unit: u16) -> u64 {
     (hash ^ u64::from(unit)).wrapping_mul(0x100000001b3)
 }
 
-pub fn content_key<T: Copy + Into<u16>>(units: &[T]) -> u64 {
-    let end = units
+fn content_end<T: Copy + Into<u16>>(units: &[T]) -> usize {
+    units
         .iter()
         .rposition(|&unit| !matches!(unit.into(), 10 | 13))
-        .map_or(0, |index| index + 1);
-    units[..end]
+        .map_or(0, |index| index + 1)
+}
+
+pub fn content_key<T: Copy + Into<u16>>(units: &[T]) -> u64 {
+    units[..content_end(units)]
         .iter()
         .copied()
         .map(Into::into)
         .fold(OFFSET, advance)
 }
 
-/// For a rendered edit, count the text and update its save key in one scan.
+/// Count the text and update its save key together for a rendered edit.
 /// Newlines count towards length even when excluded from the final key.
 pub fn analyze<T: Copy + Into<u16>>(units: &[T]) -> (WordCount, u64) {
+    // Locate the trailing line endings once instead of tracking the last
+    // non-newline hash on every character of the document.
+    let (body, endings) = units.split_at(content_end(units));
     let mut hash = OFFSET;
-    let mut key = OFFSET;
-    let count = word_count(units.iter().copied().map(Into::into).inspect(|&unit| {
+    let keyed = body.iter().copied().map(Into::into).inspect(|&unit| {
         hash = advance(hash, unit);
-        if !matches!(unit, 10 | 13) {
-            key = hash;
-        }
-    }));
-    (count, key)
+    });
+    let count = word_count(keyed.chain(endings.iter().copied().map(Into::into)));
+    (count, hash)
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -54,6 +57,10 @@ pub struct WordCount {
 
 // Match ECMAScript \s, including BOM but excluding NEL (U+0085).
 fn is_space(unit: u16) -> bool {
+    // Keep ordinary Latin text out of the Unicode whitespace checks.
+    if (0x21..0xa0).contains(&unit) {
+        return false;
+    }
     matches!(
         unit,
         0x09..=0x0d | 0x20 | 0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029
@@ -68,21 +75,18 @@ pub fn word_count(units: impl IntoIterator<Item = u16>) -> WordCount {
     let mut in_token = false;
     let mut in_paragraph = false;
     let mut last_lf = false;
-    for unit in units {
+    // for_each lets the chained iterators in analyze run as separate loops.
+    units.into_iter().for_each(|unit| {
         count.all += 1;
         if unit == 10 {
-            if last_lf {
-                in_paragraph = false;
-            }
+            in_paragraph &= !last_lf;
             in_token = false;
             last_lf = true;
-            continue;
+            return;
         }
         last_lf = false;
-        if !in_paragraph {
-            count.paragraph += 1;
-            in_paragraph = true;
-        }
+        count.paragraph += usize::from(!in_paragraph);
+        in_paragraph = true;
         if (0x4e00..=0x9fa5).contains(&unit) {
             count.word += 1;
             count.character += 1;
@@ -93,7 +97,7 @@ pub fn word_count(units: impl IntoIterator<Item = u16>) -> WordCount {
             in_token = true;
             count.character += 1;
         }
-    }
+    });
     // Splitting on \n{2,} keeps a lone LF as one nonempty paragraph.
     if last_lf && count.all == 1 {
         count.paragraph = 1;

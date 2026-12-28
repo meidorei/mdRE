@@ -2,10 +2,53 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { bootMuya, useMuyaHarness } from '../../__tests__/muyaHarness';
+import { getBlock } from '../../utils/dom';
+import { tokenizer } from '../lexer';
 
 useMuyaHarness();
 
 describe('building a document with repeated inline text', () => {
+    it.each([false, true])('keeps independent text nodes with the same markup as the renderer (readOnly: %j)', (readOnly) => {
+        const muya = bootMuya('');
+        muya.setReadOnly(readOnly);
+        const { renderer } = muya.editor.inlineEngine;
+        const output = vi.spyOn(renderer, 'output');
+        const text = '中📝 5 < 6 & 7 > 2 \'single\' "double"';
+        muya.setContent(`${text}\n\n${text}`);
+        const [a, b] = muya.domNode.querySelectorAll<HTMLElement>('.mu-paragraph-content');
+        expect(output.mock.calls.some(([, block]) => block.text === text)).toBe(false);
+        expect(a.firstElementChild?.className).toBe('mu-plain-text');
+        expect(a.firstElementChild?.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+        expect(a.textContent).toBe(text);
+        expect(a.innerHTML).toBe(b.innerHTML);
+        expect(a.firstChild).not.toBe(b.firstChild);
+        const block = getBlock(a);
+        if (!block?.isContent())
+            throw new Error('Missing paragraph content');
+        const reference = document.createElement('span');
+        reference.innerHTML = renderer.output(tokenizer(text), block, {});
+        expect(a.innerHTML).toBe(reference.innerHTML);
+        const before = muya.getMarkdown();
+        muya.search('📝');
+        expect(muya.domNode.querySelectorAll('.mu-highlight, .mu-selection')).toHaveLength(2);
+        expect(muya.getMarkdown()).toBe(before);
+    });
+
+    it('keeps syntax and trailing whitespace on the normal render path after a plain text repaint', () => {
+        const muya = bootMuya('start');
+        const node = muya.domNode.querySelector<HTMLElement>('.mu-paragraph-content')!;
+        const block = getBlock(node);
+        if (!block?.isContent())
+            throw new Error('Missing paragraph content');
+        for (const text of ['**bold**', 'plain', 'spaces\t  ', '回到正文', 'a\rb', 'a\0b', '']) {
+            block.text = text;
+            block.update();
+            const reference = document.createElement('span');
+            reference.innerHTML = muya.editor.inlineEngine.renderer.output(tokenizer(text), block, {});
+            expect(node.innerHTML).toBe(reference.innerHTML);
+        }
+    });
+
     it('shares static markup during construction but edits each occurrence independently', () => {
         const muya = bootMuya('');
         const output = vi.spyOn(muya.editor.inlineEngine.renderer, 'output');

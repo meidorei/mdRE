@@ -153,6 +153,12 @@ export interface SourceSelection {
   focus: SourcePosition
 }
 
+/** Zero-based source line and signed CSS-pixel offset from its top to the viewport top. */
+export interface SourceScrollAnchor {
+  line: number
+  offsetPx: number
+}
+
 /** Path through a reconstructed Muya block tree and the offset within that block. */
 export interface MuyaEndpoint {
   path: Array<string | number>
@@ -184,6 +190,8 @@ export interface DocumentViewState {
   // CSS-pixel offsets in the corresponding editor scroll container.
   sourceScrollTopPx: number
   renderedScrollTopPx: number
+  // Optional when line heights may change as wrapped content is measured.
+  sourceScrollAnchor?: SourceScrollAnchor
   // Heading identities, not Muya DOM or block references.
   collapsedOutlineKeys: string[]
 }

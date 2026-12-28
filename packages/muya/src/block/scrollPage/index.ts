@@ -92,7 +92,7 @@ export class ScrollPage extends Parent {
         const children = muya.editor.inlineEngine.buildDocument(() => state.map(block =>
             ScrollPage.loadBlock(block.name).create(muya, block),
         ));
-        this.append(...children);
+        this.appendChildren(children);
     }
 
     /** One undo step, preserving adjacent block instances; the caller restores the replacement's selection. */

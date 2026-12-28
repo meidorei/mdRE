@@ -165,7 +165,13 @@ export const createTransport = (
       const saved = data as IpcInvokeChannels['mt::state::save-document']['ret']
       if (saved.status === 'saved') {
         try {
-          events.dispatch({ channel: 'mt::state::document-saved', args: [structuredClone(saved)] })
+          // The string is immutable. Clone the mutable metadata without
+          // serializing another full copy of a potentially large document.
+          const { savedMarkdown, ...metadata } = saved
+          events.dispatch({
+            channel: 'mt::state::document-saved',
+            args: [{ ...structuredClone(metadata), savedMarkdown }]
+          })
         } catch (error) {
           // A listener error cannot undo a successful write.
           console.error('Saved document listener failed', error)

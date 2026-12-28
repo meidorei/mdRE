@@ -278,6 +278,25 @@ describe('completed edit transactions', () => {
         expect(muya.getState()).toEqual(after);
     });
 
+    it('checks editing rules against the live preview and commits the corrected operation', () => {
+        const muya = boot();
+        const { jsonState, transactions } = muya.editor;
+        const preview = vi.spyOn(jsonState, 'preview');
+        const inserted = { name: 'paragraph' as const, text: 'b' };
+        muya.transact(() => {
+            const op = json1.insertOp([0, 'children', 0, 'children', 1], asDoc(inserted));
+            muya.editor.updateContents(op, null, ChangeSource.User);
+            inserted.text = 'changed externally';
+            const list = transactions.candidateState[0] as IBulletListState;
+            expect(list.meta.loose).toBe(false);
+            expect(list.children[0].children[1]).toEqual({ name: 'paragraph', text: 'b' });
+            expect(preview).toHaveBeenCalledOnce();
+        });
+        expect(preview).toHaveBeenCalledTimes(2);
+        expectConsistent(muya, true);
+        expect(muya.getMarkdown()).not.toContain('changed externally');
+    });
+
     it('does not normalize a temporary structure within a mixed API and Block transaction', () => {
         const muya = boot();
         const before = muya.getState();

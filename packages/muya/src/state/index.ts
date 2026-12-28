@@ -89,39 +89,25 @@ class JSONState {
         const nextState
             = typeof content === 'string' ? this.markdownToState(content) : deepClone(content);
 
-        const components: JSONOpList[] = [];
-        const max = Math.max(prevState.length, nextState.length);
-
-        for (let i = 0; i < max; i++) {
-            if (i < prevState.length && i < nextState.length) {
-                if (
-                    JSON.stringify(prevState[i]) !== JSON.stringify(nextState[i])
-                ) {
-                    components.push(
-                        json1.replaceOp(
-                            [i],
-                            asDoc(prevState[i]),
-                            asDoc(nextState[i]),
-                        )!,
-                    );
-                }
-            }
-            else if (i < nextState.length) {
-                components.push(json1.insertOp([i], asDoc(nextState[i]))!);
-            }
+        // Each shared index stays in place and only the tail changes length.
+        // Write a single operation in index order so composing each block
+        // doesn't repeatedly traverse all preceding changes.
+        const cursor = json1.type.writeCursor();
+        for (let i = 0; i < nextState.length; i++) {
+            if (i < prevState.length && JSON.stringify(prevState[i]) === JSON.stringify(nextState[i]))
+                continue;
+            cursor.descend(i);
+            if (i < prevState.length)
+                cursor.write('r', asDoc(prevState[i]));
+            cursor.write('i', asDoc(nextState[i]));
+            cursor.ascend();
         }
 
-        // Remove surplus trailing blocks from the end so earlier indices stay
-        // stable while composing.
-        for (let i = prevState.length - 1; i >= nextState.length; i--)
-            components.push(json1.removeOp([i])!);
+        // JSON1 removes from the original document in reverse index order.
+        for (let i = nextState.length; i < prevState.length; i++)
+            cursor.writeAtPath([i], 'r', true);
 
-        // Compose from null: an empty array is not a valid json1 identity operation.
-        let composed: JSONOp = null;
-        for (const component of components)
-            composed = json1.type.compose(composed, component);
-
-        return composed;
+        return cursor.get();
     }
 
     /**

@@ -7,6 +7,7 @@ import type {
   RendererDocumentCheckpoint
 } from '@shared/types/applicationState'
 import type { DiskBaseline } from '@shared/types/files'
+import { sameSaveFormat } from '@shared/applicationState/saveFormat'
 import { parseDocument, validIdentity } from './codec'
 import { RecoveryStatus } from '@shared/types/applicationState'
 import { contentSha256 } from 'common/filesystem'
@@ -40,16 +41,6 @@ interface PreparedDocumentUpdate {
   readonly generation: number
   readonly entry: DocumentEntry
 }
-
-const sameFormat = (
-  a: DocumentSnapshot['saveFormat'],
-  b: DocumentSnapshot['saveFormat']
-): boolean =>
-  a.encoding.encoding === b.encoding.encoding &&
-  a.encoding.isBom === b.encoding.isBom &&
-  a.lineEnding === b.lineEnding &&
-  a.adjustLineEndingOnSave === b.adjustLineEndingOnSave &&
-  a.trimTrailingNewline === b.trimTrailingNewline
 
 const checkedDocument = (snapshot: DocumentSnapshot): DocumentSnapshot => {
   const parsed = parseDocument(snapshot)
@@ -172,18 +163,18 @@ export class DocumentRegistry {
     )
       throw new Error('Invalid content revision')
     const changed =
-      markdown !== current.markdown || !sameFormat(snapshot.saveFormat, current.snapshot.saveFormat)
+      markdown !== current.markdown || !sameSaveFormat(snapshot.saveFormat, current.snapshot.saveFormat)
     if (changed && revision === current.revision)
       throw new Error('Content changed without a new revision')
     const matchesSaved =
       current.saved !== null &&
       contentSha256(markdown) === current.saved.textHash &&
-      sameFormat(snapshot.saveFormat, current.saved.snapshot.saveFormat)
+      sameSaveFormat(snapshot.saveFormat, current.saved.snapshot.saveFormat)
     const matchesEmpty =
       !current.saved &&
       (snapshot.resource.kind === 'untitled' || snapshot.resource.pendingCreation) &&
       markdown === '' &&
-      sameFormat(snapshot.saveFormat, current.emptyFormat)
+      sameSaveFormat(snapshot.saveFormat, current.emptyFormat)
     if (snapshot.content.kind !== 'recovery' && !matchesSaved && !matchesEmpty)
       throw new Error('Clean content does not match saved content')
     const entry = structuredClone(current)
@@ -252,7 +243,7 @@ export class DocumentRegistry {
     current.baseline = structuredClone(saved.content.baseline)
     const clean =
       contentSha256(current.markdown) === current.saved.textHash &&
-      sameFormat(current.snapshot.saveFormat, saved.saveFormat)
+      sameSaveFormat(current.snapshot.saveFormat, saved.saveFormat)
     current.snapshot = {
       ...current.snapshot,
       title: saved.title,
@@ -295,7 +286,7 @@ export class DocumentRegistry {
       if (saved.id !== id || saved.content.kind !== 'disk')
         throw new Error('Invalid observed disk document')
       entry.saved = { snapshot: saved, textHash: contentSha256(markdown) }
-      if (entry.markdown === markdown && sameFormat(entry.snapshot.saveFormat, saved.saveFormat)) {
+      if (entry.markdown === markdown && sameSaveFormat(entry.snapshot.saveFormat, saved.saveFormat)) {
         entry.snapshot.content = saved.content
         entry.snapshot.resource = saved.resource
         entry.baseline = structuredClone(saved.content.baseline)

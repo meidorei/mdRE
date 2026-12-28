@@ -220,6 +220,17 @@ describe('single-content text moves', () => {
         expect(muya.getMarkdown()).toBe(after);
     });
 
+    it('ignores a drag sourced before replacement even when the source paragraph is reused', () => {
+        const [a] = leaves();
+        const drag = source(a);
+        muya.replaceContent('ABCDE\n\nChanged');
+        const [origin, destination] = leaves();
+        expect(origin).toBe(a);
+        expect(canDropText(muya, drag, target(destination, 0), false)).toBe(false);
+        dropText(muya, drag, target(destination, 0), true);
+        expect(muya.getMarkdown().trim()).toBe('ABCDE\n\nChanged');
+    });
+
     it('rejects stale and read-only moves', () => {
         const [a, b] = leaves();
         const drag = source(a);

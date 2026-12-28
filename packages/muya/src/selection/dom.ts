@@ -61,15 +61,24 @@ export function resolveEndpoint(node: Node, offset: number): IAnchorFocusInfo | 
     };
 }
 
+const previewClasses = [CLASS_NAMES.MU_MATH_RENDER, CLASS_NAMES.MU_RUBY_RENDER];
+const specialTextSelector = [...previewClasses, CLASS_NAMES.MU_INLINE_IMAGE].map(name => `.${name}`).join(',');
+const directTextThreshold = 16;
+
 function textLengthBeforeChild(element: Node, index: number): number {
     const children = element.childNodes;
     const end = Math.min(index, children.length);
+    // For a long formatted prefix, let the DOM count descendant text. Keep
+    // short prefixes local and check for previews and raw images on every
+    // lookup: composition and image loading can change the DOM between reads.
+    const direct = end >= directTextThreshold && end * 2 >= children.length
+        && isElement(element) && !element.querySelector(specialTextSelector);
     let length = 0;
     for (let i = 0; i < end; i++) {
-        length += getTextContent(children[i], [
-            CLASS_NAMES.MU_MATH_RENDER,
-            CLASS_NAMES.MU_RUBY_RENDER,
-        ]).length;
+        const child = children[i];
+        length += direct && isElement(child)
+            ? child.textContent!.length
+            : readTextContent(child, previewClasses).length;
     }
 
     return length;
@@ -199,27 +208,23 @@ function readTextContent(node: Node, blackList: string[], measured?: Map<Node, I
 
 export function getOffsetOfParagraph(node: Node, paragraph: HTMLElement): number {
     let offset = 0;
-    let preSibling: Node | null = node;
-
-    if (node === paragraph)
-        return offset;
-
-    do {
-        preSibling = preSibling.previousSibling;
-        if (preSibling) {
-            offset += getTextContent(preSibling, [
-                CLASS_NAMES.MU_MATH_RENDER,
-                CLASS_NAMES.MU_RUBY_RENDER,
-            ]).length;
+    while (node !== paragraph) {
+        const parent = node.parentNode!;
+        const previous = node.previousSibling;
+        if (previous && parent.childNodes.length > directTextThreshold) {
+            const index = node.nextSibling
+                ? Array.prototype.indexOf.call(parent.childNodes, node)
+                : parent.childNodes.length - 1;
+            offset += textLengthBeforeChild(parent, index);
         }
-    } while (preSibling);
-
-    return node === paragraph || node.parentNode === paragraph
-        ? offset
-        : offset + getOffsetOfParagraph(node.parentNode!, paragraph);
+        else {
+            for (let sibling = previous; sibling; sibling = sibling.previousSibling)
+                offset += readTextContent(sibling, previewClasses).length;
+        }
+        node = parent;
+    }
+    return offset;
 }
-
-const previewClasses = [CLASS_NAMES.MU_MATH_RENDER, CLASS_NAMES.MU_RUBY_RENDER];
 
 export function getNodeAndOffset(node: Node, offset: number): { node: Node; offset: number } {
     return locateOffset(node, offset);

@@ -43,11 +43,19 @@ function fallbackCount(markdown: string) {
 // Save normalizes trailing CR/LF. Match Rust's FNV-1a over UTF-16 using
 // two 32-bit halves, without allocating a BigInt for every code unit.
 function fallbackKey(content: string): bigint {
-    const normalized = content.replace(/[\r\n]+$/, '');
+    // Scan only the suffix. A trailing regex also retries every position
+    // in long runs of line endings in the middle of a document.
+    let end = content.length;
+    while (end > 0) {
+        const unit = content.charCodeAt(end - 1);
+        if (unit !== 10 && unit !== 13)
+            break;
+        end--;
+    }
     let high = 0xCBF29CE4;
     let low = 0x84222325;
-    for (let i = 0; i < normalized.length; i++) {
-        low = (low ^ normalized.charCodeAt(i)) >>> 0;
+    for (let i = 0; i < end; i++) {
+        low = (low ^ content.charCodeAt(i)) >>> 0;
         const product = low * 435;
         const carry = Math.floor(product / 0x100000000);
         high = (Math.imul(high, 435) + (low << 8) + carry) >>> 0;

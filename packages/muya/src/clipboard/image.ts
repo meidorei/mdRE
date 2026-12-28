@@ -93,6 +93,7 @@ export async function pasteClipboardImage(clipboard: Clipboard, image: IClipboar
     if (!target || muya.isReadOnly)
         return;
     const selectionState = JSON.stringify(muya.getSelectionState());
+    const { documentGeneration } = muya.editor;
     const revision = muya.editor.jsonState.revision;
     let markdown = image.markdown;
     if (image.documentId !== (muya.options.documentId?.() ?? '') && image.src.startsWith('file:')) {
@@ -105,7 +106,7 @@ export async function pasteClipboardImage(clipboard: Clipboard, image: IClipboar
         }
         markdown = withImageSource(markdown, src);
     }
-    if (muya.isReadOnly || !muya.isBlockInDocument(target)
+    if (!clipboard.isCurrentTarget(target, documentGeneration)
         || muya.editor.jsonState.revision !== revision
         || JSON.stringify(muya.getSelectionState()) !== selectionState) {
         return;

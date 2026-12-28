@@ -3,6 +3,10 @@ import type { IMuyaOptions } from '../../types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pastePlainText } from '../../clipboard/paste';
 import { Muya } from '../../muya';
+import { createTextSelectionState } from '../../selection/state';
+import { SelectionType } from '../../selection/types';
+import { ParagraphFrontMenu } from '../../ui/paragraphFrontMenu';
+import { ParagraphQuickInsertMenu } from '../../ui/paragraphQuickInsertMenu';
 
 const { normalize } = vi.hoisted(() => ({ normalize: vi.fn() }));
 vi.mock('../../utils/paste', async importOriginal => ({
@@ -17,6 +21,11 @@ function deferred<T>() {
         resolve = done;
     });
     return { promise, resolve };
+}
+function pasteEvent() {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'stale paste');
+    return new ClipboardEvent('paste', { clipboardData });
 }
 function boot(options: Partial<IMuyaOptions> = {}, markdown = 'original\n\nkeep') {
     const host = document.createElement('div');
@@ -36,6 +45,43 @@ afterEach(() => {
 });
 
 describe('asynchronous block targets', () => {
+    it('does not reopen a pending front menu over a retained paragraph after replacement', () => {
+        vi.useFakeTimers();
+        try {
+            const { muya, target } = boot();
+            const menu = new ParagraphFrontMenu(muya);
+            const show = vi.spyOn(menu, 'show');
+            const open = () => muya.eventCenter.emit('muya-front-menu', {
+                reference: muya.domNode,
+                block: target.parent,
+            });
+            open();
+            expect(muya.replaceContent('changed\n\nkeep')).toBe(true);
+            expect(muya.editor.scrollPage!.firstContentInDescendant()).toBe(target);
+            vi.runOnlyPendingTimers();
+            expect(show).not.toHaveBeenCalled();
+            open();
+            vi.runOnlyPendingTimers();
+            expect(show).toHaveBeenCalledTimes(1);
+            menu.hide();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each(['/', '、'])('drops the %s quick-insert placeholder on source replacement', (trigger) => {
+        const { muya, target } = boot({}, `${trigger}\n\nkeep`);
+        const menu = new ParagraphQuickInsertMenu(muya);
+        muya.eventCenter.emit('content-change', { block: target });
+        expect(target.domNode!.hasAttribute('placeholder')).toBe(true);
+        menu.hide();
+        expect(muya.replaceContent('changed\n\nkeep')).toBe(true);
+        const first = muya.editor.scrollPage!.firstContentInDescendant()!;
+        expect(first.text).toBe('changed');
+        expect(first.domNode!.hasAttribute('placeholder')).toBe(false);
+    });
+
     it.each(['remove', 'replace', 'read', 'destroy'] as const)('discards an upload after %s invalidates its target', async (action) => {
         const upload = deferred<string>();
         const { muya, target } = boot({ imageAction: () => upload.promise });
@@ -71,6 +117,22 @@ describe('asynchronous block targets', () => {
         expect(target.text).not.toContain('loading-');
     });
 
+    it('finishes an upload after ordinary edits even though the document revision changed', async () => {
+        const upload = deferred<string>();
+        const { muya, target } = boot({ imageAction: () => upload.promise });
+        const done = muya.editor.clipboard.pasteImage('/pending.png');
+        const next = muya.editor.scrollPage!.lastContentInDescendant()!;
+        const revision = muya.editor.jsonState.revision;
+        muya.transact(() => {
+            next.text += '!';
+        });
+        expect(muya.editor.jsonState.revision).toBeGreaterThan(revision);
+        upload.resolve('assets/completed.png');
+        await done;
+        expect(target.text).toBe('original![](assets/completed.png)');
+        expect(next.text).toBe('keep!');
+    });
+
     it('rejects a removed inner paragraph even when its outer block still exists', async () => {
         const upload = deferred<string>();
         const { muya, target } = boot({ imageAction: () => upload.promise }, '> first\n>\n> second');
@@ -85,25 +147,30 @@ describe('asynchronous block targets', () => {
         expect(target.text).toBe(before);
     });
 
-    it('does not fall through to text paste when an image lookup outlives its target', async () => {
+    it.each(['reload', 'replace', 'no image', 'move cursor'])('ignores a pending clipboard image after %s', async (action) => {
         const lookup = deferred<string>();
         const clipboardFilePath = vi.fn(() => lookup.promise);
-        const { muya } = boot({ clipboardFilePath });
-        const event = {
-            preventDefault() {},
-            stopPropagation() {},
-            clipboardData: {
-                getData: (format: string) => format === 'text/plain' ? 'stale paste' : '',
-                files: [],
-                items: [],
-            },
-        } as unknown as ClipboardEvent;
-        const done = muya.editor.clipboard.pasteHandler(event);
+        const imageAction = vi.fn(async () => 'assets/stale.png');
+        const { muya, target } = boot({ clipboardFilePath, imageAction });
+        const done = muya.editor.clipboard.pasteHandler(pasteEvent());
         expect(clipboardFilePath).toHaveBeenCalledOnce();
-        muya.setContent('replacement');
-        lookup.resolve('/pending.png');
+        if (action === 'reload') {
+            muya.setContent('replacement');
+        }
+        else if (action === 'move cursor') {
+            const next = muya.editor.scrollPage!.lastContentInDescendant()!;
+            next.setCursor(0, 0, true);
+        }
+        else {
+            muya.replaceContent('original\n\nchanged');
+            expect(muya.isBlockInDocument(target)).toBe(true);
+            target.setCursor(1, 4, true);
+        }
+        lookup.resolve(action === 'no image' ? '' : '/pending.png');
         await done;
-        expect(muya.getMarkdown().trim()).toBe('replacement');
+        const expected = action === 'reload' ? 'replacement' : action === 'move cursor' ? 'original\n\nkeep' : 'original\n\nchanged';
+        expect(muya.getMarkdown().trim()).toBe(expected);
+        expect(imageAction).not.toHaveBeenCalled();
         expect(normalize).not.toHaveBeenCalled();
     });
 
@@ -131,15 +198,184 @@ describe('asynchronous block targets', () => {
         expect(muya.getMarkdown()).not.toContain('stale paste');
     });
 
-    it('discards normalized paste when its target is replaced while normalization waits', async () => {
+    it.each(['read', 'image lookup', 'text lookup', 'normalize'])('leaves a new selection in the same block intact during %s', async (stage) => {
+        const pending = deferred<string>();
+        const imageAction = vi.fn(async () => 'assets/stale.png');
+        const { muya, target } = boot({
+            clipboardText: () => pending.promise,
+            clipboardFilePath: () => stage === 'normalize' ? Promise.resolve('') : pending.promise,
+            imageAction,
+        }, 'ABCDE\n\nkeep');
+        normalize.mockReturnValue(stage === 'normalize' ? pending.promise : Promise.resolve(''));
+        const done = stage === 'read'
+            ? muya.pasteAsPlainText()
+            : muya.editor.clipboard.pasteHandler(pasteEvent(), 'x', '<b>x</b>');
+        if (stage === 'normalize')
+            await vi.waitFor(() => expect(normalize).toHaveBeenCalledOnce());
+        target.setCursor(1, 4, true);
+        expect(muya.getSelectedText()).toBe('BCD');
+        const selection = muya.getSelectionState();
+        const history = muya.getHistory();
+        const change = vi.fn();
+        muya.on('json-change', change);
+        pending.resolve(stage === 'read' ? 'x' : stage === 'image lookup' ? '/pending.png' : '');
+        await done;
+        muya.flush();
+        expect(muya.getMarkdown().trim()).toBe('ABCDE\n\nkeep');
+        expect(muya.getSelectionState()).toEqual(selection);
+        expect(muya.getHistory()).toEqual(history);
+        expect(change).not.toHaveBeenCalled();
+        expect(imageAction).not.toHaveBeenCalled();
+        if (stage !== 'normalize')
+            expect(normalize).not.toHaveBeenCalled();
+    });
+
+    it.each(['read', 'normalize'])('does not overwrite new text at the same offsets during %s', async (stage) => {
+        const pending = deferred<string>();
+        const { muya, target } = boot({ clipboardText: () => pending.promise }, 'ABCDE\n\nkeep');
+        target.setCursor(1, 4, true);
+        normalize.mockReturnValue(stage === 'normalize' ? pending.promise : Promise.resolve(''));
+        const done = stage === 'read' ? muya.pasteAsPlainText() : pastePlainText(muya.editor.clipboard, 'x');
+        muya.transact(() => {
+            target.text = 'A123E';
+            target.update();
+        });
+        target.setCursor(1, 4, true);
+        const revision = muya.editor.jsonState.revision;
+        pending.resolve(stage === 'read' ? 'x' : '');
+        await done;
+        expect(muya.getMarkdown().trim()).toBe('A123E\n\nkeep');
+        expect(muya.getSelectedText()).toBe('123');
+        expect(muya.editor.jsonState.revision).toBe(revision);
+    });
+
+    it('does not redirect an empty image lookup into a later text selection', async () => {
+        const lookup = deferred<string>();
+        const clipboardFilePath = vi.fn(() => lookup.promise);
+        const raw = '![old](assets/old.png)';
+        const markdown = `ABCDE ${raw}`;
+        const { muya, target } = boot({ clipboardFilePath }, markdown);
+        expect(muya.setSelection({
+            kind: SelectionType.IMAGE,
+            path: target.path,
+            range: { start: markdown.indexOf(raw), end: markdown.length },
+            raw,
+        })).toBe(true);
+        const done = muya.editor.clipboard.pasteHandler(pasteEvent());
+        target.setCursor(1, 4, true);
+        lookup.resolve('');
+        await done;
+        expect(clipboardFilePath).toHaveBeenCalledOnce();
+        expect(normalize).not.toHaveBeenCalled();
+        expect(muya.getMarkdown().trim()).toBe(markdown);
+        expect(muya.getSelectedText()).toBe('BCD');
+    });
+
+    it.each(['focus', 'middle', 'unchanged'])('checks the cross-block selection before cutting on a delayed read (%s)', async (action) => {
+        const read = deferred<string>();
+        const { muya, target } = boot({ clipboardText: () => read.promise }, 'ABCDE\n\nmiddle\n\ntail');
+        const last = muya.editor.scrollPage!.lastContentInDescendant()!;
+        const select = (offset: number) => muya.setSelection(createTextSelectionState(
+            { block: target, path: target.path, offset: 1 },
+            { block: last, path: last.path, offset },
+        ));
+        select(2);
+        const done = muya.pasteAsPlainText();
+        if (action === 'focus')
+            select(3);
+        if (action === 'middle') {
+            muya.transact(() => {
+                const middle = target.nextContentInContext()!;
+                middle.text = 'changed';
+                middle.update();
+            });
+            select(2);
+        }
+        const before = muya.getMarkdown().trim();
+        const selection = muya.getSelectionState();
+        normalize.mockResolvedValue('');
+        read.resolve('x');
+        await done;
+        if (action === 'unchanged') {
+            expect(muya.getMarkdown().trim()).toBe('Axil');
+        }
+        else {
+            expect(muya.getMarkdown().trim()).toBe(before);
+            expect(muya.getSelectionState()).toEqual(selection);
+            expect(normalize).not.toHaveBeenCalled();
+        }
+    });
+
+    it.each(['target', 'sibling', 'undo', 'redo'])('discards a clipboard read after %s replacement reuses the block', async (action) => {
+        const read = deferred<string>();
+        const { muya, target } = boot({ clipboardText: () => read.promise });
+        const changed = action === 'sibling' ? 'original\n\nchanged' : 'replacement\n\nkeep';
+        if (action === 'undo' || action === 'redo')
+            muya.replaceContent(changed);
+        if (action === 'redo')
+            muya.undo();
+        target.setCursor(1, 4, true);
+        const done = muya.editor.clipboard.pasteAsPlainText();
+        if (action === 'undo')
+            muya.undo();
+        else if (action === 'redo')
+            muya.redo();
+        else
+            muya.replaceContent(changed);
+        expect(muya.editor.scrollPage!.firstContentInDescendant()).toBe(target);
+        target.setCursor(1, 4, true);
+        const selection = muya.getSelectionState();
+        const revision = muya.editor.jsonState.revision;
+        read.resolve('stale paste');
+        await done;
+        expect(muya.getMarkdown().trim()).toBe(action === 'undo' ? 'original\n\nkeep' : changed);
+        expect(muya.getSelectionState()).toEqual(selection);
+        expect(muya.editor.jsonState.revision).toBe(revision);
+        expect(normalize).not.toHaveBeenCalled();
+    });
+
+    it('allows a delayed paste after an ordinary edit to another paragraph', async () => {
+        const read = deferred<string>();
+        const { muya, target } = boot({ clipboardText: () => read.promise });
+        const done = muya.editor.clipboard.pasteAsPlainText();
+        const next = muya.editor.scrollPage!.lastContentInDescendant()!;
+        muya.transact(() => {
+            next.text += '!';
+        });
+        target.setCursor(target.text.length, target.text.length, true);
+        normalize.mockResolvedValue('');
+        read.resolve(' text');
+        await done;
+        expect(muya.getMarkdown().trim()).toBe('original text\n\nkeep!');
+    });
+
+    it('replaces the original selection when only another paragraph changes during normalization', async () => {
+        const normalized = deferred<string>();
+        normalize.mockReturnValue(normalized.promise);
+        const { muya, target } = boot({}, 'ABCDE\n\nkeep');
+        target.setCursor(1, 4, true);
+        const done = pastePlainText(muya.editor.clipboard, 'x');
+        expect(normalize).toHaveBeenCalledOnce();
+        muya.transact(() => {
+            const next = muya.editor.scrollPage!.lastContentInDescendant()!;
+            next.text += '!';
+        });
+        target.setCursor(1, 4, true);
+        normalized.resolve('');
+        await done;
+        expect(muya.getMarkdown().trim()).toBe('AxE\n\nkeep!');
+    });
+
+    it.each(['replacement', 'original\n\nchanged'])('discards normalization after replacing the document with %j', async (replacement) => {
         const normalized = deferred<string>();
         normalize.mockReturnValue(normalized.promise);
         const { muya } = boot();
         const done = pastePlainText(muya.editor.clipboard, 'stale paste');
         await vi.waitFor(() => expect(normalize).toHaveBeenCalled());
-        muya.replaceContent('replacement');
+        muya.replaceContent(replacement);
+        muya.editor.scrollPage!.firstContentInDescendant()!.setCursor(0, 0, true);
         normalized.resolve('');
         await done;
-        expect(muya.getMarkdown().trim()).toBe('replacement');
+        expect(muya.getMarkdown().trim()).toBe(replacement);
     });
 });
