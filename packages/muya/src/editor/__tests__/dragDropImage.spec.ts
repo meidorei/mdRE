@@ -55,7 +55,7 @@ interface IMockMuya {
         beforeImageDrop?: () => Promise<boolean> | undefined;
         getPathForFile?: (file: File) => string;
     };
-    editor: { inlineEngine: { setImagePreview: (src: string, preview: string) => void } };
+    editor: { documentGeneration: number; inlineEngine: { setImagePreview: (src: string, preview: string) => void } };
 }
 
 // Build a fake outermost anchor block whose `parent.insertBefore/insertAfter`
@@ -105,7 +105,7 @@ function makeMuya(options: IMockMuya['options'] = {}): IMockMuya {
         eventCenter: new EventCenter(),
         domNode,
         options,
-        editor: { inlineEngine: { setImagePreview: vi.fn() } },
+        editor: { documentGeneration: 0, inlineEngine: { setImagePreview: vi.fn() } },
     };
 }
 
@@ -162,7 +162,7 @@ describe('attachDragDropImageHandlers — local image FILE', () => {
         expect(createdBlocks).toEqual([{ text: '![shot.png](assets/my%20shot.png)', insertedBefore: true, insertedAfter: false }]);
     });
 
-    it.each(['declined', 'detached', 'readOnly', 'failed'])('skips imageAction when preflight is %s', async (reason) => {
+    it.each(['declined', 'detached', 'readOnly', 'replaced', 'failed'])('skips imageAction when preflight is %s', async (reason) => {
         let ready!: (allowed: boolean) => void;
         let fail!: (error: Error) => void;
         const imageAction = vi.fn();
@@ -175,6 +175,8 @@ describe('attachDragDropImageHandlers — local image FILE', () => {
         });
         if (reason === 'detached')
             muya.isBlockInDocument = () => false;
+        if (reason === 'replaced')
+            muya.editor.documentGeneration++;
         if (reason === 'readOnly')
             Object.assign(muya, { isReadOnly: true });
         if (reason === 'failed')
@@ -186,7 +188,7 @@ describe('attachDragDropImageHandlers — local image FILE', () => {
         expect(imageAction).not.toHaveBeenCalled();
     });
 
-    it.each(['empty', 'detached', 'readOnly', 'failed'])('discards an imageAction result that becomes %s', async (reason) => {
+    it.each(['empty', 'detached', 'readOnly', 'replaced', 'replacedFailed', 'failed'])('discards an imageAction result that becomes %s', async (reason) => {
         let finish!: (src: string) => void;
         let fail!: (error: Error) => void;
         const muya = dropLocalImage({
@@ -201,15 +203,25 @@ describe('attachDragDropImageHandlers — local image FILE', () => {
         await Promise.resolve();
         if (reason === 'detached')
             muya.isBlockInDocument = () => false;
+        if (reason === 'replaced' || reason === 'replacedFailed')
+            muya.editor.documentGeneration++;
         if (reason === 'readOnly')
             Object.assign(muya, { isReadOnly: true });
-        if (reason === 'failed')
+        if (reason === 'failed' || reason === 'replacedFailed')
             fail(new Error('copy failed'));
         else
             finish(reason === 'empty' ? '' : 'assets/shot.png');
         await Promise.resolve();
         expect(createdBlocks).toHaveLength(0);
         expect(onError).toHaveBeenCalledTimes(reason === 'failed' ? 1 : 0);
+    });
+
+    it('discards a delayed preview for a local file after a document replacement', async () => {
+        const muya = dropLocalImage({ imageAction: async () => 'assets/shot.png' });
+        expect(createdBlocks).toHaveLength(1);
+        muya.editor.documentGeneration++;
+        await flushMicrotasks();
+        expect(muya.editor.inlineEngine.setImagePreview).not.toHaveBeenCalled();
     });
 
     it('inserts a loading placeholder and invokes imageAction with the resolved path', async () => {
@@ -343,6 +355,17 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 describe('attachDragDropImageHandlers — web-link image', () => {
+    it('ignores late web image data even if the anchor survives document replacement', async () => {
+        const muya = makeMuya();
+        const contentDom = makeDropTarget(muya);
+        attachDragDropImageHandlers(muya as unknown as Muya);
+        const dt = webImageDataTransfer('https://example.com/pic.png');
+        muya.domNode.dispatchEvent(dropEvent(contentDom, dt));
+        muya.editor.documentGeneration++;
+        await flushMicrotasks();
+        expect(createdBlocks).toHaveLength(0);
+    });
+
     it('inserts `![](url)` for an image URL dragged from a browser', async () => {
         const muya = makeMuya();
         const contentDom = makeDropTarget(muya);

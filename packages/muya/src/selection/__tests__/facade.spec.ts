@@ -37,6 +37,67 @@ function bootMuya(markdown: string): Muya {
 }
 
 describe('selection facade', () => {
+    it('skips syntax and layout for duplicate caret notifications but refreshes on edits and queries', () => {
+        const muya = bootMuya('hello world\n');
+        const first = muya.editor.scrollPage!.firstContentInDescendant()! as Format;
+        const { selection } = muya.editor;
+        first.setCursor(3, 3);
+        selection.flush();
+        const changed = vi.fn();
+        muya.on('selection-change', changed);
+        const formats = vi.spyOn(first, 'getFormatsInRange');
+        const rects = vi.spyOn(Range.prototype, 'getClientRects');
+        const bounds = vi.spyOn(Range.prototype, 'getBoundingClientRect');
+        try {
+            selection.notify();
+            selection.syncTextSelection();
+            selection.flush();
+            expect(changed).not.toHaveBeenCalled();
+            expect(formats).not.toHaveBeenCalled();
+            expect(rects).not.toHaveBeenCalled();
+            expect(bounds).not.toHaveBeenCalled();
+
+            selection.notify(true);
+            expect(changed).toHaveBeenCalledTimes(1);
+            expect(changed.mock.lastCall?.[0].docChanged).toBe(true);
+            expect(formats).toHaveBeenCalledOnce();
+            expect(rects).toHaveBeenCalled();
+            expect(bounds).toHaveBeenCalled();
+            rects.mockClear();
+            expect(selection.getSelection()?.kind).toBe(SelectionType.TEXT);
+            expect(formats).toHaveBeenCalledTimes(2);
+            expect(rects).toHaveBeenCalled();
+        }
+        finally {
+            formats.mockRestore();
+            rects.mockRestore();
+            bounds.mockRestore();
+        }
+    });
+
+    it('refreshes formats at unchanged backward endpoints when syntax options change', () => {
+        const muya = bootMuya('==highlight==\n');
+        const first = muya.editor.scrollPage!.firstContentInDescendant()!;
+        const { selection } = muya.editor;
+        const endpoint = (offset: number) => ({ offset, block: first, path: first.path });
+        selection.setSelection(createTextSelectionState(endpoint(7), endpoint(3)));
+        const changed = vi.fn();
+        muya.on('selection-change', changed);
+        muya.setOptions({ highlightSyntax: true });
+        selection.notify();
+        expect(changed).toHaveBeenCalledOnce();
+        expect(changed.mock.lastCall?.[0]).toMatchObject({
+            docChanged: false,
+            selection: { context: { direction: SelectionDirection.BACKWARD, formats: [{ type: 'mark' }] } },
+        });
+        selection.notify();
+        expect(changed).toHaveBeenCalledOnce();
+        muya.setOptions({ highlightSyntax: false });
+        selection.notify();
+        expect(changed).toHaveBeenCalledTimes(2);
+        expect(changed.mock.lastCall?.[0].selection.context.formats).toEqual([]);
+    });
+
     it('does not measure the native range for endpoints, selected text or an absent image', () => {
         const muya = bootMuya('前📝后\n');
         const first = muya.editor.scrollPage!.firstContentInDescendant()!;

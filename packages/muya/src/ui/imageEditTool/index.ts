@@ -310,6 +310,11 @@ export class ImageEditTool extends BaseFloat {
         }
 
         const { eventCenter } = this.muya;
+        const { documentGeneration } = this.muya.editor;
+        const targetBlock = this._block;
+        const imageInfo = this._imageInfo;
+        const isCurrent = () => this.status && imageInfo === this._imageInfo && targetBlock === this._block
+            && this._isCurrentTarget(targetBlock, documentGeneration);
         const value = this._state.src;
         const reference = this.container
             ? query<HTMLInputElement>('input.src', this.container)
@@ -318,7 +323,7 @@ export class ImageEditTool extends BaseFloat {
         // Write the chosen suggestion back into the src input. The new value is
         // the directory portion of the current path plus the chosen basename.
         const cb = (item: IImagePathSuggestion) => {
-            if (!reference)
+            if (!reference || !isCurrent())
                 return;
 
             const { text } = item;
@@ -343,9 +348,14 @@ export class ImageEditTool extends BaseFloat {
         // a slower earlier request resolves, drop the stale response.
         const seq = ++this._autoCompleteSeq;
         const list = value ? await this.options.imagePathAutoComplete(value) : [];
-        if (seq !== this._autoCompleteSeq)
+        if (seq !== this._autoCompleteSeq || !isCurrent())
             return;
         eventCenter.emit('muya-image-picker', { reference, list, cb });
+    }
+
+    private _isCurrentTarget(block: Format | null, documentGeneration: number): boolean {
+        return documentGeneration === this.muya.editor.documentGeneration
+            && !this.muya.isReadOnly && this.muya.isBlockInDocument(block);
     }
 
     /**
@@ -402,6 +412,7 @@ export class ImageEditTool extends BaseFloat {
      */
     private async _replaceImageWithUpload(alt: string, src: string, title: string) {
         const targetBlock = this._block;
+        const { documentGeneration } = this.muya.editor;
         if (!targetBlock || this.muya.isReadOnly || !this.muya.isBlockInDocument(targetBlock))
             return;
         // Create unique ID for loading state
@@ -417,7 +428,7 @@ export class ImageEditTool extends BaseFloat {
 
         // Upload image and get new URL
         const uploadedSrc = await this.options.imageAction!({ src, title, alt });
-        if (this.muya.isReadOnly || !this.muya.isBlockInDocument(targetBlock))
+        if (!this._isCurrentTarget(targetBlock, documentGeneration))
             return;
 
         // Store local path mapping if available
@@ -447,6 +458,7 @@ export class ImageEditTool extends BaseFloat {
      * confirm/close never leaves a dangling suggestions dropdown.
      */
     override hide() {
+        this._autoCompleteSeq++;
         const picker = this._getOpenImagePathPicker();
         if (picker)
             picker.hide();
@@ -465,8 +477,10 @@ export class ImageEditTool extends BaseFloat {
         }
 
         const targetBlock = this._block;
+        const imageInfo = this._imageInfo;
+        const { documentGeneration } = this.muya.editor;
         const path = await this.options.imagePathPicker();
-        if (!targetBlock || this.muya.isReadOnly || !this.muya.isBlockInDocument(targetBlock) || targetBlock !== this._block)
+        if (!targetBlock || targetBlock !== this._block || imageInfo !== this._imageInfo || !this._isCurrentTarget(targetBlock, documentGeneration))
             return;
         const { alt, title } = this._state;
         return this._replaceImageAsync({ alt, title, src: path });

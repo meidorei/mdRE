@@ -1,7 +1,7 @@
 import type { ISpecExample } from '../spec/runner';
 // @ts-expect-error commonmark-spec is plain CommonJS without declarations
 import cms from 'commonmark-spec';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CodeSpanScanner } from '../../src/inline/parser/codeSpan';
 import { parseInline } from '../../src/inline/parser/lexer';
 import { stateFromBlockSpans } from '../../src/state/blockSpans';
@@ -10,31 +10,7 @@ import ExportMarkdown from '../../src/state/stateToMarkdown';
 import { rustBackticks, rustBlockSpans, rustContentKey, rustFenceWidth, rustInlineRuns, rustMeasure } from '../../src/utils/rustText';
 import { analyzeText, hashContent, wordCount } from '../../src/utils/text';
 import gfmExamples from '../spec/fixtures/gfm-spec-0.29-gfm.json';
-
-declare const __MUYA_TEXT_WASM__: string;
-
-function original<T>(run: () => T): T {
-    const wasm = __MUYA_TEXT_WASM__;
-    vi.stubGlobal('__MUYA_TEXT_WASM__', undefined);
-    try {
-        return run();
-    }
-    finally {
-        vi.stubGlobal('__MUYA_TEXT_WASM__', wasm);
-    }
-}
-
-function checkRoundTrip(parser: MarkdownToState, writer: ExportMarkdown, input: string, context: string) {
-    const reference = original(() => parser.generate(input));
-    const doc = parser.generate(input);
-    expect(doc, context).toEqual(reference);
-    const saved = writer.generate(doc);
-    expect(saved, context).toBe(original(() => writer.generate(reference)));
-    const reopened = parser.generate(saved);
-    expect(reopened, context).toEqual(reference);
-    expect(original(() => parser.generate(saved)), context).toEqual(reference);
-    expect(writer.generate(reopened), context).toBe(saved);
-}
+import { checkRoundTrip, original } from './reference';
 
 function alertBoundaryInputs(): string[] {
     const inputs: string[] = [];
@@ -352,25 +328,53 @@ describe('editor text operations compiled from Rust', () => {
     it('keeps local reference definitions raw, in source order, including duplicate labels', () => {
         const definitions = [
             '[说明]: ../笔记.md#示例 "标题 📝"',
+            '[logo]: assets/mdre-icon.png \'mdRE\'',
+            '[说明]: ./示例.md \'标题 "A" 📝\'',
+            '[empty]: #here \'\'',
             '[local]: ./docs/page.md',
             '[local]: #second "other"',
             '[remote]: https://example.org/a?q=1&b=2 "Title"',
         ];
         const markdown = definitions.join('\n');
         const spans = rustBlockSpans(markdown)!;
+        expect(spans).toEqual(Uint32Array.of(0, markdown.length, 20));
         expect(stateFromBlockSpans(markdown, spans)).toEqual(definitions.map(text => ({ name: 'paragraph', text })));
         const parser = new MarkdownToState({ githubAlerts: true, footnote: true });
         expect(parser.generate(markdown)).toEqual(original(() => parser.generate(markdown)));
+        checkRoundTrip(parser, new ExportMarkdown(), markdown, 'quoted reference titles');
         for (const text of ['[a]: ../x.md "open', '[a]: ../has spaces.md', '[a]: ../x.md\n    "title"']) {
             expect(rustBlockSpans(text)).toBeUndefined();
             expect(parser.generate(text)).toEqual(original(() => parser.generate(text)));
         }
     });
 
+    it('rejects a stale reference index when the last title becomes ambiguous', () => {
+        const prefix = '[a]: a.md "标题 📝"\n[b]: b.md';
+        const valid = `${prefix} 'abc'`;
+        const spans = rustBlockSpans(valid)?.slice();
+        expect(spans).toBeDefined();
+        const parser = new MarkdownToState();
+        for (const tail of [
+            ' \'abc"',
+            ' "abc\'',
+            ' \'a\'b\'',
+            ' \'a\\b\'',
+            ' \'a\nb\'',
+            ' \'a\tb\'',
+            'x\'abc\'',
+        ]) {
+            const changed = prefix + tail;
+            expect(changed.length).toBe(valid.length);
+            expect(rustBlockSpans(changed), changed).toBeUndefined();
+            expect(stateFromBlockSpans(changed, spans!), changed).toBeUndefined();
+            expect(parser.generate(changed)).toEqual(original(() => parser.generate(changed)));
+        }
+    });
+
     it('falls back for the whole document if any block can depend on syntax options', () => {
         for (const block of [
             '---   ',
-            '1. x',
+            '2. x',
             'IV) item',
             '> [!NOTE]',
             '~~~',
@@ -420,8 +424,8 @@ describe('editor text operations compiled from Rust', () => {
         }
         for (const markdown of [
             '- nested\n  2. continuation',
-            '- nested\n   - too far',
-            '- nested\n\n  - ambiguous blank',
+            '- nested\n      - too far',
+            '- nested\n\n - ambiguous blank',
             '- item\nlazy continuation',
             '> [!TIP]\n> alert',
             '> text\n> > nested',
@@ -576,6 +580,8 @@ describe('editor text operations compiled from Rust', () => {
             '- a\n  - b\n   \n  - c\n- d',
             '-\n\n\n-',
             '- \n  more\n- b',
+            '正文📝\n-\t甲\n\t- 子项\n\t  续行\n-\n  末项\n# 结束',
+            '1. 甲\n   \n   - 📝\n   - 乙\n2. 丙',
             '- a\n  -',
         ]) {
             for (let i = 0; i <= input.length; i++) {
@@ -593,11 +599,28 @@ describe('editor text operations compiled from Rust', () => {
     it('rejects forged empty items, blank separators and adjacent equal delimiters', () => {
         const index = (text: string) => rustBlockSpans(text)!.slice();
         expect(stateFromBlockSpans('- a\n- b', index('- a\n+ b'))).toBeUndefined();
+        expect(stateFromBlockSpans('- a\n\n- b', index('- a\n\n+ b'))).toBeUndefined();
+        expect(stateFromBlockSpans('-\n\n\n-', Uint32Array.of(0, 5, 12, 0, 1, 30, 4, 5, 30))).toBeUndefined();
         expect(stateFromBlockSpans('1. a\n2. b', index('1. a\n2) b'))).toBeUndefined();
         expect(stateFromBlockSpans('- a\nx\n- b', index('- a\n \n- b'))).toBeUndefined();
         expect(stateFromBlockSpans('- a\n+x\n- b', index('- a\n+ \n- b'))).toBeUndefined();
         const nested = '- a\n  - b\n  \n  - c\n- d';
         expect(stateFromBlockSpans(nested.replace('  \n', ' z\n'), index(nested))).toBeUndefined();
+        for (const [source, changed] of [
+            ['- a\n\t\n- b', '- a\nx\n- b'],
+            ['12. a\n\tb', '12. a\n b'],
+            ['- a\n\t- b', '- a\n - b'],
+            ['-\ta\n\tb', '- a\n\tb'],
+            ['-\n  a', '-\n xa'],
+            ['- a\n\n  - b', '- a\nx  - b'],
+            ['-  a\nb\n- c', '-\t a\nb\n- c'],
+            ['- a\n  - b\n  -', '- a\n  -\tb\n  -'],
+            ['- p\n  1. c', '- p\n  2. c'],
+            ['- abc def', '- [x] def'],
+            ['- a b', '- > b'],
+        ]) {
+            expect(stateFromBlockSpans(changed, index(source)), changed).toBeUndefined();
+        }
     });
 
     it('requires an intact child index before accepting a list or table', () => {
@@ -605,6 +628,9 @@ describe('editor text operations compiled from Rust', () => {
             '- first\n- [X] second',
             '- a\n-\n- b',
             '- a\n  - b\n  \n  - c\n- d',
+            '- 甲📝\n\t- 子项\n\t  - 末级\n- 乙',
+            '12.\n\t正文\n\t续行\n13. 末尾',
+            '1. 父项\n   \n   - Child\n2. 结束',
             '1. title\n   - child\n   - item\n2. tail',
             '12. title\n    second\n    - child\n      third\n13. tail',
             '> ## title\n>\n> intro\n>\n> - first\n>   more\n>   - child\n> - second',

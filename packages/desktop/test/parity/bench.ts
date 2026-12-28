@@ -1,5 +1,5 @@
 // Compare the frozen portable builds. Run serially on an idle desktop.
-// tsx test/parity/bench.ts <external dir> <electron.exe> <mdre.exe> [rounds] [refresh Hz]
+// tsx test/parity/bench.ts <external dir> <baseline.exe> <mdre.exe> [rounds] [refresh Hz] [--tauri-baseline]
 import { strict as assert } from 'node:assert'
 import { execFile } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -8,9 +8,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import type { Page } from 'playwright'
 import { openBenchmarkFile, settle, showBenchmarkTabs, tableDocument } from './editor'
+import { sha256 } from './muyaComparison'
 import { startPortable, markWindowsProfile } from './webview'
 
-type Edition = 'electron' | 'tauri'
+type Edition = 'electron' | 'baseline' | 'tauri'
 export interface Measurement {
   round: number
   edition: Edition
@@ -210,7 +211,11 @@ const runWorkload = async(
 }
 
 const main = async() => {
-  const [dir, electron, tauri, runs, rate] = process.argv.slice(2)
+  const args = process.argv.slice(2)
+  const baseline = args.at(-1) === '--tauri-baseline' ? 'baseline' : 'electron'
+  if (baseline === 'baseline') args.pop()
+  assert(args.length >= 3 && args.length <= 5)
+  const [dir, before, tauri, runs, rate] = args
   const refreshHz = Number(rate || 60)
   assert(Number.isFinite(refreshHz) && refreshHz > 0)
   const local = relative(resolve('../..'), dir)
@@ -221,10 +226,15 @@ const main = async() => {
   const root = mkdtempSync(join(dir, 'bench-'))
   const samples: Measurement[] = []
   console.log(root)
+  if (baseline === 'baseline') {
+    assert(isAbsolute(before) && isAbsolute(tauri))
+    const programs = { baseline: sha256(before), tauri: sha256(tauri) }
+    writeFileSync(join(root, 'programs.json'), JSON.stringify(programs, null, 2))
+  }
   for (let round = 0; round < count; round++) {
-    const editions: Edition[] = round % 2 ? ['tauri', 'electron'] : ['electron', 'tauri']
+    const editions: Edition[] = round % 2 ? ['tauri', baseline] : [baseline, 'tauri']
     for (const edition of editions) {
-      const exe = edition === 'electron' ? electron : tauri
+      const exe = edition === 'tauri' ? tauri : before
       if (exe === '-') continue
       assert(isAbsolute(exe))
       const folder = join(root, edition + '-' + round)
@@ -233,12 +243,11 @@ const main = async() => {
       writeFileSync(join(profile, 'preferences.json'), JSON.stringify({
         language: 'zh-CN', openFilesInNewWindow: false, autoSave: false, startUpAction: 'restoreAll'
       }))
-      if (edition === 'tauri') {
-        markWindowsProfile(profile)
-      }
+      const runtime = edition === 'electron' ? 'electron' : 'tauri'
+      if (runtime === 'tauri') markWindowsProfile(profile)
       const data = fixture(folder)
       for (const launch of ['fresh', 'repeat'] as const) {
-        const host = await startPortable(exe, edition, profile)
+        const host = await startPortable(exe, runtime, profile)
         const values: Sample = { startupMs: host.startup, refreshHz }
         const events: Measurement['events'] = {}
         console.log(edition, round, launch, 'ready', host.startup)

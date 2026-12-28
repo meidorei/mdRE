@@ -17,16 +17,14 @@ import { useEditorStore } from '@/store/editor'
 import { usePreferencesStore } from '@/store/preferences'
 
 import { registerSourceViewState, documentViewChanged } from '@/services/documentViewState'
-import {
-  getMarkdownHeadingLines,
-  scrollSourceEditorToLine
-} from '@/util/sourceModeToc'
+import { getMarkdownHeadingLines } from '@/util/sourceModeToc'
 import { storeToRefs } from 'pinia'
 import type CodeMirror from 'codemirror'
 import codeMirror, { setCursorAtFirstLine, setTextDirection } from '../../codeMirror'
 import { wordCount as getWordCount } from '@muyajs/core'
 import { adjustCursor, isWindows } from '../../util'
 import { getSourceExtraKeys } from '../../codeMirror/keybindings'
+import { sourceViewport } from '../../codeMirror/sourceViewport'
 import bus from '../../bus'
 import { oneDarkThemes, railscastsThemes } from '@/config'
 
@@ -52,6 +50,7 @@ const tabId = ref<string | null>(null)
 let resizeObserver: ResizeObserver | undefined
 let resumeResizeFrame: number | undefined
 let releaseViewState: (() => void) | undefined
+let viewport: ReturnType<typeof sourceViewport> | undefined
 
 const {
   theme,
@@ -102,7 +101,7 @@ watch([texMathDollars, texMathGfm, texMathSingleBackslash, texMathDoubleBackslas
 interface SourceSnapshot {
   markdown: string
   wordCount?: ReturnType<typeof getWordCount>
-  headings?: number[]
+  headings?: { limit: number; lines: number[] }
 }
 let snapshot: SourceSnapshot | undefined
 
@@ -148,6 +147,19 @@ const getMarkdownAndCursor = (cm: CodeMirror.Editor, flush = true) => {
   return { cursor: { focus, anchor }, markdown }
 }
 
+const rememberSourceHistory = (cm: CodeMirror.Editor): void => {
+  const id = tabId.value
+  if (!id) return
+  // The outgoing editor has just been flushed. Preserve both its literal
+  // text and the tab's normalized spelling without joining its lines again.
+  const { markdown } = sourceSnapshot(cm)
+  captureSourceHistory(id, {
+    markdown,
+    canonicalMarkdown: editorStore.tabs.find((tab) => tab.id === id)?.markdown ?? markdown,
+    history: cm.getHistory()
+  })
+}
+
 const prepareTabSwitch = () => {
   if (tabId.value && editor.value) {
     const { cursor, markdown: newMarkdown } = getMarkdownAndCursor(editor.value)
@@ -156,11 +168,7 @@ const prepareTabSwitch = () => {
       markdown: newMarkdown,
       muyaIndexCursor: cursor
     })
-    captureSourceHistory(
-      tabId.value,
-      editor.value,
-      editorStore.tabs.find((tab) => tab.id === tabId.value)?.markdown
-    )
+    rememberSourceHistory(editor.value)
     tabId.value = null
   }
 }
@@ -187,6 +195,7 @@ const handleFileChange = (payload: unknown) => {
   // A cross-tab switch must instead commit the outgoing tab's state; the
   // fresh markdown from disk would otherwise overwrite uncommitted edits.
   const isSameTabReload = tabId.value && tabId.value === id
+  const savedAnchor = isSameTabReload ? viewport?.anchor(editor.value) : undefined
   const scrollTargets: Array<{ el: HTMLElement; top: number }> = []
   if (isSameTabReload) {
     const seen = new Set<HTMLElement>()
@@ -215,7 +224,7 @@ const handleFileChange = (payload: unknown) => {
     tabId.value = id
   }
 
-  if (typeof newMarkdown === 'string' && editor.value.getValue() !== newMarkdown) {
+  if (typeof newMarkdown === 'string' && sourceSnapshot(editor.value, !!isSameTabReload).markdown !== newMarkdown) {
     editor.value.setValue(newMarkdown)
   }
   if (!isSameTabReload) restoreSourceHistory(id, editor.value)
@@ -226,7 +235,9 @@ const handleFileChange = (payload: unknown) => {
     editor.value.setSelection(anchor, focus, { scroll: true })
   } else if (scrollTargets.length) {
     const restoreScroll = () => {
+      if (viewDestroyed.value || tabId.value !== id) return
       for (const { el, top } of scrollTargets) el.scrollTop = top
+      if (savedAnchor && editor.value) viewport?.restore(editor.value, savedAnchor)
     }
     restoreScroll()
     nextTick(restoreScroll)
@@ -375,8 +386,13 @@ const saveContent = (cm: CodeMirror.Editor, flush = true) => {
 }
 
 const headingLines = (cm: CodeMirror.Editor): number[] => {
+  const limit = editorStore.listToc.length
+  if (!limit) return []
   const cached = sourceSnapshot(cm)
-  return cached.headings ??= getMarkdownHeadingLines(cached.markdown)
+  if (!cached.headings || cached.headings.limit < limit) {
+    cached.headings = { limit, lines: getMarkdownHeadingLines(cached.markdown, limit) }
+  }
+  return cached.headings.lines
 }
 
 const setActiveHeadingAtLine = (line: number): void => {
@@ -395,12 +411,17 @@ const setActiveHeadingAtLine = (line: number): void => {
 const updateActiveHeadingFromScroll = (): void => {
   const container = sourceCodeContainer.value
   if (!container || !editor.value) return
+  if (!editorStore.listToc.length) {
+    editorStore.SET_ACTIVE_HEADING(null)
+    return
+  }
   const top = container.getBoundingClientRect().top + 80
   const line = editor.value.lineAtHeight(top, 'window')
   setActiveHeadingAtLine(line)
 }
 
 const handleScroll = (): void => {
+  if (editor.value) viewport?.fromContainer(editor.value)
   updateActiveHeadingFromScroll()
   documentViewChanged()
 }
@@ -426,9 +447,7 @@ const handleScrollToHeader = (slug: unknown) => {
   if (index < 0) return
   const line = headingLines(editor.value)[index] ?? -1
   if (line < 0) return
-  // `.source-code` is the scroll container (CodeMirror renders full-height with
-  // viewportMargin: Infinity, so its own scroller never scrolls).
-  scrollSourceEditorToLine(editor.value, line, sourceCodeContainer.value)
+  viewport?.scrollToHeading(editor.value, line)
 }
 
 onMounted(() => {
@@ -442,15 +461,17 @@ onMounted(() => {
   const { markdown, muyaIndexCursor, textDirection } = props
   const container = sourceCodeContainer.value
   if (!container) return
+  viewport = sourceViewport(container, markdown)
   const codeMirrorConfig: Record<string, unknown> = {
     value: markdown,
+    mode: markdownMathMode(),
     lineNumbers: sourceCodeLineNumbers.value,
     autofocus: true,
     lineWrapping: true,
     styleActiveLine: true,
     extraKeys: getSourceExtraKeys(isWindows),
     direction: textDirection,
-    viewportMargin: Infinity
+    ...viewport.options
   }
 
   if (railscastsThemes.includes(theme.value)) {
@@ -470,33 +491,46 @@ onMounted(() => {
   // CodeMirror's line tree relies on object identity and must not be proxied by Vue.
   const codeMirrorInstance = markRaw(codeMirror(container, codeMirrorConfig))
 
-  codeMirrorInstance.setOption('mode', markdownMathMode())
+  viewport.attach(codeMirrorInstance)
 
   codeMirrorInstance.on('contextmenu', (_cm: CodeMirror.Editor, event: Event) => {
     event.preventDefault()
     event.stopPropagation()
   })
 
+  // Restoring literal trailing newlines can call setValue and reset the
+  // caret. Apply the live Muya selection to the final source text.
+  restoreSourceHistory(id, codeMirrorInstance)
   if (isValidMuyaIndexCursor(muyaIndexCursor)) {
     const { anchor, focus } = muyaIndexCursor
-    codeMirrorInstance.setSelection(anchor, focus, { scroll: true })
+    codeMirrorInstance.setSelection(anchor, focus)
   } else {
     setCursorAtFirstLine(codeMirrorInstance)
   }
 
-  restoreSourceHistory(id, codeMirrorInstance)
   editor.value = codeMirrorInstance
   tabId.value = id
   updateSelectionWordCount(codeMirrorInstance)
 
   // Pane resizing rewraps lines without triggering CodeMirror's window-resize listener.
   const wrapper: HTMLElement = codeMirrorInstance.getWrapperElement()
+  const initialWidth = wrapper.clientWidth
+  const needsMeasurement = (): boolean => {
+    if (viewport?.windowed) return true
+    const lines = wrapper.querySelector<HTMLElement>('.CodeMirror-lines')
+    const sizer = wrapper.querySelector<HTMLElement>('.CodeMirror-sizer')
+    if (!lines || !sizer) return true
+    const height = parseFloat(sizer.style.minHeight)
+    return !Number.isFinite(height) || Math.abs(height - lines.offsetHeight) > 1
+  }
   let measuredWidth = 0
+  let measuredHeight = 0
   resizeObserver = new ResizeObserver(([entry], observer) => {
-    const width = entry.contentRect.width
-    if (width <= 0 || width === measuredWidth) return
+    const { width, height } = entry.contentRect
+    if (width <= 0 || (width === measuredWidth && (!viewport?.windowed || height === measuredHeight))) return
     const firstLayout = !measuredWidth
     measuredWidth = width
+    measuredHeight = height
     // Rewrapping changes the observed element's own height. Refresh in this
     // frame, then sample the latest width before the next resize delivery.
     observer.unobserve(wrapper)
@@ -504,19 +538,18 @@ onMounted(() => {
       resumeResizeFrame = undefined
       observer.observe(wrapper)
     })
-    codeMirrorInstance.refresh()
+    // Construction has already painted the initial line set. A refresh
+    // rebuilds every rendered line, even if the first observation is identical.
+    if (!firstLayout || initialWidth !== Math.round(width) || needsMeasurement()) viewport?.refresh(codeMirrorInstance)
     updateActiveHeadingFromScroll()
 
-    // A late font can change line heights without a width change. With all
-    // lines rendered, compare the cached scroll height to the actual lines
-    // once, after the fonts used for the first layout have settled.
+    // A late font can change line heights without a width change. Only a
+    // full-height editor can compare all rendered lines with the line tree.
     if (firstLayout && document.fonts.status === 'loading') {
       void document.fonts.ready.then(() => {
         if (viewDestroyed.value || editor.value !== codeMirrorInstance) return
-        const lines = wrapper.querySelector<HTMLElement>('.CodeMirror-lines')
-        const sizer = wrapper.querySelector<HTMLElement>('.CodeMirror-sizer')
-        if (!lines || !sizer || Math.abs(parseFloat(sizer.style.minHeight) - lines.offsetHeight) <= 1) return
-        codeMirrorInstance.refresh()
+        if (!needsMeasurement()) return
+        viewport?.refresh(codeMirrorInstance)
         updateActiveHeadingFromScroll()
       })
     }
@@ -525,7 +558,13 @@ onMounted(() => {
 
   releaseViewState = registerSourceViewState({
     documentId: () => tabId.value,
-    view: { editor: codeMirrorInstance, container }
+    view: {
+      editor: codeMirrorInstance,
+      container,
+      scrollAnchor: () => viewport?.anchor(codeMirrorInstance),
+      syncScroll: (saved) => viewport?.restore(codeMirrorInstance, saved),
+      markdown: () => sourceSnapshot(codeMirrorInstance).markdown
+    }
   })
   codeMirrorInstance.on('cursorActivity', documentViewChanged)
   listenChange(codeMirrorInstance)
@@ -536,17 +575,14 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   releaseViewState?.()
+  if (editor.value) viewport?.detach(editor.value)
   editor.value?.off('cursorActivity', documentViewChanged)
   if (resumeResizeFrame !== undefined) cancelAnimationFrame(resumeResizeFrame)
   resizeObserver?.disconnect()
   registerSourceView(null)
   if (editor.value) {
     saveContent(editor.value)
-    captureSourceHistory(
-      tabId.value,
-      editor.value,
-      editorStore.tabs.find((tab) => tab.id === tabId.value)?.markdown
-    )
+    rememberSourceHistory(editor.value)
   }
   viewDestroyed.value = true
 
@@ -561,7 +597,7 @@ onBeforeUnmount(() => {
   bus.off('scroll-to-header', handleScrollToHeader)
 
   if (editor.value) {
-    const { cursor, markdown: newMarkdown } = getMarkdownAndCursor(editor.value)
+    const { cursor, markdown: newMarkdown } = getMarkdownAndCursor(editor.value, false)
     bus.emit('file-changed', {
       reason: 'source-handoff',
       id: tabId.value,
@@ -578,12 +614,30 @@ onBeforeUnmount(() => {
   height: 100%;
   box-sizing: border-box;
   overflow: auto;
+  /* CodeMirror and the saved viewport own this offset. A font finishing
+     loading must not independently move Chromium's scroll anchor. */
+  overflow-anchor: none;
 }
 .source-code .CodeMirror {
   height: auto;
   margin: 50px auto;
   max-width: var(--editorAreaWidth);
   background: transparent;
+}
+.source-code.source-windowed .CodeMirror {
+  position: sticky;
+  top: 0;
+  height: 100%;
+  margin: 0 auto;
+}
+.source-code.source-windowed .CodeMirror-lines {
+  /* Keep the original 50px margins within the scrollable document. */
+  padding: 54px 0;
+}
+.source-code.source-windowed::after {
+  content: '';
+  display: block;
+  height: var(--source-scroll-range, 0px);
 }
 .source-code .CodeMirror-gutters {
   border-right: none;

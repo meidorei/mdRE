@@ -12,6 +12,7 @@ import type {
     IListItemState,
     IMathBlockState,
     IOrderListState,
+    IParagraphState,
     ISetextHeadingState,
     ITableState,
     ITaskListItemState,
@@ -51,18 +52,36 @@ function widenMarker(indent: string, marker: string, first: TState, pad: boolean
 
 type TList = IBulletListState | IOrderListState | ITaskListState;
 type TListMeta = TList['meta'];
+type TItem = IListItemState | ITaskListItemState;
+
+interface IListIndent {
+    indent: string;
+    newIndent: string;
+    container: string;
+    contentColumn: number;
+}
+
+interface IItemLayout {
+    column: number;
+    gap: number;
+    paragraphs?: Map<TState, Set<number>>;
+}
 
 interface IListContext {
     meta: TListMeta;
     wideItem: ReturnType<typeof wideMarkerItem>;
+    layouts?: Map<TItem, IItemLayout>;
     lazyEnd?: TState;
+    lazyParagraphs?: Map<TState, Set<number>>;
+    trimmedEnd?: TState;
 }
 
 interface IWrittenList {
     name: (IBulletListState | IOrderListState | ITaskListState)['name'];
     meta: TListMeta;
+    layouts?: Map<TItem, IItemLayout>;
     endsOnLazyLine: boolean;
-    endsOnEmptyItem: boolean;
+    ending: ReturnType<typeof itemEnding>;
 }
 
 function wouldMergeAdjacentLists(previous: TListMeta, meta: TListMeta): boolean {
@@ -80,11 +99,16 @@ function wouldMergeAdjacentLists(previous: TListMeta, meta: TListMeta): boolean 
 // A quoted list may end at a lazy continuation. Adding an explicit "> "
 // there can join two lists or pull a deeply indented sibling into the last
 // item. Keep the continuation at the same column inside the outer quote.
-function quotedListTail(text: string, container: string, item: IListItemState | ITaskListItemState): string {
+function quotedListTail(text: string, layout: IListIndent, item: TItem): string {
+    const { container, newIndent, contentColumn } = layout;
     const last = text.lastIndexOf('\n', text.length - 2) + 1;
     if (!last || !text.startsWith(container, last))
         return text;
-    const line = text.slice(last + container.length);
+    // Dropping "> " moves the tab stops. Recreate only the generated
+    // indent at the original width, leaving the text's own tabs intact.
+    const line = newIndent.includes('\t', container.length) && text.startsWith(newIndent, last)
+        ? ' '.repeat(contentColumn) + text.slice(last + newIndent.length)
+        : text.slice(last + container.length);
     if (!line.trim())
         return text;
     // The outer quote must see a lazy line even if the item also ends
@@ -95,13 +119,16 @@ function quotedListTail(text: string, container: string, item: IListItemState | 
 }
 
 function listContext(state: TList, meta: TListMeta, indent: string, next: TState | undefined, tight: boolean): IListContext {
-    const lazyEnd = indent.endsWith('> ') && next && isAnyListState(next)
+    const continues = next && isAnyListState(next) && wouldMergeAdjacentLists(meta, next.meta);
+    const lazyEnd = indent.endsWith('> ') && continues
         && (next.name === state.name || ('start' in meta && 'start' in next.meta
             && meta.start + state.children.length !== next.meta.start))
-        && wouldMergeAdjacentLists(meta, next.meta)
         ? state.children.at(-1)
         : undefined;
-    return { meta, wideItem: wideMarkerItem(state, next, tight), lazyEnd };
+    // Marked trims the final item only. A task run with the same marker
+    // can still be part of this list in the serialized document.
+    const trimmedEnd = continues && !lazyEnd ? undefined : state.children.at(-1);
+    return { meta, wideItem: wideMarkerItem(state, next, tight), lazyEnd, trimmedEnd };
 }
 
 function needsLazyEnd(context: IListContext, item: TState, column: number): boolean {
@@ -111,10 +138,16 @@ function needsLazyEnd(context: IListContext, item: TState, column: number): bool
     return wideItem?.item === item && wideItem.minimum > column;
 }
 
-function endsOnEmptyItem(list: TList): boolean {
-    const item = list.children.at(-1);
-    return item?.name === 'list-item' && item.children.length === 1
-        && item.children[0].name === 'paragraph' && !item.children[0].text;
+function itemEnding(item: TState | undefined): 'empty' | 'code-blank' | undefined {
+    if (item?.name !== 'list-item' && item?.name !== 'task-list-item')
+        return;
+    const last = item.children.at(-1);
+    if (item.name === 'list-item' && item.children.length === 1 && last?.name === 'paragraph' && !last.text)
+        return 'empty';
+    // The final indented line already separates loose items. An extra LF
+    // would cause Marked to drop this whitespace from the code on reload.
+    if (last?.name === 'code-block' && last.meta.type === 'indented' && /\n[ \t]+$/.test(last.text))
+        return 'code-blank';
 }
 
 // Check the emitted first line. A nested marker, paragraph, indented
@@ -125,11 +158,145 @@ function joinsRule(marker: string, text: string): boolean {
     return marker[0] === '*' && /^(?:[ \t]*\*){2,}[ \t]*(?:\n|$)/.test(text);
 }
 
+function fancyMarker(meta: TListMeta): boolean {
+    return 'delimiter' in meta && (meta.delimiter === '()' || (meta.style ?? 'decimal') !== 'decimal');
+}
+
+function tabParagraph(block: TState | undefined) {
+    const first = block?.name === 'block-quote' && block.meta?.style !== 'fenced' ? block.children[0] : block;
+    return first?.name === 'paragraph' && first.text.includes('\t') && /\n[ \t]*\t/.test(first.text) ? first : undefined;
+}
+
+// Marked expands leading tabs when dedenting an item. A literal one in
+// paragraph text survived because its line fell short of the content column.
+function lazyTabLines(paragraph: IParagraphState, fancy: boolean) {
+    const lines = paragraph.text.split('\n');
+    const lazy = new Set<number>();
+    let width = 0;
+    for (let i = lines.length - 1; i > 0; i--) {
+        const prefix = /^[ \t]*/.exec(lines[i])![0];
+        // A dedented four-space line would be code and end the paragraph
+        // before its lazy successor. Keep such predecessors lazy too.
+        if (!prefix.includes('\t') && !(prefix.length >= 4 && lazy.has(i + 1)))
+            continue;
+        lazy.add(i);
+        const columns = fancy ? prefix.replace(/\t/g, '    ').length : indentationWidth(prefix);
+        width = Math.max(width, columns);
+    }
+    return { width, lazy };
+}
+
+function fixedMarkerGap(item: TItem, meta: TListMeta): boolean {
+    const first = item.children[0];
+    if (!first || startsIndented(first) || (first.name === 'code-block' && first.meta.type === 'indented'))
+        return true;
+    return item.name === 'list-item' && ((first.name === 'paragraph' && /^[^\S\n]*(?:\n|$)/.test(first.text))
+        || joinsTask(item, meta));
+}
+
+function itemLayout(item: TItem, meta: TListMeta, minimum: number, sibling: number): IItemLayout | undefined {
+    const { children } = item;
+    let paragraphs: Map<TState, Set<number>> | undefined;
+    let column = Math.max(minimum, sibling);
+    let gap = 4;
+    for (const block of children) {
+        const paragraph = tabParagraph(block);
+        if (!paragraph)
+            continue;
+        const fancy = fancyMarker(meta);
+        const { width, lazy } = lazyTabLines(paragraph, fancy);
+        (paragraphs ??= new Map()).set(paragraph, lazy);
+        column = Math.max(column, width + 1);
+        // Four spaces after a standard marker prevent a lazy second line.
+        if (block === children[0] && !fancy && lazy.has(1))
+            gap = 3;
+    }
+    if (!column)
+        return;
+    if (fixedMarkerGap(item, meta))
+        gap = 1;
+    const width = item.meta?.orderMarker?.length ?? 1;
+    if (!paragraphs && minimum <= width + gap && sibling <= width + 1)
+        return;
+    return { column, gap, paragraphs };
+}
+
+// A marker needing leading spaces can become a child of a narrower item.
+// Work backwards across adjacent lists, since moving a standalone marker
+// can in turn require extra space on the item before it.
+function planListItems(states: TState[], start: number, end: number, wide: IListContext['wideItem'], padding: number) {
+    let layouts: Map<TItem, IItemLayout> | undefined;
+    let sibling = 0;
+    for (let i = end; i >= start; i--) {
+        const { children, meta } = states[i] as TList;
+        for (let j = children.length - 1; j >= 0; j--) {
+            const item = children[j];
+            const layout = itemLayout(item, meta, wide?.item === item ? wide.minimum : 0, sibling);
+            sibling = 0;
+            if (!layout)
+                continue;
+            (layouts ??= new Map()).set(item, layout);
+            // Existing optional indentation already moves a nested marker.
+            // Only add the missing spaces, after any tab-stop alignment.
+            const width = (item.meta?.orderMarker?.length ?? 1) + layout.gap;
+            if (padding && layout.column > width)
+                layout.column = Math.max(width, layout.column - padding);
+            const leading = layout.column - width;
+            if (leading >= 2 && leading <= 3)
+                sibling = leading + 1;
+        }
+    }
+    return layouts;
+}
+
+// A checkbox on the line after an empty marker is literal text. Putting
+// it on the marker line can turn a paragraph or Setext heading into a task.
+function joinsTask(item: TItem, meta: TListMeta, trimmedEnd?: TState): boolean {
+    const first = item.children[0];
+    if (item.name !== 'list-item' || (first?.name !== 'paragraph' && first?.name !== 'setext-heading'))
+        return false;
+    const match = /^\[[ x]\]([ \t\n]|$)/i.exec(first.text);
+    if (!match)
+        return false;
+    if (match[1] === ' ' || match[1] === '\t')
+        return true;
+    if (first.name !== 'paragraph')
+        return false;
+    // Fancy markers also recognize a checkbox before a line break.
+    return fancyMarker(meta) || (!match[1] && item === trimmedEnd && item.children.length === 1);
+}
+
+function fitItemMarker(state: TItem, context: IListContext, marker: string, indent: string) {
+    const first = state.children[0];
+    const separate = joinsTask(state, context.meta, context.trimmedEnd);
+    // An empty first line always places the body one column past
+    // the marker, even for initials such as "A.".
+    if (separate)
+        marker = `${marker.trimEnd()} `;
+    const wide = context.wideItem?.item === state ? context.wideItem : undefined;
+    const layout = context.layouts?.get(state);
+    if (layout) {
+        const column = Math.max(marker.length, layout.column);
+        const length = Math.min(column, marker.trimEnd().length + layout.gap);
+        if (column - length <= 3) {
+            // Keep leading spaces outside the marker. joinItem must still
+            // see its bullet when checking for a possible thematic break.
+            indent += ' '.repeat(column - length);
+            marker = marker.padEnd(length);
+            context.lazyParagraphs = layout.paragraphs;
+            return { marker, indent, separate };
+        }
+    }
+    if (!separate && wide)
+        ({ marker, indent } = widenMarker(indent, marker, first, wide.pad, wide.minimum));
+    return { marker, indent, separate };
+}
+
 function joinItem(
     item: IListItemState | ITaskListItemState,
     marker: string,
     content: string,
-    layout: { indent: string; newIndent: string; container: string; contentColumn: number },
+    layout: IListIndent,
 ): string {
     const { indent, newIndent, container, contentColumn } = layout;
     const first = item.children[0];
@@ -143,7 +310,10 @@ function joinItem(
     // A tab stop can still put the child marker past the parent's content
     // column. Keep it on its own line so later siblings stay in the item.
     const nested = item.children.length > 1 && isAnyListState(first) && /^[ \t]/.test(text);
-    if (startsIndented(first) || taskUnderline || (!task && (nested || joinsRule(marker, text))))
+    // Marked trims a whitespace-only opening line after the marker. Keep
+    // non-ASCII spaces on the following line, including in indented code.
+    const blank = /^[ \t]*[^\S \t\n][^\S\n]*(?:\n|$)/.test(text);
+    if (startsIndented(first) || taskUnderline || (!task && (nested || blank || joinsRule(marker, text))))
         return `${indent}${task ? marker : marker.trimEnd()}\n${content}`;
 
     // An opening pipe would count the checkbox as an extra table column.
@@ -185,7 +355,11 @@ function isQuotedDelimiter(line: string): boolean {
 
 // An unprefixed line can complete what would otherwise be a Setext
 // underline, a GFM table delimiter or a link reference definition.
-function indentParagraph(text: string, indent: string): string {
+function indentParagraph(state: IParagraphState, indent: string, lists: IListContext[]): string {
+    const { text } = state;
+    const raw = indent && lists.at(-1)?.lazyParagraphs?.get(state);
+    if (raw)
+        return text.split('\n').map((line, i) => raw.has(i) ? line : indent + line).join('\n');
     if (!indent.endsWith('> ') || !text.includes('\n'))
         return indentLines(text, indent);
     const outer = indent.slice(0, -2);
@@ -253,13 +427,23 @@ function looksLikeHeader(states: TState[]) {
         && states.some((block, i) => i > 0 && closesHeader(block));
 }
 
-// Marked trims Unicode whitespace from a list's last item. In a tight
-// parent it remains a separate text token immediately after the marker.
-function trailingMarkerSpace(list: IBulletListState | IOrderListState | ITaskListState, next?: TState): string {
-    if (next?.name !== 'paragraph' || !/^[ \t][^\S\r\n]+$/.test(next.text) || !/[^ \t]/.test(next.text))
+// In a tight item, Marked can emit a nested marker's trimmed Unicode
+// whitespace as a separate token. Outside it, keep paragraphs independent.
+function trailingMarkerSpace(list: TList, next: TState | undefined, indent: string): string {
+    if (next?.name !== 'paragraph')
         return '';
-    const children = list.children.at(-1)?.children;
-    return children?.length === 1 && children[0].name === 'paragraph' && !children[0].text ? next.text : '';
+    const prefix = /^[ \t][^\S\r\n]+(?=\n|$)/.exec(next.text)?.[0];
+    if (!prefix || !/[^ \t]/.test(prefix))
+        return '';
+    let item = list.children.at(-1);
+    let last = item?.children.at(-1);
+    while (last && isAnyListState(last)) {
+        item = last.children.at(-1);
+        last = item?.children.at(-1);
+    }
+    // Only the first line shares the marker. Further lines belong to the
+    // enclosing item, even when the empty marker is several levels deeper.
+    return itemEnding(item) === 'empty' ? indentLines(next.text, indent).slice(indent.length) : '';
 }
 
 // Root text blocks always have a blank line between them. A mixed document
@@ -341,10 +525,12 @@ export default class ExportMarkdown {
     private _convertStatesToMarkdown(
         states: TState[],
         indent = '',
-        listIndent = '',
+        listIndent = this._alignListIndent(indent),
         isTightItem = false,
+        leadingListIndent = listIndent,
     ): string {
         const result: string[] = [];
+        let markerIndent = leadingListIndent;
         const guardHeader = this._frontMatter && !indent && looksLikeHeader(states);
         // helper for CommonMark 264
         let previousList: IWrittenList | undefined;
@@ -355,16 +541,13 @@ export default class ExportMarkdown {
             const joined = adjacentIndent(previousState, state, indent, guardHeader, i);
             const adjacent = joined !== undefined;
             if (isAnyListState(state)) {
-                const trailing = isTightItem ? trailingMarkerSpace(state, states[i + 1]) : '';
+                const trailing = isTightItem ? trailingMarkerSpace(state, states[i + 1], indent) : '';
                 const needsParagraphSeparator = !trailing && this._listNeedsParagraphSeparator(state, previousState, isTightItem);
-                // A leading nested marker shares the parent marker's line.
-                // Extra spaces there would move the parent's content column
-                // past the lines of its following blocks.
-                const padding = i === 0 && states.length > 1 ? '' : listIndent;
-                previousList = this._serializeListBlock(state, result, indent, padding, {
+                previousList = this._serializeListBlock(state, result, indent, markerIndent, {
                     previousList,
+                    layouts: this._listLayouts(states, i, indent, markerIndent, previousList),
                     needsParagraphSeparator,
-                    next: states[i + 1],
+                    next: trailing ? undefined : states[i + 1],
                     isTightItem: isTightItem || adjacent,
                 });
                 if (trailing) {
@@ -372,13 +555,15 @@ export default class ExportMarkdown {
                     result[last] = `${result[last].trimEnd()}${trailing}\n`;
                     state = states[++i];
                     previousList = undefined;
+                    markerIndent = listIndent;
                 }
                 previousState = state;
                 continue;
             }
             previousList = undefined;
+            markerIndent = listIndent;
             if (state.name === 'list-item' || state.name === 'task-list-item') {
-                this._serializeListItemBlock(state, result, indent, listIndent, previousState === undefined);
+                this._serializeListItemBlock(state, result, indent, listIndent, previousState);
             }
             else {
                 const prepared = this._prepareBlockBoundary(state, previousState, isTightItem);
@@ -426,7 +611,7 @@ export default class ExportMarkdown {
                 break;
 
             case 'paragraph':
-                result.push(indentParagraph(state.text, indent), '\n');
+                result.push(indentParagraph(state, indent, this._listType), '\n');
                 break;
 
             case 'thematic-break':
@@ -497,7 +682,7 @@ export default class ExportMarkdown {
         // parser splits it where items switch between plain and task), so a
         // blank line would only make that list loose on the next parse.
         const insertNewLine = previousList
-            ? wouldMergeLists && (previousList.meta.loose || meta.loose)
+            ? wouldMergeLists && previousList.ending !== 'code-blank' && (previousList.meta.loose || meta.loose)
             : blankBefore;
 
         const needsListSeparator = this._fancyLists && wouldMergeLists
@@ -505,19 +690,34 @@ export default class ExportMarkdown {
         // Blank lines cannot preserve independent lists whose markers would merge
         // on reparse. See https://pandoc.org/MANUAL.html#ending-a-list.
         if (needsListSeparator) {
-            this._insertLineBreak(result, indent);
+            if (previousList.ending !== 'code-blank')
+                this._insertLineBreak(result, indent);
             result.push(`${indent}<!-- -->\n`);
         }
 
         // After an empty marker two blank lines end the list instead of
         // adding another item to the same list.
-        if (wouldMergeLists && previousList?.endsOnEmptyItem && previousList.name === state.name && !needsListSeparator) {
+        if (wouldMergeLists && previousList?.ending === 'empty' && previousList.name === state.name && !needsListSeparator) {
             this._insertLineBreak(result, indent);
             this._insertLineBreak(result, indent);
         }
         else if (insertNewLine || needsListSeparator) {
             this._insertLineBreak(result, indent);
         }
+    }
+
+    private _listLayouts(states: TState[], start: number, indent: string, listIndent: string, previous?: IWrittenList) {
+        if (previous)
+            return previous.layouts;
+        let end = start;
+        while (end + 1 < states.length && isAnyListState(states[end + 1]))
+            end++;
+        const next = states[end + 1];
+        const wide = wideMarkerItem(states[end] as TList, next, false);
+        if (!indent)
+            return planListItems(states, start, end, wide, 0);
+        if (wide && next?.name === 'code-block')
+            return planListItems(states, start, end, wide, indentationWidth(listIndent) - indentationWidth(indent));
     }
 
     private _serializeListBlock(
@@ -527,6 +727,7 @@ export default class ExportMarkdown {
         listIndent: string,
         context: {
             previousList?: IWrittenList;
+            layouts?: Map<TItem, IItemLayout>;
             needsParagraphSeparator: boolean;
             next?: TState;
             isTightItem: boolean;
@@ -542,6 +743,7 @@ export default class ExportMarkdown {
         this._separateLists(result, indent, previousList, state, meta, needsParagraphSeparator || !isTightItem);
 
         const list = listContext(state, meta, indent, next, isTightItem);
+        list.layouts = context.layouts;
         this._listType.push(list);
         const tail = isTightItem ? listContinuation(state, next) : undefined;
         const text = endList(this._serializeList(state, indent, listIndent), indent, tail);
@@ -551,7 +753,7 @@ export default class ExportMarkdown {
         // An unprefixed continuation already separates quoted lists. A
         // second separator would insert a visible HTML block on reopening.
         const endsOnLazyLine = !!list.lazyEnd && !text.startsWith(indent, text.lastIndexOf('\n', text.length - 2) + 1);
-        return { name: state.name, meta, endsOnLazyLine, endsOnEmptyItem: endsOnEmptyItem(state) };
+        return { name: state.name, meta, layouts: list.layouts, endsOnLazyLine, ending: itemEnding(state.children.at(-1)) };
     }
 
     // Source markers only hold while the list keeps the items it was parsed
@@ -598,16 +800,16 @@ export default class ExportMarkdown {
         result: string[],
         indent: string,
         listIndent: string,
-        firstItem: boolean,
+        previous: TState | undefined,
     ) {
         const { loose } = this._listType[this._listType.length - 1].meta;
 
-        if (loose)
+        if (loose && itemEnding(previous) !== 'code-blank')
             this._insertLineBreak(result, indent);
 
         // An item of a tight list keeps its direct children blank-line free
         // unless a pair of them genuinely needs a separator.
-        result.push(this._serializeListItem(state, indent + listIndent, !loose, firstItem));
+        result.push(this._serializeListItem(state, listIndent, !loose, previous === undefined));
     }
 
     private _insertLineBreak(result: unknown[], indent: string) {
@@ -751,7 +953,13 @@ export default class ExportMarkdown {
         // Prefix the first line with [^id]: and indent continuation blocks by four spaces.
         const { meta, children } = state;
         const innerIndent = `${indent}    `;
-        const inner = this._convertStatesToMarkdown(children, innerIndent);
+        // The footnote lexer consumes four literal spaces on continuation
+        // lines. A tab can end the note or change a sibling into a child.
+        // Keep this rule local even when the note is itself inside a list.
+        const writer = this._listIndentation === 'tab'
+            ? new ExportMarkdown({ listIndentation: 1, fancyLists: this._fancyLists, frontMatter: this._frontMatter })
+            : this;
+        const inner = writer._convertStatesToMarkdown(children, innerIndent);
         if (!inner)
             return `${indent}[^${meta.identifier}]:\n`;
         // Whitespace after the colon belongs to the marker. Start an indented
@@ -863,7 +1071,7 @@ export default class ExportMarkdown {
         firstItem: boolean,
     ) {
         const context = this._listType[this._listType.length - 1];
-        const { meta: listInfo, wideItem } = context;
+        const { meta: listInfo } = context;
         const marker = 'marker' in listInfo ? listInfo.marker : undefined;
         const isUnorderedList = !!marker;
         const { children, name } = state;
@@ -880,23 +1088,20 @@ export default class ExportMarkdown {
             itemMarker = '- ';
         }
 
-        if (wideItem?.item === state) {
-            const widened = widenMarker(indent, itemMarker, children[0], wideItem.pad, wideItem.minimum);
-            itemMarker = widened.marker;
-            indent = widened.indent;
-        }
-        const layout = this._listItemIndent(indent, itemMarker);
+        const fitted = fitItemMarker(state, context, itemMarker, indent);
+        const { separate } = fitted;
+        itemMarker = fitted.marker;
+        const layout = this._listItemIndent(fitted.indent, itemMarker);
         indent = layout.indent;
         const { newIndent, container, contentColumn } = layout;
 
-        // Additional nesting indentation beyond the parent item’s content column;
-        // CommonMark already permits nesting at that column.
-        let listIndent = '';
-        const { _listIndentation: listIndentation } = this;
-        if (listIndentation === 'dfm')
-            listIndent = ' '.repeat(Math.max(0, 4 - itemMarker.length));
-        else if (listIndentation === 'number')
-            listIndent = ' '.repeat(this._listIndentationCount - 1);
+        const listIndent = this._nestedListIndent(newIndent, itemMarker);
+        // Extra padding on a shared marker line can turn a list into code
+        // or capture later siblings. Tabs can keep the first group on its
+        // own line. After a non-list block the usual preference applies.
+        const leadingIndent = itemMarker.endsWith('    ') || (children.length > 1 && this._listIndentation !== 'tab')
+            ? newIndent
+            : listIndent;
 
         if (name === 'task-list-item')
             itemMarker += state.meta.checked ? '[x] ' : '[ ] ';
@@ -904,9 +1109,11 @@ export default class ExportMarkdown {
         if (!children.length)
             return `${indent}${itemMarker}\n`;
 
-        let content = this._convertStatesToMarkdown(children, newIndent, listIndent, isTightItem);
+        let content = this._convertStatesToMarkdown(children, newIndent, listIndent, isTightItem, leadingIndent);
         if (container && needsLazyEnd(context, state, contentColumn))
-            content = quotedListTail(content, container, state);
+            content = quotedListTail(content, layout, state);
+        if (separate)
+            return `${indent}${itemMarker.trimEnd()}\n${content}`;
         return joinItem(state, itemMarker, content, layout);
     }
 
@@ -925,18 +1132,32 @@ export default class ExportMarkdown {
         return `${preservedMarker || formatListMarker(orderMarker, firstItem ? 'first' : 'continuation')}${' '.repeat(minSpacesAfterMarker(orderMarker, firstText))}`;
     }
 
-    private _listItemIndent(indent: string, itemMarker: string) {
+    private _nestedListIndent(indent: string, marker: string) {
+        if (this._listIndentation === 'dfm')
+            return indent + ' '.repeat(Math.max(0, 4 - marker.length));
+        if (this._listIndentation === 'number')
+            return indent + ' '.repeat(this._listIndentationCount - 1);
+        return this._alignListIndent(indent);
+    }
+
+    private _alignListIndent(indent: string) {
+        if (!indent || this._listIndentation !== 'tab')
+            return indent;
+        const quoteEnd = indent.lastIndexOf('>');
+        if (quoteEnd < 0)
+            return indentToTabStop(indent);
+        const container = `${indent.slice(0, quoteEnd + 1)} `;
+        const startColumn = indentationWidth(container);
+        const prefix = indent.slice(container.length);
+        // Marked restarts tab columns after each "> "; satisfy that origin too.
+        const quotePadding = prefix ? Math.max(0, 2 - startColumn % 4) : 0;
+        return container + indentWithTabs(indentationWidth(prefix, startColumn) + quotePadding, startColumn);
+    }
+
+    private _listItemIndent(indent: string, itemMarker: string): IListIndent {
         const quoteEnd = indent.lastIndexOf('>');
         const container = quoteEnd < 0 ? '' : `${indent.slice(0, quoteEnd + 1)} `;
         const startColumn = indentationWidth(container);
-        if (this._listIndentation === 'tab') {
-            const prefix = indent.slice(container.length);
-            // Marked restarts tab columns after each "> "; satisfy that origin too.
-            const quotePadding = container && prefix ? Math.max(0, 2 - startColumn % 4) : 0;
-            indent = container + (container
-                ? indentWithTabs(indentationWidth(prefix, startColumn) + quotePadding, startColumn)
-                : indentToTabStop(prefix));
-        }
         const contentColumn = indentationWidth(indent + itemMarker) - startColumn;
         const newIndent = this._listIndentation === 'tab'
             ? container + indentWithTabs(contentColumn, startColumn)

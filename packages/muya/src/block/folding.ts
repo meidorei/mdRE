@@ -1,3 +1,4 @@
+import type { Muya } from '../muya';
 import type Parent from './base/parent';
 import type TreeNode from './base/treeNode';
 import type { IFoldableHeading } from './commonMark/atxHeading/foldSection';
@@ -11,6 +12,7 @@ const foldEnds = new WeakMap<IFoldableHeading, TreeNode>();
 const foldedParents = new WeakSet<Parent>();
 // Parent-owned snapshots avoid rescanning siblings for every skipped content block.
 const hiddenBlocksByParent = new WeakMap<Parent, WeakSet<TreeNode>>();
+const pendingVisibility = new WeakMap<Muya, Set<Parent>>();
 
 /** Transient view state tied to an unchanged document structure, independent of markdown and undo. */
 export interface IHeadingFoldState {
@@ -19,10 +21,35 @@ export interface IHeadingFoldState {
     end: number;
 }
 
+/** Coalesce sibling scans during a synchronous rebuild, retaining individual block hooks. */
+export function batchFoldVisibility(root: Parent, update: () => void): void {
+    const { muya } = root;
+    if (pendingVisibility.has(muya))
+        return update();
+
+    const pending = new Set<Parent>();
+    pendingVisibility.set(muya, pending);
+    try {
+        update();
+    }
+    finally {
+        pendingVisibility.delete(muya);
+        for (const parent of pending)
+            updateFoldVisibility(parent);
+    }
+}
+
+// Selection and plugin callbacks may need the current view before a batch ends.
+function flushFoldVisibility(parent: Parent): void {
+    if (pendingVisibility.get(parent.muya)?.delete(parent))
+        updateFoldVisibility(parent);
+}
+
 export function getHeadingFoldState(root: Parent): IHeadingFoldState[] {
     const state: IHeadingFoldState[] = [];
     root.depthFirstTraverse((block) => {
         if (block.isParent() && isFoldableHeading(block) && block.folded && block.parent) {
+            flushFoldVisibility(block.parent);
             state.push({
                 path: block.path,
                 end: block.parent.offset(foldEnds.get(block) ?? block),
@@ -34,15 +61,17 @@ export function getHeadingFoldState(root: Parent): IHeadingFoldState[] {
 
 export function setHeadingFoldState(root: ScrollPage, state: IHeadingFoldState[]): void {
     unfoldAllSections(root);
-    for (const { path, end } of state) {
-        const block = root.queryBlock([...path]);
-        if (!block || !isFoldableHeading(block) || !block.parent)
-            continue;
-        const tail = block.parent.find(end);
-        if (tail)
-            foldEnds.set(block, tail);
-        block.toggleFold(true);
-    }
+    batchFoldVisibility(root, () => {
+        for (const { path, end } of state) {
+            const block = root.queryBlock([...path]);
+            if (!block || !isFoldableHeading(block) || !block.parent)
+                continue;
+            const tail = block.parent.find(end);
+            if (tail)
+                foldEnds.set(block, tail);
+            block.toggleFold(true);
+        }
+    });
 }
 
 /** Recompute direct-child visibility; nested containers own their own folds. */
@@ -50,6 +79,19 @@ export function refreshFoldVisibility(parent: Parent, foldChanged = false): void
     // Ordinary document edits need no sibling scan until a fold has been activated.
     if (!foldChanged && !foldedParents.has(parent))
         return;
+    const pending = pendingVisibility.get(parent.muya);
+    if (pending)
+        pending.add(parent);
+    else
+        updateFoldVisibility(parent);
+}
+
+function updateFoldVisibility(parent: Parent): void {
+    if (parent.children.length === 0) {
+        foldedParents.delete(parent);
+        hiddenBlocksByParent.delete(parent);
+        return;
+    }
     const blocks = [...parent.children.iterator()];
     const indices = new Map(blocks.map((block, index) => [block, index]));
     const hidden = hiddenByFoldedSections(blocks.map((block, index) => {
@@ -91,6 +133,7 @@ function getContainingFoldedHeadings(block: TreeNode): IFoldableHeading[] {
     const containing: IFoldableHeading[] = [];
     let target = block;
     while (target.parent && !target.isScrollPage) {
+        flushFoldVisibility(target.parent);
         if (!foldedParents.has(target.parent)) {
             target = target.parent;
             continue;
@@ -119,10 +162,35 @@ function getContainingFoldedHeadings(block: TreeNode): IFoldableHeading[] {
     return containing;
 }
 
+/** Only a newly folded section containing a selection endpoint can displace the caret. */
+export function foldHidesBlock(heading: Parent, block: TreeNode): boolean {
+    const { parent } = heading;
+    if (parent && pendingVisibility.get(heading.muya)?.has(parent) && isFoldableHeading(heading)) {
+        // A restore starts unfolded. Check the captured range before forcing a
+        // full sibling refresh; current heading levels may shorten this range.
+        const end = foldEnds.get(heading);
+        if (end?.parent === parent) {
+            let target = block;
+            while (target.parent && target.parent !== parent && !target.isScrollPage)
+                target = target.parent;
+            if (target.parent !== parent || target === heading || end === heading)
+                return false;
+            for (let sibling = heading.next; sibling; sibling = sibling.next) {
+                if (sibling === target)
+                    break;
+                if (sibling === end)
+                    return false;
+            }
+        }
+    }
+    return isHiddenByFold(block);
+}
+
 /** Includes enclosing containers and the captured boundaries of folded sections. */
 export function isHiddenByFold(block: TreeNode): boolean {
     let target = block;
     while (target.parent && !target.isScrollPage) {
+        flushFoldVisibility(target.parent);
         if (hiddenBlocksByParent.get(target.parent)?.has(target))
             return true;
         target = target.parent;
@@ -140,8 +208,10 @@ export function revealBlock(block: TreeNode): void {
 
 /** Find-in-document exposes all content, including sections without a match. */
 export function unfoldAllSections(root: Parent): void {
-    root.depthFirstTraverse((block) => {
-        if (isFoldableHeading(block) && block.folded)
-            block.toggleFold(false);
+    batchFoldVisibility(root, () => {
+        root.depthFirstTraverse((block) => {
+            if (isFoldableHeading(block) && block.folded)
+                block.toggleFold(false);
+        });
     });
 }

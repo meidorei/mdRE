@@ -12,7 +12,7 @@ pub(super) enum Section<'a> {
     IndentedCode,
     References,
     Html(&'a str),
-    Rule,
+    SingleLine(usize),
 }
 
 fn indented(line: &str) -> bool {
@@ -27,11 +27,15 @@ fn reference(line: &str) -> bool {
         return false;
     };
     let path = if let Some((path, title)) = target.split_once(' ') {
-        // Titles on another line, escapes and other delimiters need the lexer.
-        let Some(title) = title.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
+        // Only a matching ASCII quote can close a one-line title.
+        // Leave escapes and parenthesized titles to the full lexer.
+        let Some(quote @ ('"' | '\'')) = title.chars().next() else {
             return false;
         };
-        if title.contains(['"', '\\']) {
+        let Some(title) = title[1..].strip_suffix(quote) else {
+            return false;
+        };
+        if title.contains([quote, '\\']) {
             return false;
         }
         path
@@ -49,9 +53,17 @@ fn reference(line: &str) -> bool {
             .all(|c| c.is_alphanumeric() || ".-_/+%?&=#~:".contains(c))
 }
 
+// Editors use an isolated "<!-- -->" to separate runs of the same list.
+// Keep the complete comment verbatim and leave ambiguous closers to Marked.
+fn comment(line: &str) -> bool {
+    line.strip_prefix("<!--")
+        .and_then(|s| s.strip_suffix("-->"))
+        .is_some_and(|s| !s.contains(['<', '>']) && !s.contains("--") && !s.ends_with('-'))
+}
+
 fn html_tag(line: &str) -> Option<&str> {
     // Only the CommonMark type 6 tags below end unconditionally at the
-    // next blank line. Leave raw tags, comments and isolated images alone.
+    // next blank line. Leave raw tags and isolated images alone.
     let rest = line.strip_prefix('<')?;
     let end = rest.find([' ', '>'])?;
     let tag = &rest[..end];
@@ -101,8 +113,9 @@ pub(super) fn opening(line: &str) -> Option<Section<'_>> {
     match line.as_bytes().first()? {
         b' ' if indented(line) => Some(Section::IndentedCode),
         b'[' if reference(line) => Some(Section::References),
+        b'<' if comment(line) => Some(Section::SingleLine(HTML)),
         b'<' => html_tag(line).map(Section::Html),
-        b' ' | b'-' | b'_' | b'*' if spaced_rule(line) => Some(Section::Rule),
+        b' ' | b'-' | b'_' | b'*' if spaced_rule(line) => Some(Section::SingleLine(RULE)),
         _ => None,
     }
 }
@@ -115,11 +128,11 @@ impl<'a> Section<'a> {
     ) -> Option<[usize; 3]> {
         let mut last = first;
         let kind = match self {
-            Self::Rule => {
+            Self::SingleLine(kind) => {
                 if lines.peek().is_some_and(|next| !next.text.is_empty()) {
                     return None;
                 }
-                RULE
+                kind
             }
             Self::IndentedCode => {
                 loop {
@@ -180,7 +193,13 @@ mod tests {
                 "[说明]: ../笔记.md#示例 \"标题 📝\"\n[b]: ./file.md",
                 REFERENCES,
             ),
+            (
+                "[logo]: assets/mdre-icon.png 'mdRE 📝'\n[b]: #here ''",
+                REFERENCES,
+            ),
             ("<div>\n**hello**\n</div>", HTML),
+            ("<!-- -->", HTML),
+            ("<!-- 保留📝 -->", HTML),
             ("  * *   *", RULE),
         ] {
             assert_eq!(
@@ -194,9 +213,17 @@ mod tests {
             "[a]: https://example.org\n  \"title\"",
             "[a]: ../note.md \"incomplete",
             "[a]: ../note.md \"escaped\\\"title\"",
+            "[a]: ../note.md '",
+            "[a]: ../note.md 'mismatch\"",
+            "[a]: ../note.md 'escaped\\'title'",
+            "[a]: ../note.md 'first\nsecond'",
+            "[a]: ../note.md 'ok'\n[b]: ./path.md 'open",
             "[a]: ../has spaces.md",
             "[^a]: https://example.org",
             "<div>\n\n</div>",
+            "<!-- incomplete",
+            "<!-- one --> <!-- two -->",
+            "<!-- separator -->\n- list",
             "<pre>\nabc\n</pre>",
             "  - - x",
         ] {

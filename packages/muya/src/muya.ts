@@ -418,6 +418,7 @@ export class Muya {
         if (typeof options.readOnly === 'boolean')
             this.setReadOnly(options.readOnly);
         Object.assign(this.options, options);
+        this.editor.inlineEngine.invalidateChangedFeatures();
 
         if ('spellcheckEnabled' in options)
             this.domNode.setAttribute('spellcheck', options.spellcheckEnabled ? 'true' : 'false');

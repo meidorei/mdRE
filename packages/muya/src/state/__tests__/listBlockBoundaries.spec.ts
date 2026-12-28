@@ -17,6 +17,61 @@ function serialize(states: TState[]) {
 }
 
 describe('list block boundaries', () => {
+    it.each(['- a', '- [x] a', '1. a'])('preserves a tight item with a literal CR before a thematic break after %s', (first) => {
+        const input = `${first}\r\n---\r\n# next\r\n`;
+        const initial = parse(input);
+        expect(initial[0]).toMatchObject({
+            meta: { loose: false },
+            children: [{ children: [{ name: 'paragraph', text: 'a\r' }, { name: 'thematic-break' }] }],
+        });
+        for (const listIndentation of [1, 'tab']) {
+            const writer = new ExportMarkdown({ listIndentation });
+            const saved = writer.generate(initial);
+            const reopened = parse(saved);
+            expect(reopened, saved).toEqual(initial);
+            expect(writer.generate(reopened)).toBe(saved);
+        }
+    });
+
+    it.each([
+        ['-\n\n \u00A0\n  text', ' \u00A0\n  text'],
+        ['-\n\n \u3000\n- tail', ' \u3000'],
+        ['1. -\n\n \u00A0\n  text', ' \u00A0\n  text'],
+    ])('keeps an independent whitespace paragraph after an empty item in %j', (markdown, text) => {
+        const original = parse(markdown);
+        expect(original[1]).toEqual({ name: 'paragraph', text });
+        for (const listIndentation of [1, 2, 3, 4, 'dfm', 'tab']) {
+            const writer = new ExportMarkdown({ listIndentation });
+            const saved = writer.generate(original);
+            const reopened = parse(saved);
+            expect(reopened, saved).toEqual(original);
+            expect(writer.generate(reopened)).toBe(saved);
+        }
+    });
+
+    it.each([
+        '-\n  \u00A0\n  x',
+        '-\n  \u3000\n  ---',
+        '-\n      \u00A0\n    [a](url)',
+        '- 写📝\n  *\t\t中📝\n\t* \u00A0\n  2. more',
+        '- \n  -  -one\n  -  \u3000\n1. tail',
+        '-    - child\n\n  parent',
+        '-    - child\n     - sibling\n\n    code',
+        '1.    - child\n\n     code',
+        '+ \n  1. a\n    - b\n  1. c',
+        '> + \n>   * > quote\n>     - body\n>   * [x] t\n> + next',
+        '007) \n\t +\t行末\n     + [x]\n\n# 📝\n',
+    ])('preserves list content and sibling blocks after adjusting marker spacing in %j', (markdown) => {
+        const initial = parse(markdown);
+        for (const listIndentation of [1, 2, 3, 4, 'dfm', 'tab']) {
+            const writer = new ExportMarkdown({ listIndentation });
+            const saved = writer.generate(initial);
+            const reopened = parse(saved);
+            expect(reopened, saved).toEqual(initial);
+            expect(writer.generate(reopened)).toBe(saved);
+        }
+    });
+
     it.each([
         ['commonmark 321 / gfm 301', '- a\n  > b\n  ```\n  c\n  ```\n- d\n'],
         ['quote followed by heading', '- a\n  > b\n  ## c\n- d\n'],
@@ -210,6 +265,205 @@ describe('list block boundaries', () => {
             expect(parse(written), source).toEqual(initial);
             expect(writer.generate(parse(written)), source).toBe(written);
         }
+    });
+
+    it.each([
+        [1, '  '],
+        [2, '   '],
+        [3, '    '],
+        [4, '     '],
+        ['dfm', '    '],
+        ['tab', '\t'],
+    ] as const)('applies indent %s again after the leading group of nested lists', (listIndentation, padding) => {
+        const initial = parse('- 1. a\n  + b\n\n  text\n\n     - c\n');
+        const writer = new ExportMarkdown({ listIndentation });
+        const leading = listIndentation === 'tab' ? '-\n\t1. a\n\t+ b' : '- 1. a\n  + b';
+        const saved = writer.generate(initial);
+        expect(saved).toBe(`${leading}\n\n  text\n\n${padding}- c\n`);
+        expect(parse(saved)).toEqual(initial);
+        expect(writer.generate(parse(saved))).toBe(saved);
+    });
+
+    it.each([1, 2, 3, 4, 'dfm', 'tab'])('retains literal tabs on lazy item lines at indent %s', (listIndentation) => {
+        const writer = new ExportMarkdown({ listIndentation });
+        for (const [source, text] of [
+            ['1.   正文\n\t- 子项\n1. tail\n', '正文\n\t- 子项'],
+            ['123.\n     [x] literal\n\tmore\n', '[x] literal\n\tmore'],
+            ['1.   body\n\tfoo\n    next\n\tbar\n', 'body\n\tfoo\n    next\n\tbar'],
+            ['1.   first\n\tfoo\n\n     second\n\tbar\n', 'first\n\tfoo'],
+            ['12.  [x] done\n\t正文\n12. tail\n', 'done\n\t正文'],
+            ['007) [ ] todo\n \t- text\n     - child\n007) tail\n', 'todo\n \t- text'],
+            ['123456789. parent\n\tone\n\t\ttwo\n', 'parent\n\tone\n\t\ttwo'],
+            ['1.   parent\n\t- one\n      body\n\t- two\n', 'parent\n\t- one\n body\n\t- two'],
+            ['1.   parent\n\t- text\n\n    code\n', 'parent\n\t- text'],
+        ]) {
+            const before = parse(source);
+            const list = before[0];
+            if (list.name !== 'order-list' && list.name !== 'task-list')
+                throw new Error('Missing list');
+            expect(list.children[0].children[0]).toEqual({ name: 'paragraph', text });
+            const saved = writer.generate(before);
+            const reopened = parse(saved);
+            expect(reopened, source).toEqual(before);
+            expect(writer.generate(reopened), source).toBe(saved);
+        }
+    });
+
+    it.each([1, 2, 3, 4, 'dfm', 'tab'])('keeps a wide lazy item beside a narrow item at indent %s', (listIndentation) => {
+        const writer = new ExportMarkdown({ listIndentation });
+        for (const source of [
+            '-\tfirst\n  1.   sibling\n\t  text\n  1. next\n- tail\n',
+            '-\tfirst\n   12.   sibling\n\t\ttext\n   12. next\n- tail\n',
+            '-\tfirst\n   -   sibling\n\t  text\n   - next\n- tail\n',
+            '-\tfirst\n  1.\n     [x] literal\n\tmore\n',
+            '  -\n   12.   next\n\t\tfoo\n',
+            '  -\n    [x] literal\n   12.   next\n\t\tfoo\n',
+            '  -\n     body\n   12.   next\n\t\tfoo\n',
+            ' -     first\n  +     second\n   12.   third\n\t\tfoo\n',
+        ]) {
+            const before = parse(source);
+            const saved = writer.generate(before);
+            expect(saved).toContain('\n\t');
+            const reopened = parse(saved);
+            expect(reopened, source).toEqual(before);
+            expect(writer.generate(reopened), source).toBe(saved);
+        }
+    });
+
+    it.each([1, 2, 3, 4, 'dfm', 'tab'])('keeps sibling code outside wide items at indent %s', (listIndentation) => {
+        const writer = new ExportMarkdown({ listIndentation });
+        for (const source of [
+            '-  a\n  -    b\n\n      c\n',
+            '-  a\n  1.    b\n\n       c\n',
+            '-  a\n  -    [x] b\n\n      c\n',
+            ' -     first\n  -     second\n   -    third\n\n       code\n',
+        ]) {
+            const before = parse(source);
+            expect(before.at(-1)).toMatchObject({ name: 'code-block', meta: { type: 'indented' } });
+            const saved = writer.generate(before);
+            const reopened = parse(saved);
+            expect(reopened, source).toEqual(before);
+            expect(writer.generate(reopened), source).toBe(saved);
+        }
+    });
+
+    it.each(['-', '*'])('keeps an offset %s marker and indented code from forming a rule', (marker) => {
+        const source = `   ${marker}\n         ${marker.repeat(2)}\n\n    code\n`;
+        const original = parse(source);
+        expect(original).toMatchObject([
+            { name: 'bullet-list', children: [{ children: [{ name: 'code-block', text: marker.repeat(2) }] }] },
+            { name: 'code-block', text: 'code' },
+        ]);
+        for (const listIndentation of [1, 2, 3, 4, 'dfm', 'tab']) {
+            const writer = new ExportMarkdown({ listIndentation });
+            const saved = writer.generate(original);
+            const reopened = parse(saved);
+            expect(reopened, saved).toEqual(original);
+            expect(writer.generate(reopened)).toBe(saved);
+        }
+    });
+
+    it.each([1, 2, 3, 4, 'dfm', 'tab'])('counts nested marker padding only once at indent %s', (listIndentation) => {
+        const writer = new ExportMarkdown({ listIndentation });
+        for (const source of [
+            '- parent\n    -  first\n     -    second\n        code\n- tail\n',
+            '1. parent\n      -    child\n         code\n1. tail\n',
+        ]) {
+            const before = parse(source);
+            const saved = writer.generate(before);
+            const reopened = parse(saved);
+            expect(reopened, source).toEqual(before);
+            expect(writer.generate(reopened), source).toBe(saved);
+        }
+    });
+
+    it.each([
+        '1.   > quote\n\t- text\n1. tail\n',
+        '1.   > quote\n\t- text\n     > next\n1. tail\n',
+        'a.    body\n \t- text\nb. tail\n',
+        '1.   body\n\t- text\n\n     ~~~\n     \t- code\n     ~~~\n1. tail\n',
+    ])('keeps literal tab continuations distinct from container indentation in %j', (source) => {
+        const reader = new MarkdownToState({ fancyLists: true });
+        const writer = new ExportMarkdown({ fancyLists: true });
+        const initial = reader.generate(source);
+        const saved = writer.generate(initial);
+        expect(saved).toContain('\t- text\n');
+        const reopened = reader.generate(saved);
+        expect(reopened).toEqual(initial);
+        expect(writer.generate(reopened)).toBe(saved);
+    });
+
+    it.each([
+        ['1.  item\n\t- child\n', '1. item\n   - child\n'],
+        ['- parent\n  1.   nested\n  \t  body\n  1. tail\n', '- parent\n  1. nested\n         body\n  1. tail\n'],
+        ['1.   first\n     a\tb\n', '1. first\n   a\tb\n'],
+    ])('normalizes structural indentation and retains inline tabs in %j', (source, expected) => {
+        const initial = parse(source);
+        const saved = serialize(initial);
+        expect(saved).toBe(expected);
+        expect(parse(saved)).toEqual(initial);
+        expect(serialize(parse(saved))).toBe(saved);
+    });
+
+    it.each([
+        '-\n  [x] literal\n',
+        '1.\n   [ ]\n',
+        '+\n  [X]\t正文📝\n',
+        '*\n  [ ] \n  continuation\n',
+        '-\n  [x] title\n  -----\n',
+        '> -\n>   [ ] quoted\n',
+        'A.\n   [X] literal\n',
+        '(i)\n    [x]\n    more\n',
+    ])('keeps a literal checkbox off the list marker line in %j', (source) => {
+        const reader = new MarkdownToState({ fancyLists: true });
+        const writer = new ExportMarkdown({ fancyLists: true });
+        const initial = reader.generate(source);
+        const list = initial[0].name === 'block-quote' ? initial[0].children[0] : initial[0];
+        expect(list).toMatchObject({
+            children: [{ name: 'list-item', children: [{ text: expect.stringMatching(/^\[[ x]\]/i) }] }],
+        });
+        const saved = writer.generate(initial);
+        expect(saved).toBe(source);
+        const reopened = reader.generate(saved);
+        expect(reopened).toEqual(initial);
+        expect(writer.generate(reopened)).toBe(saved);
+    });
+
+    it.each([1, 2, 3, 4, 'dfm', 'tab'])('keeps plain and task children distinct at indent %s', (listIndentation) => {
+        const source = '- parent\n  - [ ] task\n  -\n    [X] literal\n  - [x] done\n- tail\n';
+        const initial = parse(source);
+        const writer = new ExportMarkdown({ listIndentation });
+        const saved = writer.generate(initial);
+        expect(saved).toContain('- [ ] task\n');
+        expect(saved).toContain('- [x] done\n');
+        expect(saved).not.toContain('- [X] literal');
+        const reopened = parse(saved);
+        expect(reopened).toEqual(initial);
+        expect(writer.generate(reopened)).toBe(saved);
+    });
+
+    it.each([
+        '- [x](link)\n',
+        '- [X]word\n',
+        '- [ ]\n  next\n',
+        '- parent\n  - [x]\n  - next\n- tail\n',
+        '- parent\n  - [x]\n  - [ ] task\n- tail\n',
+        '- [x] [x] actual task\n',
+        '- [ ] [X] another task\n',
+    ])('does not split an existing marker in %j', (source) => {
+        expect(serialize(parse(source))).toBe(source);
+    });
+
+    it('keeps a non-final checkbox literal on the first line after an alert', () => {
+        const source = '> [!TIP]\n> 1) [x]\n> 1) [ ] task\n';
+        const reader = new MarkdownToState({ githubAlerts: true });
+        const initial = reader.generate(source);
+        expect(initial[0]).toMatchObject({
+            name: 'github-alert',
+            children: [{ name: 'order-list' }, { name: 'task-list' }],
+        });
+        expect(serialize(initial)).toBe(source);
+        expect(reader.generate(serialize(initial))).toEqual(initial);
     });
 
     it.each([

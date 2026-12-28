@@ -68,11 +68,14 @@ export async function insertImageSrc(
     }
 
     const id = `loading-${getUniqueId()}`;
+    const { documentGeneration } = clipboard.muya.editor;
     const placeholderText = insertImageText(anchorBlock, src, id);
+    if (!placeholderText)
+        return;
 
     let finalSrc = src;
     const resolved = await imageAction({ src, alt: '', title: '' });
-    if (clipboard.muya.isReadOnly || !clipboard.muya.isBlockInDocument(anchorBlock))
+    if (!clipboard.isCurrentTarget(anchorBlock, documentGeneration))
         return;
     if (resolved)
         finalSrc = resolved;
@@ -183,11 +186,12 @@ export async function replaceImageAt(
     }
 
     const id = `loading-${getUniqueId()}`;
+    const { documentGeneration } = clipboard.muya.editor;
     const placeholderText = spliceImageText(block, range, src, id);
 
     let finalSrc = src;
     const resolved = await imageAction({ src, alt: '', title: '' });
-    if (clipboard.muya.isReadOnly || !clipboard.muya.isBlockInDocument(block))
+    if (!clipboard.isCurrentTarget(block, documentGeneration))
         return;
     if (resolved)
         finalSrc = resolved;

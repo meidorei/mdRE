@@ -8,8 +8,8 @@ export class LinkedList<T extends ILinkedNode> {
 
     length: number = 0;
 
-    // Resolving a caret and its block path repeatedly asks for the same
-    // sibling, or the next one. Cache only that position until a mutation.
+    // Caret and section-boundary lookups usually ask for nearby siblings.
+    // Cache only the last position until a mutation.
     private _last?: { node: T; index: number };
 
     * iterator(curNode = this.head, length = this.length) {
@@ -23,6 +23,10 @@ export class LinkedList<T extends ILinkedNode> {
     }
 
     append(...nodes: T[]) {
+        this.appendMany(nodes);
+    }
+
+    appendMany(nodes: readonly T[]) {
         for (const node of nodes)
             this.insertBefore(node);
     }
@@ -68,10 +72,21 @@ export class LinkedList<T extends ILinkedNode> {
         const last = this._last;
         if (last?.node === node)
             return last.index;
-        if (last && (last.node.next === node || last.node.prev === node)) {
-            const index = last.index + (last.node.next === node ? 1 : -1);
-            this._last = { node, index };
-            return index;
+        if (last) {
+            // Heading snapshots alternate between each heading and its tail.
+            // Restarting at the head for each non-adjacent tail is quadratic.
+            let next = last.node.next;
+            let prev = last.node.prev;
+            for (let distance = 1; distance < this.length && (next || prev); distance++) {
+                if (next === node || prev === node) {
+                    const index = last.index + (next === node ? distance : -distance);
+                    this._last = { node, index };
+                    return index;
+                }
+                next = next?.next ?? null;
+                prev = prev?.prev ?? null;
+            }
+            return -1;
         }
 
         let current = this.head;

@@ -20,29 +20,21 @@ export const applyReadOnly = (value: boolean): void => {
 
 interface SourceHistoryView {
   getValue: () => string
-  getHistory: () => unknown
   setHistory: (history: unknown) => void
   setValue: (value: string) => void
   clearHistory: () => void
 }
 
-const sourceHistory = new Map<
-  string,
-  { markdown: string; canonicalMarkdown: string; history: unknown }
->()
+interface SourceHistorySnapshot {
+  markdown: string
+  canonicalMarkdown: string
+  history: unknown
+}
 
-export const captureSourceHistory = (
-  id: string | null,
-  view: SourceHistoryView,
-  canonicalMarkdown?: string
-): void => {
-  if (!id) return
-  const markdown = view.getValue()
-  sourceHistory.set(id, {
-    markdown,
-    canonicalMarkdown: canonicalMarkdown ?? markdown,
-    history: view.getHistory()
-  })
+const sourceHistory = new Map<string, SourceHistorySnapshot>()
+
+export const captureSourceHistory = (id: string, snapshot: SourceHistorySnapshot): void => {
+  sourceHistory.set(id, snapshot)
 }
 
 export const restoreSourceHistory = (id: string, view: SourceHistoryView): void => {

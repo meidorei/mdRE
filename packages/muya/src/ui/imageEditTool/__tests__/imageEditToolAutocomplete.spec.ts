@@ -14,11 +14,9 @@ import EventCenter from '../../../event';
 // tree — the src input render path only needs i18n + the muya-image-selector
 // payload.
 
-function makeFakeMuya(imagePathAutoComplete?: (src: string) => Promise<unknown[]>): {
-    muya: Muya;
-    eventCenter: EventCenter;
-} {
+function makeFakeMuya(imagePathAutoComplete?: (src: string) => Promise<unknown[]>) {
     const eventCenter = new EventCenter();
+    const editor = { documentGeneration: 0, inlineEngine: { setImagePreview: vi.fn() } };
     const editorDomNode = document.createElement('div');
     const editorWrapper = document.createElement('div');
     editorWrapper.appendChild(editorDomNode);
@@ -27,12 +25,14 @@ function makeFakeMuya(imagePathAutoComplete?: (src: string) => Promise<unknown[]
     const muya = {
         domNode: editorDomNode,
         eventCenter,
+        editor,
+        isBlockInDocument: () => true,
         i18n: { t: (s: string) => s },
         ui: { shownFloat: new Set() },
         options: { imagePathAutoComplete },
     } as unknown as Muya;
 
-    return { muya, eventCenter };
+    return { muya, eventCenter, editor };
 }
 
 function stubReference(): HTMLElement {
@@ -44,11 +44,13 @@ function stubReference(): HTMLElement {
 }
 
 function openTool(eventCenter: EventCenter, src: string) {
+    const block = { replaceImage: vi.fn() };
     eventCenter.emit('muya-image-selector', {
-        block: { replaceImage: vi.fn() },
+        block,
         reference: stubReference(),
         imageInfo: { imageId: 'id', token: { attrs: { src, alt: '', title: '' } } },
     });
+    return block;
 }
 
 async function nextTick() {
@@ -88,9 +90,61 @@ describe('imageEditTool — imagePathAutoComplete wiring', () => {
 
         expect(autocomplete).toHaveBeenCalledWith('/some/dir/ph');
         expect(pickerEvents.length).toBe(1);
-        const payload = pickerEvents[0] as { list: unknown[]; reference: HTMLElement };
+        const payload = pickerEvents[0] as { list: unknown[]; reference: HTMLElement; cb: (item: { text: string }) => void };
         expect(payload.list).toEqual(suggestions);
         expect(payload.reference).toBe(input);
+        input.value = '/edited/dir/ph';
+        payload.cb(suggestions[0]);
+        expect(input.value).toBe('/edited/dir/photo.png');
+    });
+
+    it('does not open a pending suggestion list or apply a previous suggestion in a new document', async () => {
+        const autocomplete = vi.fn().mockResolvedValue([{ text: 'photo.png', iconClass: 'icon-image' }]);
+        const { muya, eventCenter, editor } = makeFakeMuya(autocomplete);
+        tool = new ImageEditTool(muya, { imagePathAutoComplete: autocomplete });
+        const picker = vi.fn();
+        eventCenter.subscribe('muya-image-picker', picker);
+        openTool(eventCenter, '/some/dir/ph');
+        const input = tool.container!.querySelector<HTMLInputElement>('input.src')!;
+        input.dispatchEvent(new KeyboardEvent('keyup', { key: 'h' }));
+        await nextTick();
+        expect(picker).toHaveBeenCalledOnce();
+        editor.documentGeneration++;
+        picker.mock.calls[0][0].cb({ text: 'photo.png' });
+        expect(input.value).toBe('/some/dir/ph');
+        input.dispatchEvent(new KeyboardEvent('keyup', { key: 'h' }));
+        editor.documentGeneration++;
+        await nextTick();
+        expect(autocomplete).toHaveBeenCalledTimes(2);
+        expect(picker).toHaveBeenCalledOnce();
+    });
+
+    it.each([true, false])('applies a native file selection only in its original document (replaced=%s)', async (replaced) => {
+        const { muya, eventCenter, editor } = makeFakeMuya();
+        const imagePathPicker = vi.fn(async () => '/new.png');
+        tool = new ImageEditTool(muya, { imagePathPicker });
+        const block = openTool(eventCenter, '/old.png');
+        tool.container!.querySelector<HTMLElement>('ul.header li span')!.click();
+        tool.container!.querySelector<HTMLElement>('button.select')!.click();
+        expect(imagePathPicker).toHaveBeenCalledOnce();
+        if (replaced)
+            editor.documentGeneration++;
+        await nextTick();
+        expect(block.replaceImage).toHaveBeenCalledTimes(replaced ? 0 : 1);
+    });
+
+    it('ignores a late image upload instead of caching its preview for another document', async () => {
+        const { muya, eventCenter, editor } = makeFakeMuya();
+        const imageAction = vi.fn(async () => 'assets/image.png');
+        tool = new ImageEditTool(muya, { imageAction });
+        const block = openTool(eventCenter, '/local.png');
+        tool.container!.querySelector<HTMLElement>('button.link')!.click();
+        expect(imageAction).toHaveBeenCalledOnce();
+        expect(block.replaceImage).toHaveBeenCalledOnce();
+        editor.documentGeneration++;
+        await nextTick();
+        expect(editor.inlineEngine.setImagePreview).not.toHaveBeenCalled();
+        expect(block.replaceImage).toHaveBeenCalledOnce();
     });
 
     it('does not call imagePathAutoComplete when the hook is absent', async () => {

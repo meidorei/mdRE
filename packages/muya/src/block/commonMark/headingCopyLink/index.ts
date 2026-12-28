@@ -74,14 +74,19 @@ class HeadingCopyLink extends TreeNode {
         if (!heading)
             return;
 
+        const { documentGeneration } = this.muya.editor;
         this.muya.eventCenter.emit('heading-copy-link', {
             key: stableSlug(heading),
-            onCopied: (ok: boolean) => showCopyFeedback(
-                this.domNode!,
-                ok,
-                this.muya.i18n.t('Copy anchor link to this heading'),
-                this.muya.i18n,
-            ),
+            onCopied: (ok: boolean) => {
+                if (documentGeneration !== this.muya.editor.documentGeneration)
+                    return;
+                showCopyFeedback(
+                    this.domNode!,
+                    ok,
+                    this.muya.i18n.t('Copy anchor link to this heading'),
+                    this.muya.i18n,
+                );
+            },
         });
     }
 

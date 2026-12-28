@@ -4,7 +4,7 @@ import { pendingImageWrites } from '../services/imageWrites'
 import bus from '../bus'
 import { getUniqueId, deepClone } from '../util'
 import listToTree, { type ListItem, type TreeNode } from '../util/listToTree'
-import { createDocumentState } from './help'
+import { createDocumentState, getOptionsFromState } from './help'
 import notice from '../services/notification'
 import {
   FileEncodingCommand,
@@ -19,11 +19,20 @@ import { useProjectStore } from './project'
 
 import { t } from '../i18n'
 import { scheduleWindowCheckpoint } from './checkpoint'
-import type { IFileState, FileNotification, FileWordCount, LineEnding, PageOptions, TabOptions } from '@shared/types/files'
+import { sameSaveFormat } from '@shared/applicationState/saveFormat'
+import type { IFileState, FileNotification, FileWordCount, LineEnding, PageOptions, SaveFormatState, TabOptions } from '@shared/types/files'
 import type { SaveDocumentResult } from '@shared/types/ipc'
 
 // Repeated clicks during a local image copy should select the last requested tab.
 const deferredTab = new WeakMap<IFileState, string>()
+
+// A format edit needs the same protection as typing until the host confirms
+// that both the current text and the current save options match the disk.
+const markFormatChanged = (file: IFileState): void => {
+  file.isPreview = false
+  file.isSaved = false
+  scheduleWindowCheckpoint()
+}
 
 export interface SessionActions {
   checkpoint(transactionId?: string): Promise<unknown>
@@ -81,6 +90,17 @@ interface FileChangePayload {
     filename: string
     rawBaseline?: { exists: boolean; rawSha256?: string }
   }
+}
+
+// Older watcher payloads can omit options. A partial description must not
+// reset a tab's encoding or newline preferences to guessed defaults.
+const observedFormat = (data: FileChangePayload['data']): SaveFormatState | undefined => {
+  const { encoding, lineEnding, adjustLineEndingOnSave, trimTrailingNewline } = data
+  if (typeof encoding?.encoding !== 'string' || typeof encoding.isBom !== 'boolean' ||
+    (lineEnding !== 'lf' && lineEnding !== 'crlf') || typeof adjustLineEndingOnSave !== 'boolean' ||
+    (trimTrailingNewline !== 0 && trimTrailingNewline !== 1 && trimTrailingNewline !== 2 && trimTrailingNewline !== 3))
+    return
+  return { encoding: { ...encoding }, lineEnding, adjustLineEndingOnSave, trimTrailingNewline }
 }
 
 interface FormatLinkClickPayload {
@@ -813,10 +833,7 @@ export const useEditorStore = defineStore('editor', {
       window.electron.ipcRenderer.send('mt::forget-document', file.id)
       const { tabs, currentFile } = this
       const index = tabs.findIndex((t) => t.id === file.id)
-      if (index > -1) {
-        tabs.splice(index, 1)
-        this.updateTabIdToIndex()
-      }
+      if (index > -1) tabs.splice(index, 1)
 
       if (file.id && autoSaveTimers.has(file.id)) {
         const timer = autoSaveTimers.get(file.id)
@@ -1332,9 +1349,8 @@ export const useEditorStore = defineStore('editor', {
       if (lineEnding !== oldLineEnding) {
         this.currentFile.lineEnding = lineEnding
         this.currentFile.adjustLineEndingOnSave = lineEnding !== 'lf'
-        this.currentFile.isSaved = true
+        markFormatChanged(this.currentFile)
         this.UPDATE_LINE_ENDING_MENU()
-        scheduleWindowCheckpoint()
       }
     },
 
@@ -1355,8 +1371,7 @@ export const useEditorStore = defineStore('editor', {
         if (encoding !== encodingName) {
           this.currentFile.encoding.encoding = encodingName as string
           this.currentFile.encoding.isBom = false
-          this.currentFile.isSaved = true
-          scheduleWindowCheckpoint()
+          markFormatChanged(this.currentFile)
         }
       })
     },
@@ -1368,8 +1383,7 @@ export const useEditorStore = defineStore('editor', {
         const { trimTrailingNewline } = this.currentFile
         if (trimTrailingNewline !== value) {
           this.currentFile.trimTrailingNewline = value as number
-          this.currentFile.isSaved = true
-          scheduleWindowCheckpoint()
+          markFormatChanged(this.currentFile)
         }
       })
     },
@@ -1381,9 +1395,14 @@ export const useEditorStore = defineStore('editor', {
         const { pathname } = change
         const tab = tabs.find((t) => window.fileUtils.isSamePathSync(t.pathname, pathname))
         if (tab) {
+          // A change can arrive before the active editor's next frame.
+          if (tab.id === this.currentFile?.id && (type === 'add' || type === 'change')) {
+            this.flushActiveEditor()
+          }
           const { id, isSaved, filename } = tab
           switch (type) {
             case 'unlink': {
+              tab.acceptedDiskSha256 = undefined
               tab.diskMissing = true
               if (!tab.readOnly) tab.isSaved = false
               this.pushTabNotification({
@@ -1400,16 +1419,27 @@ export const useEditorStore = defineStore('editor', {
             case 'change': {
               const wasMissing = tab.diskMissing
               tab.diskMissing = false
-              // Only the file's metadata changed on disk (e.g. a git checkout
-              // that left the content byte-identical) — there is nothing to
-              // reload and no reason to warn the user (#1861).
-              const newMarkdown = (change as unknown as FileChangePayload).data?.markdown
-              if (typeof newMarkdown === 'string' && newMarkdown === tab.markdown) {
-                if (wasMissing)
-                  tab.notifications = tab.notifications.filter(
-                    (item) => item.exclusiveType !== 'file_changed'
-                  )
-                break
+              const external = change as unknown as FileChangePayload
+              const { data } = external
+              if (typeof data?.markdown === 'string' && data.markdown === tab.markdown) {
+                // Normalized Markdown cannot distinguish a new BOM or CRLF
+                // from a metadata-only update (#1861). Adopt a clean format
+                // in place so a checkpoint does not dirty the unchanged text.
+                const format = observedFormat(data)
+                const changed = format && !sameSaveFormat(format, getOptionsFromState(tab))
+                if (!changed || (isSaved && !data.isMixedLineEndings)) {
+                  if (changed) {
+                    Object.assign(tab, format)
+                    tab.acceptedDiskSha256 = data.rawBaseline?.rawSha256
+                    if (this.currentFile?.id === id) this.UPDATE_LINE_ENDING_MENU()
+                    scheduleWindowCheckpoint()
+                  }
+                  if (wasMissing)
+                    tab.notifications = tab.notifications.filter(
+                      (item) => item.exclusiveType !== 'file_changed'
+                    )
+                  break
+                }
               }
 
               // The tab holds no local edits, so reloading discards nothing and
@@ -1423,10 +1453,11 @@ export const useEditorStore = defineStore('editor', {
                   autoSaveTimers.delete(id)
                 }
 
-                this.loadChange(change as unknown as FileChangePayload)
+                this.loadChange(external)
                 return
               }
 
+              tab.acceptedDiskSha256 = undefined
               tab.diskConflict = true
               this.pushTabNotification({
                 tabId: id,
@@ -1435,7 +1466,7 @@ export const useEditorStore = defineStore('editor', {
                 exclusiveType: 'file_changed',
                 action: (status) => {
                   if (status) {
-                    this.loadChange(change as unknown as FileChangePayload)
+                    this.loadChange(external)
                   }
                 }
               })

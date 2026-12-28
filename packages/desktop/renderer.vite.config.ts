@@ -1,5 +1,5 @@
 import { resolve, dirname } from 'path'
-import type { PluginOption } from 'vite'
+import type { Plugin, PluginOption } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import svgLoader from 'vite-svg-loader'
 import postcssPresetEnv from 'postcss-preset-env'
@@ -7,6 +7,29 @@ import { fileURLToPath } from 'url'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
+
+// Chromium collects invalidation rules across the whole stylesheet. A change
+// of editor mode otherwise restyles every classed descendant, and inserting
+// a paragraph rechecks every span after it. Match Element Plus's own classes
+// at the same specificity, keeping the declarations and cascade order.
+const controlSelectors: Plugin = {
+  name: 'mdre-control-selectors',
+  enforce: 'pre',
+  transform(css, id) {
+    if (!id.endsWith('/element-plus/dist/index.css')) return
+    const icons = [...new Set(css.match(/\.el-icon-[\w-]+/g))]
+    const code = css
+      .replace(/\.el-input-number\.is-controls-right\[class\*=(large|small)\]/g,
+        '.el-input-number.is-controls-right.el-input-number--$1')
+      .replace(/\[class\*=el-icon(-?)\]\+span/g, (original, modifier) => {
+        const names = modifier ? icons : ['.el-icon', ...icons]
+        return names.length ? `:is(${names.join(',')})+span` : original
+      })
+      .replace('.el-upload-list__item-actions span+span',
+        '.el-upload-list__item-actions span:where(.el-upload-list__item-preview)+span')
+    return { code, map: null }
+  }
+}
 
 export const rendererConfig = {
   // The sandboxed renderer accesses Node only through preload and IPC.
@@ -31,7 +54,7 @@ export const rendererConfig = {
     // Vite's dev client exposes define.global at runtime for optimized deps.
     include: ['pako', 'pathe']
   },
-  plugins: [vue(), svgLoader()] as PluginOption[],
+  plugins: [controlSelectors, vue(), svgLoader()] as PluginOption[],
   css: {
     postcss: {
       plugins: [

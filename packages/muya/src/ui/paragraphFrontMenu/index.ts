@@ -80,9 +80,10 @@ export class ParagraphFrontMenu extends BaseFloat {
                 this._block = block;
                 // The opening click bubbles to document and clears an image selection.
                 const cell = block instanceof Table ? this._selectedCell(block) : null;
+                const { documentGeneration } = this.muya.editor;
 
                 setTimeout(() => {
-                    if (!block.parent)
+                    if (documentGeneration !== this.muya.editor.documentGeneration || !this.muya.isBlockInDocument(block))
                         return;
                     this.show(reference);
                     if (!this.status)

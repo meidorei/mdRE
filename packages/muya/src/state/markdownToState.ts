@@ -6,6 +6,7 @@ import { rustBlockSpans } from '../utils/rustText';
 import { stateFromBlockSpans } from './blockSpans';
 import { buildListItemState, buildListState, buildTableState } from './containerState';
 import { buildCodeState, buildFrontMatterState, buildHeadingState, buildMathState } from './leafState';
+import { isAnyListState } from './types';
 
 const debug = logger('import markdown: ');
 
@@ -50,6 +51,19 @@ function pushChildren(tokens: TBlockToken[], tokenType: IBlockEndToken['tokenTyp
     tokens.push({ type: 'block-end', tokenType });
     for (let i = children.length - 1; i >= 0; i--)
         tokens.push(children[i]);
+}
+
+// Marked trims the last list item and returns its trailing spaces in the
+// following space token. Only the part before the first LF belongs to code.
+function restoreListCodeSuffix(previous: TState | undefined, raw: string) {
+    if (raw[0] !== ' ' || !previous || !isAnyListState(previous))
+        return;
+    let last = previous.children.at(-1)?.children.at(-1);
+    while (last && isAnyListState(last))
+        last = last.children.at(-1)?.children.at(-1);
+    // The tab recovery pass may already have restored the complete line.
+    if (last?.name === 'code-block' && last.meta.type === 'indented' && !/[ \t]$/.test(last.text))
+        last.text += /^ +/.exec(raw)![0];
 }
 
 export class MarkdownToState {
@@ -289,6 +303,7 @@ export class MarkdownToState {
             }
 
             case 'space': {
+                restoreListCodeSuffix(parentList[0].at(-1), token.raw);
                 break;
             }
 

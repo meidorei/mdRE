@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { findMarkdownHeadingLine, scrollSourceEditorToLine } from '@/util/sourceModeToc'
+import { findMarkdownHeadingLine, getMarkdownHeadingLines, scrollSourceEditorToLine } from '@/util/sourceModeToc'
 
 // marktext #3580: in Source Code mode, clicking a TOC entry must scroll the
 // CodeMirror editor to the heading's line. This resolves a TOC index to a line.
@@ -27,6 +27,14 @@ describe('findMarkdownHeadingLine', () => {
   it('returns -1 for an out-of-range index', () => {
     expect(findMarkdownHeadingLine(doc, 4)).toBe(-1)
     expect(findMarkdownHeadingLine(doc, -1)).toBe(-1)
+  })
+
+  it('stops at the outline size and consumes Setext underlines only once', () => {
+    const markdown = 'Title\r\n===\r\n---\r\n\r\n~~~\r\n# hidden\r\n~~~\r\n# Visible\r\n正文\r\n---'
+    expect(getMarkdownHeadingLines(markdown, 0)).toEqual([])
+    expect(getMarkdownHeadingLines(markdown, 1)).toEqual([0])
+    expect(getMarkdownHeadingLines(markdown, 2)).toEqual([0, 7])
+    expect(getMarkdownHeadingLines(markdown)).toEqual([0, 7, 8])
   })
 
   it('ignores `#` and `---` inside fenced code blocks', () => {

@@ -21,6 +21,7 @@ interface ITextExports extends WebAssembly.Exports {
 
 let moduleExports: ITextExports | null | undefined;
 let encoder: TextEncoder | undefined;
+const nonAscii = /[\u0080-\uFFFF]/;
 
 function isTextModule(api: WebAssembly.Exports): api is ITextExports {
     return api.memory instanceof WebAssembly.Memory
@@ -48,6 +49,36 @@ function loadTextModule(): ITextExports {
     return instance.exports;
 }
 
+function copyUtf16(text: string, units: Uint16Array) {
+    let index = 0;
+    const chunk = 4096;
+    if (text.length >= chunk * 2) {
+        // A few non-ASCII edits need not put a whole document on charCodeAt.
+        // Borrow the unwritten tail of the destination as a byte buffer. The
+        // last chunk always takes the exact copy below, overwriting scratch.
+        const scratch = new Uint8Array(units.buffer, units.byteOffset + units.byteLength - chunk, chunk);
+        encoder ??= new TextEncoder();
+        // Bound speculative work for predominantly non-ASCII documents.
+        let misses = 0;
+        while (index + 2 * chunk <= text.length && misses < 2) {
+            const end = index + chunk;
+            // Only ASCII fits one UTF-8 byte per unit. Any split surrogate
+            // also fails this check and is copied from the original string.
+            if (encoder.encodeInto(text.slice(index, end), scratch).read === chunk) {
+                units.set(scratch, index);
+                index = end;
+            }
+            else {
+                misses++;
+                for (; index < end; index++)
+                    units[index] = text.charCodeAt(index);
+            }
+        }
+    }
+    for (; index < text.length; index++)
+        units[index] = text.charCodeAt(index);
+}
+
 // Each call is synchronous. Fetch memory.buffer after the Rust allocation:
 // growing WebAssembly memory invalidates any view from an earlier call.
 function withText<T>(text: string, run: (api: ITextExports) => T): T | undefined {
@@ -56,9 +87,9 @@ function withText<T>(text: string, run: (api: ITextExports) => T): T | undefined
     try {
         const api = moduleExports ??= loadTextModule();
         // UTF-8 fits in exactly one byte per UTF-16 unit only for ASCII.
-        // Check a short prefix to avoid a wasted copy on multilingual text,
+        // Sample both ends to avoid a wasted copy on multilingual text,
         // then use encodeInto's actual read count to validate the entire input.
-        if (text.length >= 256 && !/[\u0080-\uFFFF]/.test(text.slice(0, 256))) {
+        if (text.length >= 256 && !nonAscii.test(text.slice(0, 256)) && !nonAscii.test(text.slice(-256))) {
             const address = api.input(text.length, 1);
             if (!address)
                 return;
@@ -72,8 +103,7 @@ function withText<T>(text: string, run: (api: ITextExports) => T): T | undefined
         if (!address)
             return;
         const units = new Uint16Array(api.memory.buffer, address, text.length);
-        for (let i = 0; i < text.length; i++)
-            units[i] = text.charCodeAt(i);
+        copyUtf16(text, units);
         return run(api);
     }
     catch {

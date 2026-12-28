@@ -502,6 +502,7 @@ function applyHtmlBlockPaste(
 
 // Clipboard values must be captured before async work can detach the DataTransfer.
 interface IPasteData {
+    documentGeneration: number;
     text: string;
     html: string;
     imageFile: File | null;
@@ -584,12 +585,14 @@ async function applyTextPaste(
         html = text;
 
     const cursorBeforeNormalize = anchorBlock.getCursor();
+    if (!cursorBeforeNormalize)
+        return;
+    const isCurrent = clipboard.captureTextTarget(anchorBlock, data.documentGeneration, cursorBeforeNormalize);
 
     html = await normalizePastedHTML(html, {
         fetchLinkHtml: clipboard.muya.options.fetchLinkHtml,
         resolveLinkTitles: pasteType === PasteType.NORMAL,
         preserveBareUrlLinks: hasClipboardHtml
-            && cursorBeforeNormalize != null
             && shouldPreserveBareUrlLinkForPaste(
                 text,
                 anchorBlock.text,
@@ -597,7 +600,7 @@ async function applyTextPaste(
                 cursorBeforeNormalize.end,
             ),
     });
-    if (!clipboard.muya.isReadOnly && clipboard.muya.isBlockInDocument(anchorBlock) && anchorBlock.getCursor())
+    if (isCurrent())
         clipboard.muya.transact(() => applyNormalizedPaste(clipboard, anchorBlock, text, html, pasteType));
 }
 
@@ -606,28 +609,25 @@ async function pasteInternalImageText(clipboard: Clipboard, data: IPasteData): P
         clipboard.cutHandler();
     // Cutting from a language input can replace its entire code block with a paragraph.
     const textTarget = clipboard.selection.getTextSelection()?.anchor.block;
-    if (textTarget)
+    if (textTarget && clipboard.isCurrentTarget(textTarget, data.documentGeneration))
         await applyTextPaste(clipboard, textTarget, data.text, { ...data, html: '' });
 }
 
 async function pasteExternalData(clipboard: Clipboard, data: IPasteData, target: Content): Promise<void> {
-    const { muya } = clipboard;
-    const { imageFile, pasteType } = data;
+    const { imageFile, pasteType, documentGeneration } = data;
     const selectedImage = clipboard.selection.image;
     if (selectedImage && pasteType === PasteType.NORMAL) {
         const { block, imageInfo: { token } } = selectedImage;
         const range = { ...token.range };
         const original = block.text.slice(range.start, range.end);
         const src = await resolveImageSrc(clipboard, imageFile);
-        // A stale image paste must not fall through into a different text selection.
-        if (muya.isReadOnly || !muya.isBlockInDocument(block)
-            || block.text.slice(range.start, range.end) !== original) {
-            return;
-        }
-        if (src !== null) {
+        // An image selection has no text target. Even a failed lookup must
+        // not fall through to a new text selection in this paragraph.
+        if (src !== null && clipboard.isCurrentTarget(block, documentGeneration)
+            && block.text.slice(range.start, range.end) === original) {
             await replaceImageAt(clipboard, block, range, src);
-            return;
         }
+        return;
     }
 
     const selection = clipboard.selection.getTextSelection();
@@ -636,7 +636,7 @@ async function pasteExternalData(clipboard: Clipboard, data: IPasteData, target:
 
     const { isSelectionInSameBlock, anchor } = selection;
     const anchorBlock = anchor.block;
-    if (!anchorBlock || anchorBlock !== target || muya.isReadOnly || !muya.isBlockInDocument(anchorBlock))
+    if (!anchorBlock || anchorBlock !== target || !clipboard.isCurrentTarget(anchorBlock, documentGeneration))
         return;
 
     if (!isSelectionInSameBlock) {
@@ -656,21 +656,22 @@ async function pasteExternalData(clipboard: Clipboard, data: IPasteData, target:
     }
 
     if (pasteType === PasteType.NORMAL) {
+        const isCurrent = clipboard.captureTextTarget(anchorBlock, documentGeneration);
         const src = await resolveImageSrc(clipboard, imageFile);
+        if (!isCurrent())
+            return;
         if (src !== null) {
             await insertImageSrc(clipboard, anchorBlock, src);
             return;
         }
     }
 
-    if (muya.isReadOnly || !muya.isBlockInDocument(target))
-        return;
     await applyTextPaste(clipboard, anchorBlock, text, data);
 }
 
 async function applyPaste(clipboard: Clipboard, data: IPasteData): Promise<void> {
     const target = clipboard.selection.image?.block ?? clipboard.selection.getTextSelection()?.anchor.block;
-    if (!target || clipboard.muya.isReadOnly || !clipboard.muya.isBlockInDocument(target))
+    if (!target || !clipboard.isCurrentTarget(target, data.documentGeneration))
         return;
 
     if (data.pasteType === PasteType.PASTE_AS_PLAIN_TEXT && clipboard.selection.image)
@@ -704,12 +705,20 @@ export function pasteSelection(
     const html = rawHtml ?? event.clipboardData.getData('text/html');
     const imageFile = getClipboardImageFile(event.clipboardData);
 
-    return applyPaste(clipboard, { text, html, imageFile, pasteType: clipboard.pasteType, internalImage: readClipboardImage(html, text) });
+    return applyPaste(clipboard, {
+        documentGeneration: clipboard.muya.editor.documentGeneration,
+        text,
+        html,
+        imageFile,
+        pasteType: clipboard.pasteType,
+        internalImage: readClipboardImage(html, text),
+    });
 }
 
 // Treat the supplied text as Markdown source without synthesizing rich HTML.
 export function pastePlainText(clipboard: Clipboard, text: string): Promise<void> {
     return applyPaste(clipboard, {
+        documentGeneration: clipboard.muya.editor.documentGeneration,
         text,
         html: '',
         imageFile: null,

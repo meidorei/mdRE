@@ -34,5 +34,9 @@ export const adjustTrailingNewlines = (
 }
 
 const trimTrailingNewlines = (text: string): string => {
-  return text.replace(/[\r\n]+$/, '')
+  // Only inspect the suffix. Long blank runs inside the document can make
+  // a forward regex retry the same run from every possible starting point.
+  let end = text.length
+  while (end > 0 && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--
+  return end === text.length ? text : text.slice(0, end)
 }

@@ -65,6 +65,22 @@ describe('useEditorStore LISTEN_FOR_CONTENT_CHANGE — source-mode dirty trackin
     expect(tab.isSaved).toBe(true)
   })
 
+  it.each([
+    [0, '\r\n\n\r', ''],
+    [1, '\r\n\n\r', '\n'],
+    [1, '\r\n', '\r\n'],
+    [2, '\n\n', '\n\n'],
+    [3, '\n\n', '\n\n']
+  ] as const)('preserves interior blank lines under newline policy %i with suffix %j', (policy, suffix, tail) => {
+    const store = useEditorStore()
+    const tab = makeSavedTab(store)
+    tab.trimTrailingNewline = policy
+    const body = '正文\n' + '\r\n'.repeat(5000) + '📝?'
+    store.LISTEN_FOR_CONTENT_CHANGE({ id: tab.id, markdown: body + suffix })
+    expect(tab.markdown).toBe(body + tail)
+    expect(tab.isSaved).toBe(false)
+  })
+
   it('marks changed text dirty even when the history stays on its initial frame', () => {
     const store = useEditorStore()
     const tab = makeSavedTab(store)

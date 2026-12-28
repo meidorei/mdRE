@@ -114,8 +114,14 @@ function sectionState(raw: string, kind: number, trimCode: boolean): TState | un
         return { name: 'thematic-break', text: raw };
     if (kind === INDENTED_CODE && raw.startsWith('    ') && !/\n(?!\n| {4})/.test(raw))
         return buildCodeState({ raw, text: raw.replace(/^ {4}/gm, ''), codeBlockStyle: 'indented' }, trimCode);
-    if (kind === HTML && raw.startsWith('<') && raw.endsWith('>') && !raw.includes('\n\n'))
+    if (kind === HTML && raw.startsWith('<') && raw.endsWith('>') && !raw.includes('\n\n')) {
+        if (raw.startsWith('<!--')) {
+            const body = raw.slice(4, -3);
+            if (raw.length < 7 || !raw.endsWith('-->') || /[<>\n]|--|-$/.test(body))
+                return;
+        }
         return { name: 'html-block', text: raw };
+    }
     if (kind === FENCE || kind === MATH_FENCE)
         return fenceState(raw, kind, trimCode);
     return extensionState(raw, kind);
@@ -180,9 +186,15 @@ function needsBlankLine(kind: number) {
     return kind >= QUOTE && kind !== MATH_FENCE;
 }
 
+function listBoundary(kind: number) {
+    return (kind >= 1 && kind <= 6) || kind === RULE;
+}
+
 function minimumGap(previous: number, kind: number) {
-    // Adjacent lists must use different delimiters, checked after parsing both.
-    if (isListKind(previous) && isListKind(kind))
+    // List starts and changes of delimiter are checked in topLevelList.
+    if (isListKind(kind) && (previous === 0 || listBoundary(previous) || isListKind(previous)))
+        return 1;
+    if (isListKind(previous) && listBoundary(kind))
         return 1;
     // Active footnote definitions can interrupt a paragraph or immediately
     // follow another definition. Other containers still require a blank line.
@@ -195,8 +207,12 @@ function minimumGap(previous: number, kind: number) {
 // Reference definitions are ordinary, raw paragraphs. The existing
 // transaction-aware collector owns all label resolution and caching.
 function appendReferences(states: TState[], raw: string) {
+    if (raw.includes('\0') || /[\t\r\u2028\u2029]/.test(raw))
+        return false;
     for (const text of raw.split('\n')) {
-        if (!/^\[[^\s[\]\\^!]{1,999}\]: \S+(?: "[^"\\]*")?$/.test(text))
+        // An edit can remove the title separator without moving the span.
+        // Keep quotes out of the path and require the same closing quote.
+        if (!/^\[[^\s[\]\\^!]{1,999}\]: [^\s'"\\]+(?: "[^"\\]*"| '[^'\\]*')?$/.test(text))
             return false;
         states.push({ name: 'paragraph', text });
     }
@@ -210,11 +226,14 @@ function validSpan(markdown: string, start: number, end: number, kind: number, c
         && onlyLineFeeds(markdown, cursor, start);
 }
 
-// A single line feed cannot split a list into two with the same marker.
-// Check the parsed delimiters, including for ordered and mixed task lists.
-function topLevelList(markdown: string, spans: Uint32Array, i: number, previousEnd: number, delimiter: string) {
+// A paragraph may be interrupted only by a nonempty bullet or a literal 1.
+// Blank lines within one marker run are part of its loose list index.
+function topLevelList(markdown: string, spans: Uint32Array, i: number, previousEnd: number, previous: number, delimiter: string) {
+    const adjacent = spans[i] === previousEnd + 1;
+    if (adjacent && previous === 0 && !/^(?:[*+-]|1[.)]) [ \t]*[^ \t\n]/.test(markdown.slice(spans[i], spans[i + 1])))
+        return;
     const list = listStates(markdown, spans, i);
-    if (spans[i] === previousEnd + 1 && list?.delimiter === delimiter)
+    if (isListKind(previous) && list?.delimiter === delimiter)
         return;
     return list;
 }
@@ -253,7 +272,7 @@ export function stateFromBlockSpans(markdown: string, spans: Uint32Array, trimCo
             i = quote.next;
         }
         else if (isListKind(kind)) {
-            const list = topLevelList(markdown, spans, i, cursor, previousDelimiter);
+            const list = topLevelList(markdown, spans, i, cursor, previousKind, previousDelimiter);
             if (!list)
                 return;
             previousDelimiter = list.delimiter;

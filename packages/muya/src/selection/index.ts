@@ -9,11 +9,13 @@ import type {
     ITableRectSelection,
     ITableRectSelectionState,
     ITextSelection,
+    ITextSelectionState,
     TSelection,
     TSelectionCoords,
     TSelectionState,
 } from './types';
 import { CLASS_NAMES } from '../config';
+import { INLINE_FEATURE_KEYS } from '../inline/parser/features';
 import { getImageInfo } from '../utils/image';
 import { buildAffiliation, buildSelectionAffiliation, endpointBlockInfo } from './affiliation';
 import { getCursorCoords, getCursorYOffset, getSelectionStart } from './cursorCoords';
@@ -33,6 +35,12 @@ import TableRectSelection from './TableRectSelection';
 import TextSelection from './TextSelection';
 import { SelectionDirection, SelectionType } from './types';
 
+interface ITextNotification {
+    readonly block: Format;
+    readonly source: string;
+    readonly key: string;
+}
+
 class Selection {
     static getCursorYOffset = getCursorYOffset;
     static getCursorCoords = getCursorCoords;
@@ -46,6 +54,7 @@ class Selection {
     private _frame: number | null = null;
     private _docChanged = false;
     private _lastPublished = '';
+    private _lastText: ITextNotification | null = null;
 
     constructor(private _muya: Muya) {
         this._text = new TextSelection(_muya, this);
@@ -106,7 +115,8 @@ class Selection {
         if (!live)
             return null;
         const { anchor, focus } = live;
-        return this._muya.isBlockInDocument(anchor.block) && this._muya.isBlockInDocument(focus.block)
+        return this._muya.isBlockInDocument(anchor.block)
+            && (anchor.block === focus.block || this._muya.isBlockInDocument(focus.block))
             ? live
             : null;
     }
@@ -131,18 +141,23 @@ class Selection {
         this._text.focusPath = [...focus.path];
     }
 
+    private _syncNativeText(): boolean {
+        if (this._state && this._state.kind !== SelectionType.TEXT)
+            return false;
+        const live = this._readNative();
+        if (live && !this._setting)
+            this._cacheText(live);
+        return !!live;
+    }
+
     getSelectionState(): TSelectionState | null {
-        if (!this._setting && (!this._state || this._state.kind === SelectionType.TEXT)) {
-            const live = this._readNative();
-            if (live)
-                this._cacheText(live);
-        }
+        if (!this._setting)
+            this._syncNativeText();
         return copySelectionState(this._state);
     }
 
     getSelection(): TSelection | null {
-        const state = this.getSelectionState();
-        return state ? this._resolve(state) : null;
+        return this._captureSelection()?.resolve() ?? null;
     }
 
     getTextSelection(): IResolvedTextSelection | null {
@@ -166,7 +181,7 @@ class Selection {
         // Validate the new endpoints before changing anything. Geometry and
         // formatting are read from the applied range when notify() flushes.
         const text = state?.kind === SelectionType.TEXT ? resolveTextSelectionEndpoints(this._muya, state) : null;
-        const selection = state && state.kind !== SelectionType.TEXT ? this._resolve(state) : null;
+        const selection = state && state.kind !== SelectionType.TEXT ? this._resolveNonText(state) : null;
         if (state && !selection && !text)
             return false;
         this._setting = true;
@@ -209,6 +224,7 @@ class Selection {
         const { range, raw } = token;
         // Re-clicking a selected image must reopen tools hidden by scrolling.
         this._lastPublished = '';
+        this._lastText = null;
         this.setSelection({
             kind: SelectionType.IMAGE,
             path: contentPath(block),
@@ -278,8 +294,8 @@ class Selection {
         if (this._frame !== null)
             cancelAnimationFrame(this._frame);
         this._frame = null;
-        const selection = this.getSelection();
-        if (!selection && this._state) {
+        const snapshot = this._captureSelection();
+        if (!snapshot && this._state) {
             this._setting = true;
             try {
                 this._state = null;
@@ -292,14 +308,31 @@ class Selection {
                 this._setting = false;
             }
         }
-        const formats = selection?.kind === SelectionType.TEXT
-            ? selection.context.formats.map(({ type, raw }) => [type, raw])
-            : [];
-        const signature = JSON.stringify([copySelectionState(selection), formats]);
+        // getFormatsInRange parses the whole paragraph. Compare immutable
+        // inputs, never reuse tokens that were handed to an event listener.
+        let current: ITextNotification | null = null;
+        if (snapshot?.block) {
+            current = {
+                block: snapshot.block,
+                source: snapshot.block.text,
+                key: JSON.stringify([
+                    snapshot.state,
+                    this._muya.editor.jsonState.revision,
+                    INLINE_FEATURE_KEYS.map(key => this._muya.options[key]),
+                ]),
+            };
+        }
+        if (!this._docChanged && this._isDuplicateText(current))
+            return;
+        const formats = snapshot?.readFormats() ?? [];
+        const signature = JSON.stringify([snapshot?.state ?? null, formats.map(({ type, raw }) => [type, raw])]);
+        const changed = this._docChanged || signature !== this._lastPublished;
+        const selection = changed ? snapshot?.resolve(formats) ?? null : null;
+        this._lastText = current;
+        if (!changed)
+            return;
         const docChanged = this._docChanged;
         this._docChanged = false;
-        if (!docChanged && signature === this._lastPublished)
-            return;
         this._lastPublished = signature;
         this._muya.eventCenter.emit('selection-change', {
             selection,
@@ -313,21 +346,21 @@ class Selection {
         this._frame = null;
         this._docChanged = false;
         this._lastPublished = '';
+        this._lastText = null;
     }
 
-    private _resolve(state: TSelectionState): TSelection | null {
-        switch (state.kind) {
-            case SelectionType.TEXT:
-                return this._resolveText(state);
-            case SelectionType.IMAGE:
-                return this._resolveImage(state);
-            case SelectionType.TABLE:
-                return this._resolveTable(state);
-        }
+    private _isDuplicateText(current: ITextNotification | null): boolean {
+        const last = this._lastText;
+        return !!current && !!last && current.block === last.block
+            && current.source === last.source && current.key === last.key;
+    }
+
+    private _resolveNonText(state: Exclude<TSelectionState, ITextSelectionState>) {
+        return state.kind === SelectionType.IMAGE ? this._resolveImage(state) : this._resolveTable(state);
     }
 
     private _textEndpoints(
-        state: Extract<TSelectionState, { kind: SelectionType.TEXT }>,
+        state: ITextSelectionState,
         validateOffsets: boolean,
     ): IResolvedTextSelection | null {
         const endpoints = resolveTextSelectionEndpoints(this._muya, state, { validateOffsets });
@@ -347,18 +380,40 @@ class Selection {
         return { anchor, focus, isCollapsed, isSelectionInSameBlock, direction };
     }
 
-    private _resolveText(state: Extract<TSelectionState, { kind: SelectionType.TEXT }>): ITextSelection | null {
+    // Read and validate the native endpoints once. Defer parsing and layout
+    // until a query or a changed notification needs the full context.
+    private _captureSelection() {
+        const native = this._syncNativeText();
+        const state = copySelectionState(this._state);
+        if (!state)
+            return null;
+        if (state.kind !== SelectionType.TEXT) {
+            const selection = this._resolveNonText(state);
+            return selection && { state, block: null, readFormats: () => [], resolve: () => selection };
+        }
         const text = this._textEndpoints(state, true);
         if (!text)
             return null;
+        const { anchor, focus, direction, isSelectionInSameBlock } = text;
+        const format = anchor.block as Format;
+        const block = isSelectionInSameBlock && typeof format.getFormatsInRange === 'function' ? format : null;
+        const readFormats = () => block?.getFormatsInRange({
+            ...text,
+            start: direction === SelectionDirection.BACKWARD ? focus : anchor,
+            end: direction === SelectionDirection.BACKWARD ? anchor : focus,
+        }).formats ?? [];
+        return { state, block, readFormats, resolve: (formats = readFormats()) => this._resolveText(state, text, native, formats) };
+    }
+
+    private _resolveText(
+        state: ITextSelectionState,
+        text: IResolvedTextSelection,
+        native: boolean,
+        formats: ITextSelection['context']['formats'],
+    ): ITextSelection {
         const { anchor: { block: anchorBlock }, focus: { block: focusBlock }, isCollapsed, isSelectionInSameBlock, direction } = text;
-        const format = anchorBlock as Format;
-        const native = this._readNative();
         const cursorCoords = native ? getCursorCoords(direction === SelectionDirection.FORWARD) : null;
         const range = native ? document.getSelection()?.getRangeAt(0) : null;
-        const formats = isSelectionInSameBlock && typeof format.getFormatsInRange === 'function'
-            ? format.getFormatsInRange().formats
-            : [];
         return {
             ...state,
             context: {

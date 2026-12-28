@@ -1,5 +1,6 @@
 import type { TListItemInfo } from './containerState';
 import type { TState } from './types';
+import { indentationWidth } from '../utils/indentation';
 import { splitIntoRuns } from '../utils/marked/compatibleTaskList';
 import { buildListItemState, buildListState, buildTableState } from './containerState';
 
@@ -40,34 +41,50 @@ interface IListEntry extends TListItemInfo {
     text: string;
     quoted: boolean;
     nested?: TState[];
-    width: number;
+    contentColumn: number;
+    padding: number;
 }
 
-const SPACING = [' ', ' [ ] ', ' [x] ', ' > '];
+interface IListLevel {
+    prefix: string;
+    depth: number;
+    column: number;
+    parentColumn: number;
+}
+
+const PREFIXES = ['', '[ ] ', '[x] ', '> '];
 
 function isDelimiter(suffix: string | undefined): suffix is Exclude<IListEntry['bulletMarkerOrDelimiter'], ''> {
     return suffix === '.' || suffix === ')' || suffix === '-' || suffix === '*' || suffix === '+';
 }
 
-function itemMarker(text: string, cursor: number, body: number, stop: number, status: number) {
+function itemMarker(text: string, cursor: number, body: number, stop: number, status: number, relative: number) {
     if (status === EMPTY_ITEM) {
-        // Empty items cover the literal marker and at most one trailing space.
+        // An empty first line always has one column of padding. Its marker
+        // stays in the index even when the next line provides the text.
         if (body !== cursor || body >= stop)
             return;
-        return text.slice(cursor, text[stop - 1] === ' ' ? stop - 1 : stop);
+        const marker = text.slice(cursor, stop).replace(/[ \t]$/, '');
+        return { marker, width: marker.length + 1 };
     }
-    if (status >= SPACING.length || body >= stop)
+    if (status >= PREFIXES.length || body >= stop)
         return;
-    const markerEnd = body - SPACING[status].length;
-    if (markerEnd <= cursor)
+    const gapEnd = body - PREFIXES[status].length;
+    const prefix = text.slice(gapEnd, body);
+    if (prefix !== PREFIXES[status] && !(status === 2 && prefix === '[X] '))
         return;
-    const prefix = text.slice(markerEnd, body);
-    if (prefix !== SPACING[status] && !(status === 2 && prefix === ' [X] '))
+    let markerEnd = gapEnd;
+    while (markerEnd > cursor && (text[markerEnd - 1] === ' ' || text[markerEnd - 1] === '\t'))
+        markerEnd--;
+    if (markerEnd <= cursor || markerEnd === gapEnd)
         return;
-    return text.slice(cursor, markerEnd);
+    const marker = text.slice(cursor, markerEnd);
+    const padding = indentationWidth(text.slice(markerEnd, gapEnd), relative + marker.length);
+    if (padding <= 4)
+        return { marker, width: marker.length + padding };
 }
 
-function listEntry(text: string, spans: Uint32Array, i: number, cursor: number, end: number): IListEntry | undefined {
+function listEntry(text: string, spans: Uint32Array, i: number, cursor: number, end: number, level: IListLevel): IListEntry | undefined {
     if (i + 2 >= spans.length)
         return;
     const body = spans[i];
@@ -75,9 +92,10 @@ function listEntry(text: string, spans: Uint32Array, i: number, cursor: number, 
     const status = spans[i + 2];
     if (stop > end)
         return;
-    const marker = itemMarker(text, cursor, body, stop, status);
-    if (!marker)
+    const parsed = itemMarker(text, cursor, body, stop, status, level.column - level.parentColumn);
+    if (!parsed)
         return;
+    const { marker, width } = parsed;
     const suffix = marker.at(-1);
     if (!isDelimiter(suffix))
         return;
@@ -85,12 +103,15 @@ function listEntry(text: string, spans: Uint32Array, i: number, cursor: number, 
     if (ordered ? !/^\d{1,9}[.)]$/.test(marker) : marker.length !== 1)
         return;
     const content = status === EMPTY_ITEM ? '' : text.slice(body, stop);
-    if (content.includes('\n'))
+    if (/[\n\t]/.test(content) || content.startsWith(' '))
+        return;
+    if (status === 0 && /^(?:\[[ x]\]|>) /i.test(content))
         return;
     return {
         text: content,
         quoted: status === QUOTED_ITEM,
-        width: marker.length + 1,
+        contentColumn: level.column + width,
+        padding: width - marker.length,
         listItemType: status === 1 || status === 2 ? 'task' : ordered ? 'order' : 'bullet',
         bulletMarkerOrDelimiter: suffix,
         checked: status === 2,
@@ -104,11 +125,19 @@ interface IListResult {
     states: TState[];
 }
 
-function lineStart(text: string, cursor: number, prefix: string): number | undefined {
-    return text.startsWith(prefix, cursor) ? cursor + prefix.length : undefined;
+// Physical source indices are UTF-16 offsets. Only the indentation, never
+// the item payload, can be expanded to a four-column tab stop.
+function lineStart(text: string, cursor: number, prefix: string) {
+    if (!text.startsWith(prefix, cursor))
+        return;
+    const from = cursor + prefix.length;
+    let next = from;
+    while (text[next] === ' ' || text[next] === '\t')
+        next++;
+    return { next, column: indentationWidth(text.slice(from, next)) };
 }
 
-function itemGap(text: string, cursor: number, end: number, prefix: string) {
+function itemGap(text: string, cursor: number, end: number, prefix: string, empty = false) {
     if (text[cursor] !== '\n')
         return;
     let line = cursor + 1;
@@ -117,22 +146,33 @@ function itemGap(text: string, cursor: number, end: number, prefix: string) {
         if (quoted && text[line] !== '>')
             return;
         let stop = line + Number(quoted);
-        while (stop < end && text[stop] === ' ')
+        while (stop < end && (text[stop] === ' ' || text[stop] === '\t'))
             stop++;
         if (text[stop] !== '\n')
             break;
+        if (empty && line > cursor + 1)
+            return; // Two blanks after a bare marker can terminate the list.
         line = stop + 1;
     }
-    const next = lineStart(text, line, prefix);
-    if (next !== undefined && next < end)
-        return { next, blank: line > cursor + 1 };
+    const start = lineStart(text, line, prefix);
+    if (start && start.next < end)
+        return { ...start, blank: line > cursor + 1 };
 }
 
-function childList(text: string, spans: Uint32Array, i: number, prefix: string, limit: number, cursor: number, depth: number) {
-    const start = lineStart(text, cursor + 1, prefix);
-    if (text[cursor] !== '\n' || start === undefined || spans[i] !== start || spans[i + 1] > limit)
+function childList(text: string, spans: Uint32Array, i: number, level: IListLevel, limit: number, cursor: number, item: IListEntry) {
+    if (!item.text || item.quoted)
         return;
-    return listStates(text, spans, i, prefix, depth + 1);
+    const parentColumn = item.contentColumn;
+    const gap = itemGap(text, cursor, limit, level.prefix);
+    if (!gap || gap.column < parentColumn || gap.column > parentColumn + 3
+        || spans[i] !== gap.next || spans[i + 1] > limit) {
+        return;
+    }
+    if (!/^(?:[*+-]|1[.)])[ \t]+[^ \t\n]/.test(text.slice(gap.next, spans[i + 4])))
+        return;
+    const child = readList(text, spans, i, { prefix: level.prefix, depth: level.depth + 1, column: gap.column, parentColumn });
+    if (child)
+        return { ...child, blank: gap.blank };
 }
 
 // Consume only the indexed lines of this item. A gap or a missing line
@@ -141,16 +181,18 @@ function isContinuation(kind: number) {
     return kind === CONTINUATION || kind === LAZY_CONTINUATION;
 }
 
-function listContinuation(text: string, spans: Uint32Array, i: number, prefix: string, width: number, limit: number) {
+function listContinuation(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, limit: number) {
     const lines: string[] = [];
-    const indent = prefix + ' '.repeat(width);
     do {
         const previous = spans[i - 2];
         const start = spans[i];
         const end = spans[i + 1];
-        const expected = spans[i + 2] === CONTINUATION ? indent : prefix;
-        if (text[previous] !== '\n' || start !== lineStart(text, previous + 1, expected)
-            || start >= end || end > limit || text.slice(start, end).includes('\n')) {
+        const lazy = spans[i + 2] === LAZY_CONTINUATION;
+        if (lazy && (level.depth !== 1 || (!lines.length && (!item.text || item.padding === 4))))
+            return;
+        const indent = lineStart(text, previous + 1, level.prefix);
+        if (text[previous] !== '\n' || !indent || start !== indent.next || indent.column !== (lazy ? 0 : item.contentColumn)
+            || start >= end || end > limit || /[\n\t]/.test(text.slice(start, end))) {
             return;
         }
         lines.push(text.slice(start, end));
@@ -159,16 +201,19 @@ function listContinuation(text: string, spans: Uint32Array, i: number, prefix: s
     return { next: i, text: lines.join('\n') };
 }
 
-function wrappedItem(text: string, spans: Uint32Array, i: number, cursor: number, end: number, prefix: string) {
-    const item = listEntry(text, spans, i, cursor, end);
+function wrappedItem(text: string, spans: Uint32Array, i: number, cursor: number, end: number, level: IListLevel, start: number) {
+    // A bare dash after a tabbed child may underline the parent paragraph.
+    if (level.depth > 1 && spans[i + 2] === EMPTY_ITEM && text.startsWith('-\t', start))
+        return;
+    const item = listEntry(text, spans, i, cursor, end, level);
     if (!item)
         return;
     i += 3;
     if (spans[i - 2] < end && isContinuation(spans[i + 2])) {
-        const wrap = listContinuation(text, spans, i, prefix, item.width, end);
-        if (!wrap || item.quoted || !item.text)
+        const wrap = listContinuation(text, spans, i, level, item, end);
+        if (!wrap || item.quoted)
             return;
-        item.text += `\n${wrap.text}`;
+        item.text = item.text ? `${item.text}\n${wrap.text}` : wrap.text;
         i = wrap.next;
     }
     return { item, next: i };
@@ -178,10 +223,14 @@ export function isListKind(kind: number) {
     return kind === LIST || kind === LOOSE_LIST;
 }
 
-export function listStates(text: string, spans: Uint32Array, i: number, prefix = '', depth = 1): IListResult | undefined {
+export function listStates(text: string, spans: Uint32Array, i: number, prefix = ''): IListResult | undefined {
+    return readList(text, spans, i, { prefix, depth: 1, column: 0, parentColumn: 0 });
+}
+
+function readList(text: string, spans: Uint32Array, i: number, level: IListLevel): IListResult | undefined {
     const start = spans[i];
     const end = spans[i + 1];
-    if (depth > 16 || start >= end || end > text.length)
+    if (level.depth > 16 || start >= end || end > text.length)
         return;
     const loose = spans[i + 2] === LOOSE_LIST;
     const classified: Array<{ item: IListEntry; listItemType: IListEntry['listItemType'] }> = [];
@@ -190,7 +239,7 @@ export function listStates(text: string, spans: Uint32Array, i: number, prefix =
     let foundGap = false;
     i += 3;
     while (cursor < end) {
-        const entry = wrappedItem(text, spans, i, cursor, end, prefix);
+        const entry = wrappedItem(text, spans, i, cursor, end, level, start);
         if (!entry || (delimiter && delimiter !== entry.item.bulletMarkerOrDelimiter))
             return;
         const { item } = entry;
@@ -200,18 +249,17 @@ export function listStates(text: string, spans: Uint32Array, i: number, prefix =
         cursor = spans[i - 2];
         // A child list is in source order directly after its owning item.
         if (cursor < end && isListKind(spans[i + 2])) {
-            if (!item.text)
-                return;
-            const child = childList(text, spans, i, prefix + ' '.repeat(item.width), end, cursor, depth);
+            const child = childList(text, spans, i, level, end, cursor, item);
             if (!child)
                 return;
+            foundGap ||= child.blank;
             item.nested = child.states;
             cursor = spans[i + 1];
             i = child.next;
         }
         if (cursor < end) {
-            const gap = itemGap(text, cursor, end, prefix);
-            if (!gap)
+            const gap = itemGap(text, cursor, end, level.prefix, !item.text);
+            if (!gap || gap.column !== level.column)
                 return;
             foundGap ||= gap.blank;
             cursor = gap.next;

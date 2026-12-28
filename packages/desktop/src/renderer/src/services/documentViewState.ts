@@ -1,14 +1,18 @@
 import type CodeMirror from 'codemirror'
 import type { Muya, TSelectionState } from '@muyajs/core'
-import type { DocumentViewState, SourcePosition, IFileState } from '@shared/types/files'
+import type { DocumentViewState, SourcePosition, SourceScrollAnchor, IFileState } from '@shared/types/files'
 import { STATE_LIMITS } from '@shared/types/applicationState'
 import { getHash } from '@/util/fileSystem'
 import { adjustTrailingNewlines } from '@/util/markdown'
 
 interface SourceView {
   editor: Pick<CodeMirror.Editor, 'getValue' | 'getCursor' | 'setSelection' | 'lineCount' | 'getLine'>
-  // CodeMirror renders full-height; its containing source pane owns scrolling.
+  // The mounted editor invalidates its snapshot on beforeChange and refreshes it on flush.
+  markdown?: () => string
+  // The pane owns the scroll position, including in a windowed CodeMirror.
   container: HTMLElement
+  scrollAnchor?: () => SourceScrollAnchor | undefined
+  syncScroll?: (saved?: SourceScrollAnchor) => void
 }
 interface RenderedView {
   engine: Pick<Muya, 'getMarkdown' | 'getSelectionState' | 'setSelection' | 'setCursorByOffset'>
@@ -36,34 +40,60 @@ const keys = (values: string[]): string[] =>
     0,
     STATE_LIMITS.collapsedOutlineKeysPerDocument
   )
+const sourceMarkdown = (view: SourceView): string => view.markdown?.() ?? view.editor.getValue()
+const matchesMarkdown = (current: string, markdown: string, policy = 2): boolean =>
+  current === markdown ||
+  adjustTrailingNewlines(current, policy) === adjustTrailingNewlines(markdown, policy)
+
 /** Applies editor view state without reading or writing document files or editor contents. */
 export class DocumentViewAdapter {
+  // Scroll, caret and save checkpoints can all observe the same text. Keep only
+  // the latest exact input per mounted view, including a hash still in flight.
+  private readonly _digests = new WeakMap<SourceView | RenderedView, {
+    markdown: string
+    hash: Promise<string>
+  }>()
+
   constructor(
     private readonly _hash: (markdown: string) => Promise<string> =
       (markdown) => getHash(markdown, 'utf8', 'sha256')
   ) {}
 
+  private _contentHash(markdown: string, ports: ViewPorts): Promise<string> {
+    const view = ports.source ?? ports.rendered
+    if (!view) return this._hash(markdown)
+    const cached = this._digests.get(view)
+    if (cached?.markdown === markdown) return cached.hash
+    const hash = this._hash(markdown)
+    this._digests.set(view, { markdown, hash })
+    void hash.catch(() => {
+      if (this._digests.get(view)?.hash === hash) this._digests.delete(view)
+    })
+    return hash
+  }
+
   async capture(markdown: string, ports: ViewPorts): Promise<DocumentViewState> {
-    const source = ports.source?.editor
+    const source = ports.source
     const selection = !source ? (ports.rendered?.engine.getSelectionState() ?? null) : null
+    const matching = source && matchesMarkdown(sourceMarkdown(source), markdown, ports.trimTrailingNewline)
+    const scrollAnchor = matching ? source.scrollAnchor?.() : undefined
     const captured = {
       sourceSelection:
-        source &&
-        adjustTrailingNewlines(source.getValue(), ports.trimTrailingNewline ?? 2) ===
-          adjustTrailingNewlines(markdown, ports.trimTrailingNewline ?? 2)
+        matching
           ? {
-            anchor: position(source, source.getCursor('anchor')),
-            focus: position(source, source.getCursor('head'))
+            anchor: position(source.editor, source.editor.getCursor('anchor')),
+            focus: position(source.editor, source.editor.getCursor('head'))
           }
           : null,
       muyaSelection: selection
         ? (JSON.parse(JSON.stringify(selection)) as DocumentViewState['muyaSelection'])
         : null,
       sourceScrollTopPx: nonnegative(ports.source?.container.scrollTop ?? 0),
+      ...(scrollAnchor && { sourceScrollAnchor: scrollAnchor }),
       renderedScrollTopPx: nonnegative(ports.rendered?.container.scrollTop ?? 0),
       collapsedOutlineKeys: keys(ports.collapsedOutlineKeys ?? [])
     }
-    return { ...captured, contentSha256: await this._hash(markdown) }
+    return { ...captured, contentSha256: await this._contentHash(markdown, ports) }
   }
 
   async restore(
@@ -73,7 +103,7 @@ export class DocumentViewAdapter {
     enabled = true
   ): Promise<string[]> {
     const matching =
-      enabled && state !== null && state.contentSha256 === (await this._hash(markdown))
+      enabled && state !== null && state.contentSha256 === (await this._contentHash(markdown, ports))
     if (ports.isCurrent && !ports.isCurrent()) return []
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const source = ports.source
@@ -83,6 +113,9 @@ export class DocumentViewAdapter {
       const focus = position(source.editor, selection?.focus ?? { line: 0, ch: 0 })
       if (!ports.preserveCaret) source.editor.setSelection(anchor, focus, { scroll: false })
       source.container.scrollTop = enabled ? nonnegative(state?.sourceScrollTopPx ?? 0) : 0
+      // A pending native scroll from setting the incoming caret must not
+      // overwrite the saved viewport before the outer scroll event fires.
+      source.syncScroll?.(matching ? state?.sourceScrollAnchor : undefined)
     }
     if (ports.rendered) {
       const { engine, container } = ports.rendered
@@ -161,6 +194,7 @@ export const captureDocumentView = async(
         ? JSON.parse(JSON.stringify(previous.sourceSelection))
         : null
       captured.sourceScrollTopPx = previous.sourceScrollTopPx
+      if (previous.sourceScrollAnchor) captured.sourceScrollAnchor = { ...previous.sourceScrollAnchor }
     } else {
       captured.muyaSelection = previous.muyaSelection
         ? JSON.parse(JSON.stringify(previous.muyaSelection))
@@ -173,10 +207,9 @@ export const captureDocumentView = async(
 export const isDocumentViewReady = (id: string, markdown: string, trimTrailingNewline = 2): boolean => {
   const ports = portsFor(id)
   const current = ports.source
-    ? ports.source.editor.getValue()
+    ? sourceMarkdown(ports.source)
     : rendered?.documentId() === id ? rendered.markdown() : null
-  return current !== null &&
-    adjustTrailingNewlines(current, trimTrailingNewline) === adjustTrailingNewlines(markdown, trimTrailingNewline)
+  return current !== null && matchesMarkdown(current, markdown, trimTrailingNewline)
 }
 export const restoreDocumentView = (
   id: string,

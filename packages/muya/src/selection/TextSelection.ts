@@ -154,9 +154,14 @@ class TextSelection {
             return null;
 
         const anchor = resolveEndpoint(anchorNode, anchorOffset);
-        const focus = resolveEndpoint(focusNode, focusOffset);
-
-        if (!anchor || !focus)
+        if (!anchor)
+            return null;
+        // A caret has one DOM endpoint. Avoid a second paragraph walk while
+        // keeping the two returned paths independent.
+        const focus = anchorNode === focusNode && anchorOffset === focusOffset
+            ? { ...anchor, path: [...anchor.path] }
+            : resolveEndpoint(focusNode, focusOffset);
+        if (!focus)
             return null;
 
         const anchorBlock = anchor.block;

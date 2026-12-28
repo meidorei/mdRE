@@ -1,3 +1,4 @@
+import type Content from '../block/base/content';
 import type Parent from '../block/base/parent';
 import type { Muya } from '../muya';
 import type { Nullable } from '../types';
@@ -67,6 +68,25 @@ class Clipboard {
     }
 
     constructor(public muya: Muya) {}
+
+    // Replacing the document can reuse both the block and its DOM node.
+    isCurrentTarget(block: Nullable<Content>, documentGeneration: number): boolean {
+        return documentGeneration === this.muya.editor.documentGeneration
+            && !this.muya.isReadOnly && this.muya.isBlockInDocument(block);
+    }
+
+    // A delayed read must not replace a later selection in the same paragraph.
+    // Only compare the target text so edits to other blocks can still commit.
+    captureTextTarget(block: Content, documentGeneration: number, cursor = block.getCursor()) {
+        const { text } = block;
+        return () => {
+            if (!cursor || !this.isCurrentTarget(block, documentGeneration) || block.text !== text)
+                return false;
+            const current = block.getCursor();
+            return !!current && current.start.offset === cursor.start.offset
+                && current.end.offset === cursor.end.offset && current.direction === cursor.direction;
+        };
+    }
 
     private _listen() {
         const ownsEvent = () => {
@@ -231,14 +251,40 @@ class Clipboard {
 
     // Read explicitly: Chromium no longer dispatches paste for execCommand('paste').
     async pasteAsPlainText(): Promise<void> {
-        const target = this.selection.getTextSelection()?.anchor.block;
+        const isCurrent = this._captureReadTarget();
+        if (!isCurrent)
+            return;
         const text = await this._readClipboardText();
-        if (this.muya.isReadOnly || !this.muya.isBlockInDocument(target))
-            return;
-        if (this.selection.getTextSelection()?.anchor.block !== target)
-            return;
-        if (text)
+        if (text && isCurrent())
             await pastePlainText(this, text);
+    }
+
+    private _captureReadTarget() {
+        const selection = this.selection.getTextSelection();
+        if (!selection)
+            return;
+        const { anchor, focus, isSelectionInSameBlock } = selection;
+        const { documentGeneration } = this.muya.editor;
+        if (!this.isCurrentTarget(anchor.block, documentGeneration))
+            return;
+        if (isSelectionInSameBlock)
+            return this.captureTextTarget(anchor.block, documentGeneration);
+
+        // A cross-block paste cuts the range before inserting the clipboard
+        // data. Check the intervening text as well as both endpoints first.
+        const anchorText = anchor.block.text;
+        const focusText = focus.block.text;
+        const selected = this.selection.getSelectedText();
+        return () => {
+            if (!this.isCurrentTarget(anchor.block, documentGeneration) || !this.isCurrentTarget(focus.block, documentGeneration)
+                || anchor.block.text !== anchorText || focus.block.text !== focusText) {
+                return false;
+            }
+            const current = this.selection.getTextSelection();
+            return current?.anchor.block === anchor.block && current.anchor.offset === anchor.offset
+                && current.focus.block === focus.block && current.focus.offset === focus.offset
+                && this.selection.getSelectedText() === selected;
+        };
     }
 
     pasteImage(src: string): Promise<void> {

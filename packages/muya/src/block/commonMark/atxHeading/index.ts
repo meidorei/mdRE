@@ -5,7 +5,7 @@ import type { TBlockPath } from '../../types';
 import { CLASS_NAMES } from '../../../config';
 import { mixins } from '../../../utils';
 import Parent from '../../base/parent';
-import { isHiddenByFold, refreshFoldVisibility } from '../../folding';
+import { foldHidesBlock, refreshFoldVisibility } from '../../folding';
 import LeafQueryBlock from '../../mixins/leafQueryBlock';
 import { ScrollPage } from '../../scrollPage';
 import HeadingFoldToggle from '../headingFoldToggle';
@@ -69,9 +69,8 @@ class AtxHeading extends Parent {
 
         // A keyboard selection must never remain in content that just disappeared.
         const { anchorBlock, focusBlock } = this.muya.editor.selection;
-        if (folded && [anchorBlock, focusBlock].some(block =>
-            block && isHiddenByFold(block),
-        )) {
+        if (folded && ((anchorBlock && foldHidesBlock(this, anchorBlock))
+            || (focusBlock && focusBlock !== anchorBlock && foldHidesBlock(this, focusBlock)))) {
             const content = this.children.head;
             if (content?.isContent())
                 content.setCursor(content.text.length, content.text.length, true);

@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
+import { readFile, writeFile } from 'node:fs/promises'
+import { sessionDialogs } from '../parity/sessionDialogs'
 import {
+  clickMenuById,
   launchWithMarkdown,
   waitForMenuReady,
   getMarkdownContent,
@@ -11,6 +14,67 @@ import {
 const undo = async(app: Parameters<typeof sendIpcToRenderer>[0]): Promise<void> => {
   await sendIpcToRenderer(app, 'mt::editor-edit-action', 'undo')
 }
+
+test('a disk-only BOM and CRLF change survives saving without authorizing a later overwrite', async() => {
+  const text = 'Some text\n\nNext paragraph\n'
+  const raw = '\uFEFF' + text.replaceAll('\n', '\r\n')
+  const { app, page, filePath } = await launchWithMarkdown(text, {
+    preferences: { autoSave: false, autoNormalizeLineEndings: false }
+  })
+  try {
+    await waitForMenuReady(app)
+    const first = page.locator('.mu-editor .mu-paragraph-content').first()
+    await first.click()
+    await page.keyboard.press('End')
+    const node = await first.elementHandle()
+    const format = () => page.evaluate(() => {
+      type Editor = { currentFile: { encoding: { isBom: boolean }; lineEnding: string; isSaved: boolean } }
+      const root = document.querySelector('#app') as Element & {
+        __vue_app__: { config: { globalProperties: { $pinia: { _s: Map<string, Editor> } } } }
+      }
+      const file = root.__vue_app__.config.globalProperties.$pinia._s.get('editor')?.currentFile
+      if (!file) throw new Error('Missing current document')
+      return [file.encoding.isBom, file.lineEnding, file.isSaved]
+    })
+    expect(await format()).toEqual([false, 'lf', true])
+    await writeFile(filePath, raw)
+    await expect.poll(format).toEqual([true, 'crlf', true])
+    await page.keyboard.press('ArrowLeft')
+    expect(await node.evaluate(el => el.isConnected)).toBe(true)
+    expect(await readFile(filePath, 'utf8')).toBe(raw)
+    await page.keyboard.press('End')
+    await page.keyboard.insertText('!')
+    await expect.poll(format).toEqual([true, 'crlf', false])
+    await clickMenuById(app, 'fileSaveMenuItem')
+    await expect.poll(format).toEqual([true, 'crlf', true])
+    expect(await readFile(filePath, 'utf8')).toBe(raw.replace('Some text', 'Some text!'))
+
+    // Restoring the exact bytes we accepted earlier is a new conflict after
+    // saving a different version. Dismiss reload and cancel the overwrite.
+    const prompts = await sessionDialogs(app, { choices: [1, 0] })
+    await page.keyboard.insertText('?')
+    await expect.poll(format).toEqual([true, 'crlf', false])
+    await writeFile(filePath, raw)
+    const notification = page.locator('.editor-notifications')
+    await expect(notification.locator('button')).toHaveCount(2)
+    await notification.locator('button[aria-label]').click()
+    await expect(notification).toBeHidden()
+    await clickMenuById(app, 'fileSaveMenuItem')
+    await expect.poll(async() => ({
+      prompts: await prompts.count(),
+      disk: await readFile(filePath, 'utf8')
+    })).toEqual({ prompts: 1, disk: raw })
+    await expect(first).toHaveText('Some text!?')
+    expect(await format()).toEqual([true, 'crlf', false])
+
+    await clickMenuById(app, 'fileSaveMenuItem')
+    await expect.poll(format).toEqual([true, 'crlf', true])
+    expect(await prompts.count()).toBe(2)
+    expect(await readFile(filePath, 'utf8')).toBe(raw.replace('Some text', 'Some text!?'))
+  } finally {
+    await app.close()
+  }
+})
 
 test.describe('External disk reload — undo restores the pre-change document', () => {
   // Legacy muyajs kept a full-state snapshot of the pre-reload document so the

@@ -1208,9 +1208,9 @@ const scrollToCursor = (duration = 300) => {
 const scrollToCords = (y: number) => {
   const container = getScrollContainer()
   if (!container) return
-  // Temporarily pad partially rendered documents so saved scroll offsets are not clamped.
-
-  const maxScrollHeight = container.scrollHeight - container.clientHeight
+  // A top-of-document restore never needs padding. Reading scrollHeight
+  // immediately after setContent would force layout of the whole document.
+  const maxScrollHeight = y > 0 ? container.scrollHeight - container.clientHeight : 0
   if (y > maxScrollHeight) {
     const editorId = container.firstElementChild as HTMLElement | null
     if (editorId) {
@@ -1989,7 +1989,9 @@ onMounted(() => {
   // so the desktop can persist each tab's scroll position.
   scrollHandler = () => {
     documentViewChanged()
-    if (!sourceCode.value) updateActiveHeading(container.getBoundingClientRect().top + 80)
+    if (!sourceCode.value && headingElementCache.length > 0) {
+      updateActiveHeading(container.getBoundingClientRect().top + 80)
+    }
     if (currentFile.value) {
       editorStore.updateScrollPosition(currentFile.value.id, container.scrollTop)
     }
@@ -2189,14 +2191,13 @@ onBeforeUnmount(() => {
 .editor-wrapper.source {
   position: absolute;
   z-index: -1;
-  top: 0;
-  left: 0;
+  /* Keep the hidden document at its editing width. An auto-sized absolute
+     wrapper shrinks to the text width and rewraps every line twice. */
+  inset: 0;
   overflow: hidden;
-  /* `z-index: -1` only hides the editor visually; `document.elementsFromPoint`
-     ignores stacking, so muya's mousemove-driven float tools (front button/menu,
-     table drag/column toolbars, preview toolbar) still re-trigger over the source
-     editor. Drop the subtree from hit-testing too so they cannot (#4731). */
-  pointer-events: none;
+  /* Clip the hidden editor out of elementsFromPoint (#4731). Unlike inherited
+     pointer-events this leaves each paragraph's computed style intact. */
+  clip-path: inset(100%);
 }
 
 /* `document.elementsFromPoint` ignores stacking, so muya's mousemove-driven

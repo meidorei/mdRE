@@ -6,7 +6,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ApplicationState } from '../../src/shared/types/applicationState'
-import { enterSourceMode, exitSourceMode, forwardArguments, launchElectron, sendIpcToRenderer } from './helpers'
+import {
+  clickMenuById, enterSourceMode, exitSourceMode, forwardArguments, launchElectron, makeRoomForOutline,
+  sendIpcToRenderer, sizeEditor
+} from './helpers'
 import { windowsSession } from '../parity/specHost'
 import { sessionDialogs } from '../parity/sessionDialogs'
 import { windowMetrics } from '../parity/geometry'
@@ -113,6 +116,36 @@ test('source scrolling is checkpointed and restored from the visible outer conta
   await expect
     .poll(() => restored.page.locator('.source-code').evaluate((element) => element.scrollTop))
     .toBe(480)
+})
+
+test('wrapped source keeps its reading line after outline navigation, reflow and restart', async() => {
+  // Most preceding lines are initially offscreen. CodeMirror underestimates
+  // how often these full-width characters wrap in a narrow editor.
+  const paragraphs = Array.from({ length: 1200 }, (_, i) => `${i} ${'中'.repeat(120)}`)
+  paragraphs[0] = '# Opening section'
+  paragraphs[600] = '# Middle destination'
+  const { app, page } = await launch(paragraphs.join('\n\n') + '\n')
+  await makeRoomForOutline(app, page)
+  await enterSourceMode(page, app)
+  const heading = page.locator('.side-bar-toc').getByText('Middle destination', { exact: true })
+  if (!await heading.isVisible()) await clickMenuById(app, 'tocMenuItem')
+  await heading.click()
+  const expectAligned = async(view: typeof page) => {
+    await expect.poll(() => view.locator('.source-code').evaluate(outer => {
+      const line = Array.from(outer.querySelectorAll('.CodeMirror-line'))
+        .find(node => node.textContent?.includes('Middle destination'))
+      return line && Math.abs(line.getBoundingClientRect().top - outer.getBoundingClientRect().top - 50) < 2
+    })).toBe(true)
+  }
+  await expectAligned(page)
+  await sizeEditor(app, page, 760, 800)
+  await expectAligned(page)
+  await expect.poll(() => readState().session.windows[0].documents[0].view?.sourceScrollAnchor?.line)
+    .toBe(1200)
+  const restored = await restart(app)
+  await expectAligned(restored.page)
+  await expect(restored.page.locator('.source-code .CodeMirror-line').filter({ hasText: 'Middle destination' }))
+    .toBeInViewport()
 })
 
 test('an explicit TOC position preference moves the live outline and survives restart', async() => {

@@ -2,6 +2,7 @@
 // Refuse partial runs instead of accidentally comparing unlike samples.
 import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { Measurement } from './bench'
 import type { Row } from './search'
 
@@ -24,12 +25,12 @@ function compare<T extends { edition: string }>(
   rows: T[], values: (row: T) => number[], statistic: Statistic, aggregate = summarize
 ) {
   const sample = (edition: string) => aggregate(rows.filter(row => row.edition === edition).flatMap(values))
-  const electron = sample('electron')
+  const reference = sample(baseline)
   const tauri = sample('tauri')
-  assert.equal(electron.count, tauri.count)
-  const delta = tauri[statistic] - electron[statistic]
-  const percent = electron[statistic] === 0 ? null : 100 * delta / electron[statistic]
-  return { statistic, electron, tauri, delta, percent }
+  assert.equal(reference.count, tauri.count)
+  const delta = tauri[statistic] - reference[statistic]
+  const percent = reference[statistic] === 0 ? null : 100 * delta / reference[statistic]
+  return { statistic, [baseline]: reference, tauri, delta, percent }
 }
 
 function checkPairs<T extends { edition: string; round: number }>(rows: T[], labels: string[], key: (r: T) => string) {
@@ -37,7 +38,7 @@ function checkPairs<T extends { edition: string; round: number }>(rows: T[], lab
   assert(Number.isInteger(rounds) && rounds > 0, 'Missing benchmark samples')
   let index = 0
   for (let round = 0; round < rounds; round++) {
-    const order = round % 2 ? ['tauri', 'electron'] : ['electron', 'tauri']
+    const order = round % 2 ? ['tauri', baseline] : [baseline, 'tauri']
     for (const edition of order) {
       for (const label of labels) {
         const row = rows[index++]
@@ -52,10 +53,21 @@ const [benchFile, searchFile] = process.argv.slice(2)
 assert(benchFile && searchFile, 'Supply measurements.json from bench and UI search')
 const bench: Measurement[] = JSON.parse(readFileSync(benchFile, 'utf8'))
 const searches: Row[] = JSON.parse(readFileSync(searchFile, 'utf8'))
+const baseline = bench[0]?.edition === 'baseline' ? 'baseline' : 'electron'
 const rounds = checkPairs(bench, ['fresh', 'repeat'], row => row.launch)
 const modes = ['quick', 'sidebar']
 const queries = ['some', 'none', 'limited', 'replaced']
 const searchRounds = checkPairs(searches, modes.flatMap(mode => queries.map(q => mode + '-' + q)), row => row.mode + '-' + row.query)
+// Legacy Electron measurements have no companion file. Same-host runs
+// must name the same two releases in both sets of measurements.
+const readPrograms = (file: string) => {
+  const hashes = JSON.parse(readFileSync(join(dirname(file), 'programs.json'), 'utf8'))
+  assert.deepEqual(Object.keys(hashes).sort(), ['baseline', 'tauri'])
+  for (const key of ['baseline', 'tauri']) assert.match(hashes[key], /^[a-f0-9]{64}$/)
+  return hashes
+}
+const programs = baseline === 'baseline' ? readPrograms(benchFile) : undefined
+if (programs) assert.deepEqual(readPrograms(searchFile), programs, 'Bench and search builds differ')
 const metrics: Record<string, ReturnType<typeof compare>> = {}
 const desktop = (name: string, values: (row: Measurement) => number[], statistic: Statistic = 'median') => {
   metrics[name] = compare(bench, values, statistic)
@@ -117,4 +129,4 @@ for (const mode of modes) {
       row.mode === mode && (query === 'all' || row.query === query) ? [row.elapsed] : [], 'median')
   }
 }
-console.log(JSON.stringify({ rounds, searchRounds, refreshHz, metrics }, null, 2))
+console.log(JSON.stringify({ rounds, searchRounds, refreshHz, programs, metrics }, null, 2))

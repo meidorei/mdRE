@@ -187,6 +187,29 @@ describe('test LinkedList', () => {
 });
 
 describe('cursor lookups on long sibling lists', () => {
+    it('appends more siblings than fit in a single call argument list', () => {
+        const list = new LinkedList<IMockNode>();
+        const nodes = Array.from({ length: 150000 }, (_, value) => ({ value, prev: null, next: null }));
+        list.appendMany(nodes);
+        expect(list.length).toBe(nodes.length);
+        expect(list.head).toBe(nodes[0]);
+        expect(list.tail).toBe(nodes[nodes.length - 1]);
+        expect(list.find(75000)).toBe(nodes[75000]);
+    });
+
+    it('walks from the last known position to nearby section boundaries in either direction', () => {
+        const list = new LinkedList<IMockNode>();
+        const nodes = Array.from({ length: 1000 }, createLinkedNode);
+        list.appendMany(nodes);
+        expect(list.offset(nodes[500])).toBe(500);
+        Object.defineProperty(nodes[2], 'next', {
+            get: () => { throw new Error('unexpected scan from the beginning'); },
+        });
+        expect(list.offset(nodes[512])).toBe(512);
+        expect(list.offset(nodes[503])).toBe(503);
+        expect(list.offset(nodes[506])).toBe(506);
+    });
+
     it('invalidates cached positions on insert, removal and moves between lists', () => {
         const list = new LinkedList<IMockNode>();
         const other = new LinkedList<IMockNode>();

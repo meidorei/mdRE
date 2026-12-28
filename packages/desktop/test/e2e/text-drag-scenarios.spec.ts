@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { clickMenuById, launchElectron, launchWithMarkdown, sendIpcToRenderer, waitForEditor } from './helpers'
+import { windowsSession } from '../parity/specHost'
 
 interface IContentElement extends HTMLElement {
   __MUYA_BLOCK__: { text: string; muya: Muya }
@@ -236,9 +237,18 @@ for (const action of ['Escape', 'outside', 'blur', 'read-only', 'replace']) {
       if (action === 'Escape') await page.keyboard.press('Escape')
       if (action === 'outside') await page.mouse.move(5, 5)
       if (action === 'blur') {
-        if (process.platform === 'linux') {
-          // Xvfb CI cannot reliably transfer native window focus.
-          await page.locator('.mu-editor').evaluate(node => (node as HTMLElement).blur())
+        if (windowsSession(app) || process.platform === 'linux') {
+          // WebView2 has no BrowserWindow and Xvfb cannot reliably transfer
+          // window focus. Verify the real blur before mouseup can end the drag.
+          const editor = page.locator('.mu-editor')
+          await expect(editor).toBeFocused()
+          const blurred = await editor.evaluate(node => {
+            let observed = false
+            node.addEventListener('blur', event => { observed = event.isTrusted }, { once: true })
+            node.blur()
+            return observed
+          })
+          expect(blurred).toBe(true)
         } else {
           const window = await app.browserWindow(page)
           await window.evaluate(window => window.blur())
@@ -458,11 +468,17 @@ test('A09 switching tabs during a drag preserves both documents', async() => {
 })
 
 test('A09 closing the window during a drag leaves the original file unchanged', async() => {
-  await withDocument('ABCDE\n\nTarget\n', async({ app, page, filePath }) => {
+  const original = 'ABCDE\n\nTarget\n'
+  await withDocument(original, async({ app, page, filePath }) => {
     await beginDrag(page, await dragPoints(page, 0, 1, 3, 1))
-    const window = await app.browserWindow(page)
-    await window.evaluate(window => window.close())
+    await expect(page.locator('.mu-text-drag-preview')).toBeVisible()
+    if (windowsSession(app)) {
+      await page.evaluate(() => window.electron.windowControl.close())
+    } else {
+      const window = await app.browserWindow(page)
+      await window.evaluate(window => window.close())
+    }
     await expect.poll(() => page.isClosed()).toBe(true)
-    expect(await readFile(filePath, 'utf8')).toBe('ABCDE\n\nTarget\n')
+    expect(await readFile(filePath)).toEqual(Buffer.from(original, 'utf8'))
   })
 })

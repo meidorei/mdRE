@@ -8,7 +8,7 @@ import { ChangeSource } from '../../types';
 import { operateClassName } from '../../utils/dom';
 import logger from '../../utils/logger';
 import { isFoldableHeading } from '../commonMark/atxHeading/foldSection';
-import { refreshFoldVisibility } from '../folding';
+import { batchFoldVisibility, refreshFoldVisibility } from '../folding';
 
 const debug = logger('parent:');
 
@@ -86,7 +86,7 @@ class Parent extends TreeNode {
     }
 
     length() {
-        return this.reduce((acc: number) => acc + 1, 0);
+        return this.children.length;
     }
 
     offset(node: TreeNode) {
@@ -100,14 +100,17 @@ class Parent extends TreeNode {
     append(...childrenAndSource: [...Parent[], ChangeSource]): void;
     append(...children: Parent[]): void;
     append(...args: unknown[]) {
-        if (!this.muya.canMutate)
-            return;
         const last = args[args.length - 1];
         const source = last === ChangeSource.User || last === ChangeSource.Api ? last : ChangeSource.Api;
         if (last === ChangeSource.User || last === ChangeSource.Api)
             args.pop();
-        const children = args as Parent[];
+        this.appendChildren(args as Parent[], source);
+    }
 
+    // A full document can exceed the engine's limit on individual call arguments.
+    protected appendChildren(children: readonly Parent[], source = ChangeSource.Api) {
+        if (!this.muya.canMutate)
+            return;
         if (source === ChangeSource.User)
             this.transactions.captureSelection();
 
@@ -117,7 +120,7 @@ class Parent extends TreeNode {
             this.domNode!.appendChild(domNode!);
         });
 
-        this.children.append(...children);
+        this.children.appendMany(children);
         refreshFoldVisibility(this, children.some(node => isFoldableHeading(node) && node.folded));
 
         if (source === ChangeSource.User) {
@@ -229,8 +232,21 @@ class Parent extends TreeNode {
     }
 
     protected empty() {
-        this.forEach((child) => {
-            this.removeChild(child, ChangeSource.Api);
+        batchFoldVisibility(this, () => {
+            // forEach snapshots the children. During a rebuild no one needs
+            // the old sibling links after removal. A browser edit can keep
+            // one detached node alive, which would retain the rest of its list.
+            this.forEach((child) => {
+                try {
+                    this.removeChild(child, ChangeSource.Api);
+                }
+                finally {
+                    if (!child.parent) {
+                        child.prev = null;
+                        child.next = null;
+                    }
+                }
+            });
         });
     }
 
@@ -271,13 +287,16 @@ class Parent extends TreeNode {
     breadthFirstTraverse(this: Parent, callback: (node: TreeNode) => void) {
         const queue: TreeNode[] = [this];
 
-        while (queue.length) {
-            const node = queue.shift()!;
+        for (let i = 0; i < queue.length; i++) {
+            const node = queue[i];
 
             callback(node);
 
-            if (node.isParent())
-                node.children.forEach(child => queue.push(child));
+            if (node.isParent()) {
+                let remaining = node.children.length;
+                for (let child = node.children.head; child && remaining > 0; child = child.next, remaining--)
+                    queue.push(child);
+            }
         }
     }
 
@@ -285,13 +304,15 @@ class Parent extends TreeNode {
         const stack: TreeNode[] = [this];
 
         while (stack.length) {
-            const node = stack.shift()!;
+            const node = stack.pop()!;
 
             callback(node);
 
             if (node.isParent()) {
-                // Prepend children in order so traversal visits the first document block first.
-                node.children.forEach((child, i) => stack.splice(i, 0, child));
+                // Snapshot siblings before visiting them, in reverse for a LIFO stack.
+                let remaining = node.children.length;
+                for (let child = node.children.tail; child && remaining > 0; child = child.prev, remaining--)
+                    stack.push(child);
             }
         }
     }

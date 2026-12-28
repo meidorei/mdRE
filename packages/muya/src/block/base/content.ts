@@ -410,6 +410,17 @@ class Content extends TreeNode {
         }
     }
 
+    /**
+     * Reflect an already committed replacement without queuing a second text edit.
+     * @internal
+     */
+    syncCommittedText(text: string) {
+        if (!this.muya.editor.isUpdating || !this.muya.canMutate)
+            throw new Error('Expected an active document update');
+        this._text = text;
+        this.update();
+    }
+
     protected get isCollapsed() {
         const { isCollapsed } = this.getCursor() ?? {};
 

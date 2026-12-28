@@ -1,4 +1,4 @@
-import { requestWindowCheckpoint } from '@/store/checkpoint'
+import { requestWindowCheckpoint, watchCheckpointTabs } from '@/store/checkpoint'
 import { pendingImageWrites } from './imageWrites'
 import { nextTick, watch, type WatchStopHandle } from 'vue'
 import debounce from 'lodash/debounce'
@@ -11,7 +11,8 @@ import type {
   WindowCheckpointRequest,
   WindowInitialization
 } from '@shared/types/applicationState'
-import type { IFileState } from '@shared/types/files'
+import type { IFileState, SaveFormatState } from '@shared/types/files'
+import { sameSaveFormat } from '@shared/applicationState/saveFormat'
 import type { SaveDocumentResult } from '@shared/types/ipc'
 import { setSessionActions, useEditorStore } from '@/store/editor'
 import { useLayoutStore } from '@/store/layout'
@@ -32,9 +33,9 @@ import { t } from '@/i18n'
 
 /** Last locally captured content and its revision, retained until native persistence acknowledges it. */
 interface ObservedContent {
-  markdown: string
-  format: string
-  revision: number
+  readonly markdown: string
+  readonly format: SaveFormatState
+  readonly revision: number
   pending: boolean
 }
 
@@ -57,7 +58,15 @@ class WindowSession {
   private readonly _stops: Array<WatchStopHandle | (() => void)> = []
   private _pendingRestore: { id: string; capture: Promise<void> | null } | null = null
   private readonly _pendingOpens: ManagedDocumentPayload[] = []
+  private _closeWatch: { deferred: boolean } | null = null
   private readonly _schedule = debounce(() => {
+    // The host holds its session lock during the final write. A caret-only
+    // checkpoint waiting on it would block the next edit in our ordered queue.
+    // Edits cancel the watch. Explicit saves and close requests call _flush directly.
+    if (this._closeWatch) {
+      this._closeWatch.deferred = true
+      return
+    }
     void this._flush().catch((error) => this._failure(error))
   }, 250)
 
@@ -139,6 +148,7 @@ class WindowSession {
       ipc.on('mt::state::watch-close', (_event, token) => {
         stopCloseWatch?.()
         if (!token) return
+        this._closeWatch = { deferred: false }
         const cancel = (): void => {
           stopCloseWatch?.()
           ipc.send('mt::state::cancel-close', token)
@@ -148,11 +158,16 @@ class WindowSession {
         }
         const events = ['beforeinput', 'input', 'compositionstart', 'paste', 'drop']
         for (const name of events) document.addEventListener(name, input, true)
-        const stop = watch(() => this._editor.tabs.map(file => file.markdown), cancel)
+        const stop = watch(
+          () => this._editor.tabs.map(file => [file.markdown, getOptionsFromState(file)]),
+          cancel
+        )
         stopCloseWatch = () => {
           stopCloseWatch = undefined
           stop()
           for (const name of events) document.removeEventListener(name, input, true)
+          if (this._closeWatch?.deferred) this._schedule()
+          this._closeWatch = null
         }
       })
     )
@@ -189,7 +204,7 @@ class WindowSession {
     })
     onDocumentViewChange(() => {
       if (!this._initializing) {
-        void this._restoreActiveView().catch((error) => this._failure(error))
+        if (this._pendingRestore) void this._restoreActiveView().catch((error) => this._failure(error))
         this._schedule()
       }
     })
@@ -197,16 +212,7 @@ class WindowSession {
     await this._applyInitialization(initialized)
     for (const payload of this._pendingOpens.splice(0)) this._openDocument(payload)
     this._stops.push(
-      watch(
-        () =>
-          this._editor.tabs.map((file) => [
-            file.id,
-            file.markdown,
-            JSON.stringify(getOptionsFromState(file)),
-            file.readOnly
-          ]),
-        () => this._schedule()
-      )
+      watchCheckpointTabs(() => this._editor.tabs, () => this._schedule())
     )
     this._stops.push(
       watch(
@@ -258,7 +264,7 @@ class WindowSession {
     file.tocCollapsedKeys = [...(document.view?.collapsedOutlineKeys ?? [])]
     this._observed.set(document.id, {
       markdown,
-      format: JSON.stringify(getOptionsFromState(file)),
+      format: getOptionsFromState(file),
       revision: payload.contentRevision,
       pending: false
     })
@@ -288,8 +294,10 @@ class WindowSession {
       this._schedule()
       return
     }
+    const bodies = new Map(initialized.documentContents.map((body) => [body.documentId, body]))
+    const statuses = new Map(initialized.documentStatuses?.map((status) => [status.documentId, status]))
     const files = initialized.snapshot.documents.flatMap((document) => {
-      const body = initialized.documentContents.find((body) => body.documentId === document.id)
+      const body = bodies.get(document.id)
       if (!body) return []
       const file = this._file({
         document,
@@ -298,9 +306,7 @@ class WindowSession {
         contentRevision: body.contentRevision,
         selected: false
       })
-      const status = initialized.documentStatuses?.find(
-        (status) => status.documentId === document.id
-      )
+      const status = statuses.get(document.id)
       if (status) {
         file.diskMissing = status.diskMissing
         file.diskConflict = status.diskConflict
@@ -449,6 +455,7 @@ class WindowSession {
 
   private _flush(transactionId: string | null = null): Promise<PersistResult> {
     this._schedule.cancel()
+    if (this._closeWatch) this._closeWatch.deferred = false
     const result = this._queue.catch(() => {}).then(() => this._checkpoint(transactionId))
     this._queue = result
     return result
@@ -461,17 +468,20 @@ class WindowSession {
     this._editor.flushActiveEditor()
     await this._captureActiveView()
     const contents: WindowCheckpointRequest['dirtyContents'] = []
-    const captured = new Map<string, { markdown: string; format: string; revision: number }>()
+    const captured = new Map<string, ObservedContent>()
+    const accepted: { file: IFileState; hash: string }[] = []
     const documents = this._editor.tabs.map((file) => {
       const saveFormat = getOptionsFromState(file)
-      const formatKey = JSON.stringify(saveFormat)
-      const observed = this._observed.get(file.id)
+      let observed = this._observed.get(file.id)
       if (!observed) throw new Error('Unknown document identity')
-      if (file.markdown !== observed.markdown || formatKey !== observed.format) {
-        observed.revision++
-        observed.markdown = file.markdown
-        observed.format = formatKey
-        observed.pending = true
+      if (file.markdown !== observed.markdown || !sameSaveFormat(saveFormat, observed.format)) {
+        observed = {
+          markdown: file.markdown,
+          format: saveFormat,
+          revision: observed.revision + 1,
+          pending: true
+        }
+        this._observed.set(file.id, observed)
       }
       if (observed.pending)
         contents.push({
@@ -479,11 +489,8 @@ class WindowSession {
           contentRevision: observed.revision,
           markdown: file.markdown
         })
-      captured.set(file.id, {
-        markdown: file.markdown,
-        format: formatKey,
-        revision: observed.revision
-      })
+      captured.set(file.id, observed)
+      if (file.acceptedDiskSha256) accepted.push({ file, hash: file.acceptedDiskSha256 })
       return {
         id: file.id,
         acceptedDiskSha256: file.acceptedDiskSha256,
@@ -507,10 +514,11 @@ class WindowSession {
       previewDocumentId: this._editor.tabs.find((file) => file.isPreview)?.id ?? null
     }
     const result = await window.electron.ipcRenderer.invoke('mt::state::checkpoint', request)
+    // Tabs may have closed or been replaced while waiting for the host.
+    const current = new Map(this._editor.tabs.map((file) => [file.id, file]))
     if (result.status !== 'persisted') {
       const sameDocuments =
-        documents.length === this._editor.tabs.length &&
-        documents.every((document) => this._editor.tabs.some((file) => file.id === document.id))
+        documents.length === current.size && documents.every((document) => current.has(document.id))
       if (
         sameDocuments &&
         (result.reason !== 'stale-context' || request.contextToken === this._context.contextToken)
@@ -518,16 +526,21 @@ class WindowSession {
         this._failure(new Error(result.reason))
       return result
     }
+    // A disk version is accepted once. Replaying it after a save could
+    // silently authorize overwriting a later restore of those same bytes.
+    // Leave any newer acceptance made during this request for the next one.
+    for (const { file, hash } of accepted) {
+      if (file.acceptedDiskSha256 === hash) file.acceptedDiskSha256 = undefined
+    }
     for (const document of result.receipt.documents ?? []) {
-      const file = this._editor.tabs.find((file) => file.id === document.id)
+      const file = current.get(document.id)
       const sent = captured.get(document.id)
-      const observed = this._observed.get(document.id)
-      if (!file || !sent || !observed) continue
-      if (observed.revision === sent.revision) observed.pending = false
+      if (!file || !sent || this._observed.get(document.id) !== sent) continue
+      sent.pending = false
       if ((this._serverRevision.get(document.id) ?? -1) > result.receipt.metadataRevision) continue
       this._serverRevision.set(document.id, result.receipt.metadataRevision)
       this._applyResource(file, document)
-      if (file.markdown === sent.markdown && JSON.stringify(getOptionsFromState(file)) === sent.format) {
+      if (file.markdown === sent.markdown && sameSaveFormat(getOptionsFromState(file), sent.format)) {
         file.isSaved = document.content.kind !== 'recovery'
       }
     }
@@ -550,11 +563,11 @@ class WindowSession {
     file.pathname = result.document.resource.location.path
     file.filename = result.document.title
     file.isPendingCreation = false
+    file.acceptedDiskSha256 = undefined
     file.diskConflict = false
     file.diskMissing = false
-    const baseline = { markdown: result.savedMarkdown, format: JSON.stringify(result.savedFormat) }
     file.isSaved =
-      file.markdown === baseline.markdown && JSON.stringify(getOptionsFromState(file)) === baseline.format
+      file.markdown === result.savedMarkdown && sameSaveFormat(getOptionsFromState(file), result.savedFormat)
     if (this._editor.currentFile?.id === file.id) window.DIRNAME = window.path.dirname(file.pathname)
     this._schedule()
   }
@@ -602,8 +615,8 @@ class WindowSession {
   }
 
   dispose(): void {
-    this._schedule.cancel()
     for (const stop of this._stops) stop()
+    this._schedule.cancel()
     setSessionActions(null)
     onDocumentViewChange(null)
   }

@@ -255,7 +255,9 @@ class TreeNode implements ILinkedNode {
         parent.children.remove(this);
         this.parent = null;
         this.domNode?.remove();
-        this.domNode?.classList.remove(CLASS_NAMES.MU_FOLDED_CONTENT);
+        // Removing an absent token can still rewrite the class attribute.
+        if (this.domNode?.classList.contains(CLASS_NAMES.MU_FOLDED_CONTENT))
+            this.domNode.classList.remove(CLASS_NAMES.MU_FOLDED_CONTENT);
         refreshFoldVisibility(parent);
 
         return this;

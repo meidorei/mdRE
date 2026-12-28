@@ -1,17 +1,19 @@
 // Compare the *visible* search results, including the existing 300ms wait
 // in Quick Open. Run from packages/desktop against two portable builds.
+// tsx test/parity/search.ts <external dir> <baseline.exe> <mdre.exe> [rounds] [files] [--tauri-baseline]
 import { strict as assert } from 'node:assert'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
+import { sha256 } from './muyaComparison'
 import { markWindowsProfile, startPortable } from './webview'
 
 type Mode = 'quick' | 'sidebar'
 type Query = 'limited' | 'none' | 'some' | 'replaced'
 export interface Row {
   round: number
-  edition: 'tauri' | 'electron'
+  edition: 'tauri' | 'electron' | 'baseline'
   mode: Mode
   query: Query
   elapsed: number
@@ -89,27 +91,36 @@ async function run(page: Page, mode: Mode, query: Query, some: string[]) {
 }
 
 async function main() {
-  const [root, electron, tauri, repeats = '10', size = '1000'] = process.argv.slice(2)
+  const args = process.argv.slice(2)
+  const baseline = args.at(-1) === '--tauri-baseline' ? 'baseline' : 'electron'
+  if (baseline === 'baseline') args.pop()
+  assert(args.length >= 3 && args.length <= 5)
+  const [root, before, tauri, repeats = '10', size = '1000'] = args
   const outside = relative(resolve('../..'), root)
   assert(isAbsolute(root) && (outside.startsWith('..') || isAbsolute(outside)))
-  assert(isAbsolute(electron) && isAbsolute(tauri))
+  assert(isAbsolute(before) && isAbsolute(tauri))
   assert(Number.isInteger(+repeats) && +repeats > 0 && Number.isInteger(+size) && +size >= 120)
   mkdirSync(root, { recursive: true })
   const directory = mkdtempSync(join(root, 'ui-search-'))
+  if (baseline === 'baseline') {
+    const programs = { baseline: sha256(before), tauri: sha256(tauri) }
+    writeFileSync(join(directory, 'programs.json'), JSON.stringify(programs, null, 2))
+  }
   const project = join(directory, '笔记')
   const some = fixture(project, +size)
   console.log(directory)
   const rows: Row[] = []
   for (let round = 0; round < +repeats; ++round) {
-    const editions: Row['edition'][] = round % 2 ? ['tauri', 'electron'] : ['electron', 'tauri']
+    const editions: Row['edition'][] = round % 2 ? ['tauri', baseline] : [baseline, 'tauri']
     for (const edition of editions) {
       const profile = join(directory, edition + '-' + round)
       mkdirSync(profile)
       writeFileSync(join(profile, 'preferences.json'), JSON.stringify({
         language: 'en', autoSave: false, openFolderInNewWindow: false, openFilesInNewWindow: false
       }))
-      if (edition === 'tauri') markWindowsProfile(profile)
-      const host = await startPortable(edition === 'electron' ? electron : tauri, edition, profile, [project])
+      const runtime = edition === 'electron' ? 'electron' : 'tauri'
+      if (runtime === 'tauri') markWindowsProfile(profile)
+      const host = await startPortable(edition === 'tauri' ? tauri : before, runtime, profile, [project])
       const { page } = host
       const errors: string[] = []
       page.on('pageerror', e => errors.push(e.message))

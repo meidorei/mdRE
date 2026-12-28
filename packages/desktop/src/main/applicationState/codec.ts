@@ -11,7 +11,7 @@ import type {
   WorkspaceDescriptor,
   WorkspaceRecentState
 } from '@shared/types/applicationState'
-import type { DiskBaseline, SourceSelection, SaveFormatState } from '@shared/types/files'
+import type { DiskBaseline, SourceScrollAnchor, SourceSelection, SaveFormatState } from '@shared/types/files'
 import { contentSha256 } from 'common/filesystem'
 
 type ObjectValue = Record<string, unknown>
@@ -138,6 +138,14 @@ const sourcePosition = (value: unknown): boolean =>
   nonnegative(value.line) &&
   Number.isInteger(value.ch) &&
   nonnegative(value.ch)
+const sourceScrollAnchor = (value: unknown): SourceScrollAnchor | undefined =>
+  object(value) &&
+  Object.keys(value).length === 2 &&
+  Number.isSafeInteger(value.line) &&
+  nonnegative(value.line) &&
+  finite(value.offsetPx)
+    ? { line: value.line, offsetPx: value.offsetPx }
+    : undefined
 const blockPath = (value: unknown): boolean =>
   Array.isArray(value) &&
   value.every(
@@ -188,12 +196,14 @@ const view = (value: unknown): DocumentSnapshot['view'] => {
         return null
     } else return null
   }
+  const anchor = sourceScrollAnchor(value.sourceScrollAnchor)
   return {
     contentSha256: value.contentSha256,
     sourceSelection: source as SourceSelection | null,
     muyaSelection: muya as NonNullable<DocumentSnapshot['view']>['muyaSelection'],
     sourceScrollTopPx: value.sourceScrollTopPx,
     renderedScrollTopPx: value.renderedScrollTopPx,
+    ...(anchor && { sourceScrollAnchor: anchor }),
     collapsedOutlineKeys: strings(value.collapsedOutlineKeys)
   }
 }

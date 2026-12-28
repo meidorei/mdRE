@@ -167,6 +167,10 @@ export class BlockBoundaryResolver {
             return beforeIndentedCode(previous, next.text);
 
         if (previous.name === 'paragraph') {
+            // A literal CR ends the paragraph before a dash rule, so the
+            // dashes cannot become a Setext underline. A blank loosens the list.
+            if (next.name === 'thematic-break' && previous.text.endsWith('\r'))
+                return true;
             if ((next.name === 'paragraph' || next.name === 'thematic-break')
                 && definitionBeforeText(previous.text, next.text)) {
                 return true;

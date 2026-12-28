@@ -38,6 +38,11 @@ fn maybe_list(line: &str) -> bool {
     if !matches!(line.as_bytes().get(marker), Some(b'.' | b')')) {
         return false;
     }
+    // A list marker needs whitespace or the end of the line. Keep text
+    // such as "2.two" literal, even with the optional list styles active.
+    if line[marker + 1..].starts_with(char::is_alphanumeric) {
+        return false;
+    }
     // Decimal, single-letter and Roman markers can be lists. A word like
     // "Hello." is unambiguous, even with fancy_lists enabled.
     let prefix = &line[..marker];
@@ -53,6 +58,15 @@ fn maybe_list(line: &str) -> bool {
 fn inline_start(line: &str, first: u8) -> bool {
     match first {
         b'!' => line.starts_with("!["),
+        // A leading emoji shortcode is inline text. Require a letter or
+        // digit so GFM table delimiters such as ":---:" stay with the lexer.
+        b':' => line[1..].split_once(':').is_some_and(|(name, _)| {
+            name.bytes().any(|b| b.is_ascii_alphanumeric())
+                && name.bytes().all(|b| {
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'+' | b'-')
+                })
+        }),
+        b'+' | b'-' => line[1..].starts_with(char::is_alphanumeric),
         b'\\' => matches!(
             line.as_bytes().get(1),
             Some(b'#' | b'$' | b'*' | b'_' | b'`' | b'~' | b'-' | b'+' | b'>' | b'<' | b'!' | b'|')
@@ -135,6 +149,29 @@ fn paragraph_or_heading(line: &str) -> Option<usize> {
     Some(PARAGRAPH)
 }
 
+// An unindented ATX heading or a solid thematic break terminates the outer
+// list. Let the document scanner consume it, retaining the original range.
+pub(super) fn interrupts_list(line: &str) -> bool {
+    match line.as_bytes().first() {
+        Some(b'#') => matches!(paragraph_or_heading(line), Some(1..=6)),
+        Some(&first @ (b'-' | b'*' | b'_')) => line.len() >= 3 && line.bytes().all(|b| b == first),
+        _ => false,
+    }
+}
+
+fn starts_adjacent_list(previous: Option<usize>, line: &str) -> bool {
+    match previous {
+        // Only a nonempty bullet or a literal 1 can interrupt a paragraph.
+        // Require a space: Marked's Setext lookahead treats a tab differently.
+        Some(PARAGRAPH) => line.split_once(' ').is_some_and(|(marker, text)| {
+            matches!(marker, "-" | "*" | "+" | "1." | "1)")
+                && !text.trim_start_matches([' ', '\t']).is_empty()
+        }),
+        Some(1..=6 | RULE) => true,
+        _ => false,
+    }
+}
+
 fn fence_marker(line: &str, options: BlockOptions) -> Option<(&str, usize)> {
     let first = line.as_bytes()[0];
     let width = line.bytes().take_while(|&b| b == first).count();
@@ -180,19 +217,33 @@ pub fn block_spans(markdown: &str) -> Option<Vec<[usize; 3]>> {
     block_spans_with_options(markdown, BlockOptions::default())
 }
 
+// Only the top-level list scanner accounts for tab stops. Locate each tab
+// once, in source coordinates, without expanding or copying the document.
+fn tab_offsets(markdown: &str) -> impl Iterator<Item = usize> {
+    let mut offset = 0;
+    markdown.split_inclusive('\t').map_while(move |chunk| {
+        let text = chunk.strip_suffix('\t')?;
+        offset += text.encode_utf16().count() + 1;
+        Some(offset - 1)
+    })
+}
+
 /// Return [start, end, kind] for each block. A list or table is immediately
 /// followed by its item or cell ranges. All offsets are UTF-16 code units.
 pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option<Vec<[usize; 3]>> {
-    if markdown.contains(['\r', '\t', '\0', '\u{2028}', '\u{2029}']) {
+    if markdown.contains(['\r', '\0', '\u{2028}', '\u{2029}']) {
         return None; // possible lexer normalization
     }
+    let mut tabs = tab_offsets(markdown).peekable();
     let mut spans: Vec<[usize; 3]> = Vec::new();
     let meta = metadata_end(markdown, options.front_matter)?;
     let mut offset = markdown[..meta].encode_utf16().count();
     if meta > 0 {
         spans.push([0, offset, FRONT_MATTER]);
     }
-    let mut continued = false;
+    // Remember only top-level text, ATX headings and solid rules. The last
+    // raw span can instead be a child item or a table cell with the same kind.
+    let mut previous_leaf = None;
     let mut has_pipe = false;
     let mut fence: Option<(&str, usize, usize)> = None;
     let mut lines = markdown[meta..]
@@ -211,6 +262,8 @@ pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option
             start,
             end,
         } = current;
+        let previous = previous_leaf.take();
+        let continued = previous == Some(PARAGRAPH);
         let separated = previous_end.is_none_or(|prev| start > prev + 1);
         if !line.is_empty() {
             previous_end = Some(end);
@@ -229,7 +282,6 @@ pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option
             continue;
         }
         if line.is_empty() {
-            continued = false;
             continue;
         }
         if spans.len() == MAX_BLOCKS {
@@ -237,26 +289,35 @@ pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option
         }
         if options.footnotes && line.starts_with("[^") {
             previous_end = Some(footnotes::parse(current, &mut lines, &mut spans)?);
-            continued = false;
             continue;
         }
         if separated && let Some(section) = isolated::opening(line) {
             let block = section.parse(current, &mut lines)?;
             previous_end = Some(block[1]);
             spans.push(block);
-            continued = false;
             continue;
         }
-        if separated && let Some(kind) = containers::opening(line, options) {
-            previous_end = Some(containers::parse(kind, current, &mut lines, &mut spans)?);
-            continued = false;
+        if let Some(kind) = containers::opening(line, options)
+            && (separated
+                || (matches!(kind, containers::Opening::List(_))
+                    && starts_adjacent_list(previous, line)))
+        {
+            let list = matches!(kind, containers::Opening::List(_));
+            let end = containers::parse(kind, current, &mut lines, &mut spans)?;
+            if list {
+                while let Some(tab) = tabs.next_if(|&tab| tab < end) {
+                    if tab < start {
+                        return None;
+                    }
+                }
+            }
+            previous_end = Some(end);
             continue;
         }
         let first = line.as_bytes()[0];
         if line.starts_with("```") || line.starts_with("~~~") {
             let (marker, kind) = fence_marker(line, options)?;
             fence = Some((marker, start, kind));
-            continued = false;
             continue;
         }
         if matches!(first, b'-' | b'=' | b'*' | b'_') && line.bytes().all(|b| b == first) {
@@ -270,10 +331,10 @@ pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option
                 last[2] = SETEXT;
             } else if first != b'=' && line.len() >= 3 {
                 spans.push([start, end, RULE]);
+                previous_leaf = Some(RULE);
             } else {
                 return None;
             }
-            continued = false;
             continue;
         }
         let level = paragraph_or_heading(line)?;
@@ -283,9 +344,9 @@ pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option
         } else {
             spans.push([start, end, level]);
         }
-        continued = level == PARAGRAPH;
+        previous_leaf = Some(level);
     }
-    (fence.is_none() && !spans.is_empty()).then_some(spans)
+    (fence.is_none() && !spans.is_empty() && tabs.next().is_none()).then_some(spans)
 }
 
 #[cfg(test)]
@@ -356,6 +417,58 @@ mod tests {
     }
 
     #[test]
+    fn shortcodes_do_not_claim_table_separators_or_incomplete_input() {
+        for text in [":heart: :smile: :tada:", ":+1: 📝", ":-1:", ":snake_case:"] {
+            assert_eq!(
+                block_spans(text).unwrap(),
+                [[0, text.encode_utf16().count(), PARAGRAPH]]
+            );
+        }
+        for text in [":", "::", ":todo", ":---:", "a | b\n:---: | ---", "a\n:--:"] {
+            assert!(block_spans(text).is_none(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn requires_content_and_a_valid_first_marker_when_interrupting_a_paragraph() {
+        for (marker, text) in [
+            ("1.", "list"),
+            ("1)", "x"),
+            ("*", "x"),
+            ("+", "x"),
+            ("-", "x"),
+        ] {
+            let input = format!("first\n\nsecond\n{marker} {text}\n\nlast");
+            let end = 14 + marker.len() + 1 + text.len();
+            assert_eq!(
+                block_spans(&input).unwrap(),
+                [
+                    [0, 5, PARAGRAPH],
+                    [7, 13, PARAGRAPH],
+                    [14, end, 11],
+                    [end - text.len(), end, PARAGRAPH],
+                    [end + 2, end + 6, PARAGRAPH],
+                ]
+            );
+        }
+        for text in [
+            "text\n1. a",
+            "正文📝\n- 甲\n- 乙\n# 结束",
+            "text\n* item\n---",
+            "# title\n2. ordered",
+            "- first\n---\n- second",
+        ] {
+            assert!(block_spans(text).is_some(), "{text:?}");
+        }
+        for text in ["-one", "+中文", "2.two", "1)one"] {
+            assert_eq!(
+                block_spans(text).unwrap(),
+                [[0, text.encode_utf16().count(), PARAGRAPH]]
+            );
+        }
+    }
+
+    #[test]
     fn requires_the_relevant_extension_on_each_call() {
         let enabled = BlockOptions {
             front_matter: true,
@@ -404,13 +517,15 @@ mod tests {
         for line in [
             "  indent",
             " ",
-            "1. list",
+            "2. list",
+            "01. list",
+            "1. ",
             "IV) list",
             "a.",
             "(A) x",
             "1)",
-            "- x",
-            "* x",
+            "- ",
+            "* ",
             "[link]: url",
             "===   ",
             "---   ",

@@ -3,6 +3,26 @@ import type Renderer from './index';
 import type { ISyntaxRenderOptions } from './types';
 import { CLASS_NAMES } from '../../config';
 
+const plainTextClass = 'mu-plain-text';
+
+export function isPlainTextSpan(node: ChildNode | null, text: string): boolean {
+    if (!(node instanceof HTMLSpanElement) || node.nextSibling || node.className !== plainTextClass)
+        return false;
+    const child = node.firstChild;
+    return child?.nodeType === Node.TEXT_NODE && !child.nextSibling && child.nodeValue === text;
+}
+
+// A whole, unhighlighted text token has no syntax markers or mount effects.
+// Keep the same wrapper as the VNode renderer, including on later repaints.
+export function renderPlainText(container: HTMLElement, content: string): void {
+    const span = container.ownerDocument.createElement('span');
+    span.className = plainTextClass;
+    span.textContent = content;
+    if (container.firstChild)
+        container.textContent = '';
+    container.appendChild(span);
+}
+
 export default function text(
     this: Renderer,
     { h, block, token, cursor, outerClass }: ISyntaxRenderOptions & { token: TextToken },
@@ -10,7 +30,7 @@ export default function text(
     const { start, end } = token.range;
 
     const contentEnd = start + token.content.length;
-    const nodes = [h('span.mu-plain-text', this.highlight(h, block, start, contentEnd, token))];
+    const nodes = [h(`span.${plainTextClass}`, this.highlight(h, block, start, contentEnd, token))];
     if (contentEnd < end) {
         // Ignored paragraph whitespace stays editable without affecting reading semantics (#5995).
         const className = this.getClassName(outerClass, block, token, cursor);

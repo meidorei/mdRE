@@ -100,7 +100,7 @@ pub(super) fn parse<'a>(
             {
                 return None;
             }
-            let tail = list(line, delimiter, 1, &mut body, spans)?;
+            let tail = list(line, delimiter, 1, 0, &mut body, spans)?;
             // Separate quoted blocks require an explicit ">" line.
             if !tail.blank && body.peek().is_some() {
                 return None;
@@ -157,6 +157,9 @@ mod tests {
         assert_eq!(part(7), "inner");
         assert_eq!(part(8), "last");
         assert!(block_spans("> - one\n>   two\noutside").is_none());
-        assert!(block_spans("> - one\n>\n>   - ambiguous").is_none());
+        let loose = block_spans("> - one\n>\n>   - ambiguous").unwrap();
+        assert_eq!(loose[1][2], super::super::LOOSE_LIST);
+        assert_eq!(loose[3][2], super::super::LIST);
+        assert!(block_spans("> - one\n>\n>  - ambiguous").is_none());
     }
 }
