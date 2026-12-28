@@ -27,9 +27,12 @@ async function main(): Promise<void> {
   assert.equal(version, JSON.parse(readFileSync('package.json', 'utf8')).version)
   assert.equal(arch, 'x64')
   const required: Record<string, string> = { ...files, [manifest]: await digest(join(stage, manifest)) }
-  for (const path of ['mdre.exe', 'WebView2Loader.dll', 'resources/rg.exe', 'resources/pandoc/pandoc.exe',
+  for (const path of ['mdre.exe', 'WebView2Loader.dll', 'resources/rg.exe',
     'resources/dictionaries/sources.json', 'resources/docs/user/README.md']) assert(path in required)
   const expected = Object.keys(required).sort()
+  const converter = /(^|\/)pandoc(?:\.exe|\/|$)/i
+  assert(!expected.some(file => converter.test(file)), 'Packaged an external converter')
+  assert(!readdirSync(join(stage, 'resources')).some(file => converter.test(file)))
   assert(!expected.some(file => /(?:\.\.|:|^\/|\\|user-data|preferences\.json|app\.asar|tauri-tests)/i.test(file)))
   for (const file of expected) {
     assert.equal(await digest(join(stage, file)), required[file], 'Unverified stage file ' + file)

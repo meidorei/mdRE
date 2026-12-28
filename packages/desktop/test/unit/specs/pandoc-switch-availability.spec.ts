@@ -12,6 +12,14 @@ const INSTALLED: PandocCommandInfo = { command: 'C:\\Program Files\\Pandoc\\pand
 const MISSING: PandocCommandInfo = { command: null }
 
 describe('Pandoc switch availability', () => {
+  it('keeps native conversion available without an external command', () => {
+    for (const enabled of [true, false]) {
+      expect(pandocSwitchState({ command: null, native: true }, enabled)).toEqual({
+        note: '', path: '', disabled: false
+      })
+    }
+  })
+
   it('names the binary when pandoc sits outside PATH', () => {
     expect(pandocSwitchState(INSTALLED, false)).toEqual({
       note: 'preferences.general.pandoc.found',

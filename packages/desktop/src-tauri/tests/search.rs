@@ -24,8 +24,15 @@ fn compare(root: &Path, mode: &str, pattern: &str, options: Value) {
         "searchId": "test", "mode": mode, "directories":[root], "pattern":pattern, "options":options
     }))
     .unwrap();
-    let rg = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../node_modules/@vscode/ripgrep-win32-x64/bin/rg.exe");
+    // Compare with the same package selected by scripts/windows.mjs, even
+    // when an isolated worktree reuses an existing dependency directory.
+    let rg = std::env::var_os("MDRE_RIPGREP_WIN_X64_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../node_modules/@vscode/ripgrep-win32-x64")
+        })
+        .join("bin/rg.exe");
     let out = Command::new(
         rg.canonicalize()
             .expect("Local Windows ripgrep must be available"),

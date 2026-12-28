@@ -225,6 +225,12 @@ fn diagram_url(server: &str, encoded: &str, format: &str, configured: &str) -> R
     http(&format!("{allowed}/{format}/{encoded}"))
 }
 
+/// Document conversion uses the same HTTP(S) policy, size cap and timeout
+/// as a picture inserted in the editor. Local files use the window scope.
+pub(crate) fn export_image(url: &str) -> Result<Vec<u8>> {
+    remote(http(url)?, false).map(|(_, bytes)| bytes)
+}
+
 fn image_data(text: &str) -> Result<(String, Vec<u8>)> {
     if text.len() > MAX_IMAGE * 3 / 2 || !text.starts_with("data:image/") {
         return Err("Unsupported image source".into());

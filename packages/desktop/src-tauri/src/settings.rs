@@ -103,7 +103,7 @@ fn mode_key(dark: bool) -> &'static str {
     }
 }
 
-fn defaults(dark: bool, bundled_pandoc: bool) -> Value {
+fn defaults(dark: bool, show_conversion: bool) -> Value {
     let mut prefs = json!({});
     for (key, rule) in SCHEMA.as_object().unwrap() {
         if let Some(value) = rule.get("default") {
@@ -118,7 +118,7 @@ fn defaults(dark: bool, bundled_pandoc: bool) -> Value {
     if dark {
         prefs["theme"] = json!("dark");
     }
-    if bundled_pandoc {
+    if show_conversion {
         prefs["showPandocConvert"] = json!(true);
     }
     prefs
@@ -195,10 +195,10 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn load(dir: &Path, dark: bool, bundled_pandoc: bool, safe: bool) -> Self {
+    pub fn load(dir: &Path, dark: bool, show_conversion: bool, safe: bool) -> Self {
         let prefs = Config::load(
             dir.join("preferences.json"),
-            defaults(dark, bundled_pandoc),
+            defaults(dark, show_conversion),
             &SCHEMA,
             false,
         );
@@ -360,6 +360,21 @@ fn normalize_accelerator(accel: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_conversion_defaults_on_and_keeps_the_saved_menu_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        let mut settings = Settings::load(dir.path(), false, true, false);
+        assert_eq!(settings.prefs()["showPandocConvert"], true);
+        settings
+            .patch(&json!({"showPandocConvert": false}))
+            .unwrap();
+        let saved = std::fs::read(&path).unwrap();
+        let reloaded = Settings::load(dir.path(), true, true, false);
+        assert_eq!(reloaded.prefs()["showPandocConvert"], false);
+        assert_eq!(std::fs::read(path).unwrap(), saved);
+    }
 
     #[test]
     fn invalid_update_is_atomic_and_unknown_fields_survive() {

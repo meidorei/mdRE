@@ -38,7 +38,10 @@ use tauri::{Manager, WebviewWindow, ipc::Channel};
 fn desktop_file_drop(window: WebviewWindow, sequence: u64, count: u32) -> Result<()> {
     let host = window.state::<Host>();
     host.session().editor(window.label())?;
-    desktop::lock(&host.file_drops).insert(window.label().to_owned(), (sequence, count));
+    desktop::lock(&host.file_drops).insert(
+        window.label().to_owned(),
+        webview::FileDrop::Pending(sequence, count),
+    );
     Ok(())
 }
 

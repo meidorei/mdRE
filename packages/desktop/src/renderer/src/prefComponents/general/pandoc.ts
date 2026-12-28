@@ -17,7 +17,7 @@ export const pandocSwitchState = (
   switchOn: boolean
 ): PandocSwitch => {
   // `null` means detection has not answered: claim nothing and grey nothing.
-  if (!probe) return { note: '', path: '', disabled: false }
+  if (!probe || probe.native) return { note: '', path: '', disabled: false }
   const path = probe.command ?? ''
   if (path) return { note: 'preferences.general.pandoc.found', path, disabled: false }
   return { note: 'preferences.general.pandoc.notFound', path: '', disabled: !switchOn }

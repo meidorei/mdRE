@@ -106,7 +106,21 @@ pub fn save(profile: &Path) -> Option<Option<PathBuf>> {
     let destination = profile.join(&name);
     let supported = matches!(
         destination.extension().and_then(|e| e.to_str()),
-        Some("md" | "html" | "pdf" | "png" | "svg")
+        Some(
+            "md" | "html"
+                | "pdf"
+                | "docx"
+                | "epub"
+                | "odt"
+                | "rtf"
+                | "tex"
+                | "rst"
+                | "wiki"
+                | "org"
+                | "textile"
+                | "png"
+                | "svg"
+        )
     ) || name == "notes";
     Some(
         (supported && !name.contains(['/', '\\', ':']) && !destination.exists())

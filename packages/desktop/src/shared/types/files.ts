@@ -128,9 +128,9 @@ export interface PandocExportPayload {
   markdown: string
   /** Names the output when the tab has no path yet. */
   title: string
-  /** Folder pandoc resolves the document's relative links against. */
+  /** Document path used to resolve relative links. */
   pathname: string
-  /** Reader preferences only the renderer knows; see `getPandocReader`. */
+  /** Reader preferences captured together with the editor snapshot. */
   superSubScript: boolean
   footnote: boolean
   texMathDollars: boolean
@@ -138,6 +138,10 @@ export interface PandocExportPayload {
   texMathSingleBackslash: boolean
   texMathDoubleBackslash: boolean
   fancyLists: boolean
+  cjkEmphasis?: boolean
+  highlightSyntax?: boolean
+  inlineDiff?: boolean
+  multilineBlockquote?: boolean
 }
 
 /** Position in normalized editor text, independent of its disk line endings. */

@@ -154,6 +154,7 @@ export default function(
       type: 'separator'
     },
     {
+      id: 'fileImportMenuItem',
       label: t('menu.file.import'),
       click(_menuItem, browserWindow) {
         actions.importFile((browserWindow as BrowserWindow | undefined) ?? null)
