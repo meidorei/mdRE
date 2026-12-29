@@ -23,7 +23,7 @@ interface Report {
   rounds: number
   samples: Row[]
   group?: keyof typeof cases
-  option?: '--events' | '--open'
+  option?: '--events' | '--open' | '--save'
   trace?: boolean
 }
 
@@ -52,6 +52,24 @@ const duration = (value: unknown, name: string) => {
   return value
 }
 
+const savePhases = ['toCheckpointMs', 'checkpointMs', 'toSaveMs', 'receiptMs', 'domMs', 'detectMs'] as const
+const saveGaps = ['frameGapMs', 'timerGapMs', 'pollGapMs'] as const
+const saveFields = [...savePhases, ...saveGaps, 'pageMs'] as const
+type SaveProbe = Record<typeof saveFields[number], number> & { focused: boolean; visible: boolean }
+
+const checkSaving = (row: Row) => {
+  const p = row.saving as SaveProbe
+  assert(p && typeof p === 'object' && !Array.isArray(p), 'Missing save phases')
+  const time = duration(p.pageMs, 'pageMs')
+  const total = savePhases.reduce((sum, key) => sum + duration(p[key], key), 0)
+  assert(Math.abs(total - time) <= tolerance, 'Inconsistent save timeline')
+  // The renderer uses a different clock with 0.1 ms resolution.
+  assert(time <= Number(row.saveMs) + 0.2, 'Save timeline exceeds the driver measurement')
+  for (const key of saveGaps) assert(duration(p[key], key) <= time + tolerance, 'Gap exceeds the save timeline')
+  assert(typeof p.focused === 'boolean' && typeof p.visible === 'boolean', 'Missing page state')
+  return p
+}
+
 const [file, ...extra] = process.argv.slice(2)
 assert(file && !extra.length, 'Supply one Muya measurements.json file')
 const { hashes, rounds, samples, group, option, trace }: Report = JSON.parse(readFileSync(file, 'utf8'))
@@ -72,7 +90,7 @@ const variant = /^muya-(views|sections)-/.exec(basename(dirname(file)))?.[1] ??
 const scenario = group ?? (views ? variant ?? 'views/sections' : arrows ? 'arrows' : 'keys')
 if (group !== undefined) {
   assert(typeof group === 'string' && Object.hasOwn(cases, group) && !keyboard)
-  assert(option === undefined || option === '--open' || option === '--events')
+  assert(option === undefined || option === '--open' || option === '--events' || option === '--save')
   assert.equal(trace, option === '--events')
 } else assert(option === undefined && trace === undefined)
 const labels = group ? cases[group] : views ? ['1000', '10000'] : ['1000-0', '1000-500', '10000-0', '10000-5000']
@@ -83,6 +101,9 @@ const arrowPairs = 12
 assert.equal(samples.length, rounds * 2 * labels.length, 'Incomplete or extra rounds')
 const saved: Record<string, string> = {}
 const measurements: Record<string, Record<string, Pair[]>> = {}
+const saveActivity = option === '--save'
+  ? { before: { visible: 0, focused: 0 }, after: { visible: 0, focused: 0 } }
+  : undefined
 // Older --events files have phase timings only. Keep them readable, but
 // reject a partial set of focus, visibility or long-task observations.
 const activityCounts = () => ({ events: 0, visible: 0, focused: 0, withLongTask: 0, over100ms: 0, frameOver100ms: 0 })
@@ -132,6 +153,7 @@ for (let round = 0; round < rounds; round++) {
         assert.equal(row.wrapped, label.endsWith('-续行'))
         assert.equal('opening' in row, option === '--open')
         assert.equal('phases' in row, option === '--events')
+        assert.equal('saving' in row, option === '--save')
       }
       return row
     }
@@ -160,6 +182,15 @@ for (let round = 0; round < rounds; round++) {
     for (const key of fields) add(key, before[key], after[key])
     if (!group) continue
 
+    if (saveActivity) {
+      const b = checkSaving(before)
+      const a = checkSaving(after)
+      for (const key of saveFields) add(key, b[key], a[key])
+      for (const key of ['visible', 'focused'] as const) {
+        saveActivity.before[key] += Number(b[key])
+        saveActivity.after[key] += Number(a[key])
+      }
+    }
     if (option === '--open') {
       const [b, a] = [before.opening, after.opening] as Probe[]
       for (const key of ['parseMs', 'mountMs', 'disposeMs', 'createMs', 'attachMs']) {
@@ -205,4 +236,4 @@ for (let round = 0; round < rounds; round++) {
 
 const metrics = Object.fromEntries(Object.entries(measurements).map(([label, values]) =>
   [label, Object.fromEntries(Object.entries(values).map(([key, pairs]) => [key, compare(pairs)]))]))
-console.log(JSON.stringify({ scenario, option, hashes, rounds, initial, display, saved, activity, metrics }, null, 2))
+console.log(JSON.stringify({ scenario, option, hashes, rounds, initial, display, saved, activity, saveActivity, metrics }, null, 2))

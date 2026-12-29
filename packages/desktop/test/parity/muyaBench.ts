@@ -1,6 +1,6 @@
 // Compare two Tauri releases on the same WebView2 runtime, without injecting
 // a profiler by default. Run on an idle desktop. All edits target generated files.
-// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [group] [--events|--open]
+// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [group] [--events|--open|--save]
 import { strict as assert } from 'node:assert'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -11,6 +11,7 @@ import { promisify } from 'node:util'
 import type { Page } from 'playwright'
 import type { Muya } from '@muyajs/core'
 import { openBenchmarkFile, settle, showBenchmarkTabs, state } from './editor'
+import { measureSave } from './saveTimings'
 import { emulatedRatio, markWindowsProfile, startPortable } from './webview'
 
 type Edition = 'before' | 'after'
@@ -341,7 +342,7 @@ export const observeInputs = async(page: Page) => {
   }
 }
 
-const exercise = async(page: Page, directory: string, example: Example, option?: '--events' | '--open') => {
+const exercise = async(page: Page, directory: string, example: Example, option?: '--events' | '--open' | '--save') => {
   const { size, label, items, paragraphs = Math.max(1, items) } = example
   const name = String(size) + '-' + label
   const file = join(directory, name + '.md')
@@ -387,18 +388,15 @@ const exercise = async(page: Page, directory: string, example: Example, option?:
   // The 10k fixtures have no final LF and must retain that choice.
   const expected = saved.replace(first, first + text).replace(/\n\n$/, '\n')
   assert.equal(snapshot.text, expected)
-  const saving = performance.now()
-  await page.keyboard.press('Control+s')
-  await page.waitForFunction(() => !!document.querySelector('.tabs-container li.active:not(.unsaved)'))
-  const saveMs = performance.now() - saving
+  const save = await measureSave(page, expected, option === '--save')
   assert.equal((await state(page)).dirty, false)
   assert.equal(readFileSync(file, 'utf8'), expected)
-  return { name, size, wrapped, openMs, opening, events, phases, saveMs, sha256: sha256(file) }
+  return { name, size, wrapped, openMs, opening, events, phases, ...save, sha256: sha256(file) }
 }
 
 const main = async() => {
   const [output, before, after, count = '10', group = 'standard', option, ...extra] = process.argv.slice(2)
-  assert(!extra.length && (option === undefined || option === '--events' || option === '--open'))
+  assert(!extra.length && (option === undefined || option === '--events' || option === '--open' || option === '--save'))
   const trace = option === '--events'
   assert(isGroup(group))
   const rounds = Number(count)
