@@ -1,10 +1,10 @@
 # Windows x64 重构交接
 
-**2026-12-30 · `codex/t` · 基于 `v0.24.0`（`0eb0238`）的工作区 · 列表项内 ATX 标题与围栏**
+**2026-12-30 · `codex/t` · 基于 `v0.24.0`（`0eb0238`）的工作区 · 段落创建与图表预览**
 
 Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。初次接手先看[架构与数据流](ARCHITECTURE.md)。主线已经合入原生文档转换、签名更新和[长文档输入与引用解析](TESTING.md#长文档输入与引用解析)。本分支将列表项内的多个段落、显式引用、闭合围栏和 ATX 标题接入 Rust，无法确定边界时沿用完整解析器。项目按场景验收，未定义整体重构百分比。
 
-**进度**　[本轮验证](#本轮验证)覆盖[列表项内 ATX 标题](TESTING.md#列表项内-atx-标题)、[列表项内围栏](TESTING.md#列表项内围栏)、引文、[连续保存和重开](TESTING.md#宿主处理和保存回执)、万段文档、[快速打开的结果归属](TESTING.md#快速打开的结果归属)、[宿主与页面分段计时](TESTING.md#宿主与页面分段计时)和[新窗口与重复输入](TESTING.md#新窗口与重复输入)。16 项迁移性能目标全部达到的结论来自[列表项分段版与原 Electron 的 10 轮对照](TESTING.md#列表项分段版与原-electron-对照)。[下一项](#下一项建议)复测当前普通程序的编辑和性能。
+**进度**　当前[普通程序和两种本地包](TESTING.md#段落版-windows-构建)包含[段落创建优化](TESTING.md#创建段落时复用空元素)和[图表预览修复](TESTING.md#切换文档时的图表预览)。[本轮验证](#本轮验证)还覆盖列表项内标题及围栏、引文、连续保存、快速打开与输入。[列表项分段版与原 Electron 的 10 轮对照](TESTING.md#列表项分段版与原-electron-对照)曾达到 16 项迁移性能目标。新程序需要单独核对性能和快速打开的等待策略。
 
 Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[本机签名与 GitHub 复核流程](../packages/desktop/src-tauri/README.md#每次发版)，保留现有密钥。此前空公钥构建只检查并打开发行页，需手动升级一次。见[更新验收](TESTING.md#github-releases-更新)。本轮沿用版本号，本地构建未签名或发布。
 
@@ -32,6 +32,7 @@ Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[�
 | `1462c07` | Rust 和页面计时、逐次保存和重开           | [宿主处理和保存回执](TESTING.md#宿主处理和保存回执)           |
 | `9f73dcf` | 两种本地包及桌面实窗回归                   | [项内标题版验收与构建](TESTING.md#项内标题版验收与构建)       |
 | `d97f8ba` | 隔离旧图表预览任务，复核阅读模式             | [切换文档时的图表预览](TESTING.md#切换文档时的图表预览)       |
+| `717ec86` | 定位替换编辑树之后的同步布局等待            | [万段文档的选区读取](TESTING.md#万段文档的选区读取)           |
 
 本轮从 `0eb0238` 继续，重构分阶段提交到 `codex/t`。工作区另有未提交的文档、样式与偏好设置相关修改。继续开发前先核对提交、工作区和未跟踪文件。列表项内引用的对照程序为上一轮的 `dist/muya-rust-paragraphs-win-x64/mdRE-Tauri-win-x64/mdre.exe`（`1fce0606`）。正式版 `dist/releases/v0.24.0/`（`0e266d18`）与 `dist/update-validation/`（`f2591382`）用于复核历史数据。
 
@@ -44,7 +45,8 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 ```
 
 - 先读[项目约定](../AGENTS.md)，涉及引擎再读 [Muya 约定](../packages/muya/AGENTS.md)。核对 [Cargo.lock](../packages/desktop/src-tauri/Cargo.lock)、[构建脚本](../packages/desktop/src-tauri/scripts/windows.mjs)、[前端入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)及[对照用例](../packages/desktop/test/parity/)。
-- [项内标题版](TESTING.md#项内标题版验收与构建)在 `dist/muya-rust-item-headings-win-x64/`。普通程序、便携 ZIP 和安装包的 SHA-256 前缀分别为 `60fc0101`、`3abeef75` 和 `ff1bad40`。该版本含构建时工作区的界面修改。使用 `--user-data-dir` 指定仓库外专用资料目录，只编辑文档副本。
+- [当前段落版](TESTING.md#段落版-windows-构建)在 `dist/muya-rust-paragraph-nodes-win-x64/`。普通程序、便携 ZIP 和安装包的 SHA-256 前缀分别为 `cfc1ca8a`、`a51ef7cf` 和 `b9011bed`。包含构建时工作区已有的界面修改。使用 `--user-data-dir` 指定仓库外专用资料目录，只编辑文档副本。
+- [项内标题版](TESTING.md#项内标题版验收与构建)在 `dist/muya-rust-item-headings-win-x64/`。普通程序 `60fc0101` 用作本次[段落创建对照](TESTING.md#同一宿主下的段落创建对照)的旧版。
 - [快速打开的两次构建](TESTING.md#两种等待时间的实窗对照)在 `dist/muya-rust-quick-open-win-x64/`（`4313184a`）和 `dist/muya-rust-quick-local-win-x64/`（`9e5d24ec`）下，各核对 199 个应用文件。后续普通程序对照用后者的 `mdRE-Tauri-win-x64/mdre.exe`。`dist/muya-rust-host-probe-win-x64/`（`f8b70505`）和 `dist/muya-rust-save-probe-win-x64/`（`1a808239`）仅用于诊断。
 - [项内引用对照版](TESTING.md#项内引用版验证与构建)位于 `dist/muya-rust-item-quotes-win-x64/`（`64291cbc`）。两版使用同一份 WASM（`ea154647`）。各自的 `measurements/` 单独存放对照记录与校验结果。
 - [列表项分段版](TESTING.md#列表项分段版验证与构建)位于 `dist/muya-rust-paragraphs-win-x64/`，程序、便携包、安装包的 SHA-256 前缀分别为 `1fce0606`、`e8fc7b5b`、`be5ecb6a`。两个包各 199 个应用文件均已核对。启动时用 `--user-data-dir` 指定仓库外独立资料目录，只编辑文档副本。
@@ -74,6 +76,7 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 
 ## 本轮验证
 
+- [段落空元素](TESTING.md#创建段落时复用空元素)按编辑器隔离。中英文实窗各验证 1,152 段，切到只读图表再回来，未保存内容仍在。首轮万段正文与续行的 20 对普通打开全部加快，缩进样本 32 对中有 23 对加快。千段和万段缩进的打开 P95 上升，需看扩展样本。
 - [万段文档的选区读取](TESTING.md#万段文档的选区读取)在 32 次打开中均触发同步等待，中位数 230.75 毫秒，包含浏览器样式重算和布局。改读 `rangeCount` 或临时跳过读取均未明显缩短打开时间。保留选区通知及光标恢复。
 - [切换文档时的图表预览](TESTING.md#切换文档时的图表预览)已修复旧任务覆盖新图或清空状态的问题。阅读模式切换后检查渲染器错误，原测试程序连续失败 3 次，修复后连续通过 5 次。
 - [项内标题版验收](TESTING.md#项内标题版验收与构建)核对便携包和安装包各 199 个应用文件。调试程序的桌面实窗用例 377 项通过、2 项跳过。该普通程序尚不包含后续图表预览修复。

@@ -2,12 +2,69 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { bootMuya, useMuyaHarness } from '../../__tests__/muyaHarness';
+import { en } from '../../locales/en';
+import { zhCN } from '../../locales/zh-CN';
 import { getBlock } from '../../utils/dom';
 import { tokenizer } from '../lexer';
 
 useMuyaHarness();
 
 describe('building a document with repeated inline text', () => {
+    it('keeps fresh paragraph elements and block identities across documents and editors', () => {
+        const first = bootMuya('old');
+        const second = bootMuya('another');
+        const old = first.domNode.querySelector<HTMLElement>('.mu-paragraph-content')!;
+        const click = vi.fn();
+        old.addEventListener('click', click);
+        old.dataset.previous = 'yes';
+        old.parentElement!.classList.add('previous');
+        first.setContent('alpha\n\nbeta\n\n- gamma');
+        const paragraphs = Array.from(first.domNode.querySelectorAll<HTMLElement>('.mu-paragraph'));
+        expect(paragraphs).toHaveLength(3);
+        expect(new Set(paragraphs.map(getBlock)).size).toBe(3);
+        expect(paragraphs.map(node => node.textContent)).toEqual(['alpha', 'beta', 'gamma']);
+        for (const paragraph of paragraphs) {
+            const content = paragraph.querySelector<HTMLElement>('.mu-paragraph-content')!;
+            expect(getBlock(paragraph)?.domNode).toBe(paragraph);
+            expect(getBlock(content)?.domNode).toBe(content);
+            expect(getBlock(content)?.parent).toBe(getBlock(paragraph));
+            expect(getBlock(content)?.muya).toBe(first);
+            expect(paragraph.classList.contains('previous')).toBe(false);
+            expect(content.dataset.previous).toBeUndefined();
+            content.dispatchEvent(new MouseEvent('click'));
+        }
+        expect(click).not.toHaveBeenCalled();
+        expect(second.domNode.querySelector('.mu-paragraph-content')?.textContent).toBe('another');
+    });
+
+    it('uses the active editability and translated hint on every rebuild', () => {
+        const muya = bootMuya('first');
+        const check = (editable: boolean, hint: string) => {
+            const contents = muya.domNode.querySelectorAll('.mu-paragraph-content');
+            expect(contents).toHaveLength(2);
+            for (const content of contents) {
+                expect(content.getAttribute('contenteditable')).toBe(String(editable));
+                expect(content.getAttribute('empty-hint')).toBe(hint);
+            }
+        };
+        const key = 'Type / to insert...';
+        muya.setContent('one\n\ntwo');
+        check(true, key);
+        muya.setReadOnly(true);
+        muya.setContent('read\n\nonly');
+        check(false, key);
+        muya.locale(zhCN);
+        check(false, zhCN.resource[key]);
+        const hint = '输入 / 查看选项 <菜单> & 📝';
+        muya.locale({ ...zhCN, resource: { ...zhCN.resource, [key]: hint } });
+        check(false, hint);
+        muya.setReadOnly(false);
+        muya.setContent('edit\n\nagain');
+        check(true, hint);
+        muya.locale(en);
+        check(true, key);
+    });
+
     it.each([false, true])('keeps independent text nodes with the same markup as the renderer (readOnly: %j)', (readOnly) => {
         const muya = bootMuya('');
         muya.setReadOnly(readOnly);

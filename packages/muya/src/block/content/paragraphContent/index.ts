@@ -206,6 +206,10 @@ function parseTableHeader(text: string) {
     return rowHeader;
 }
 
+// The hint can change even when the locale name stays the same. Cache only
+// the current pair of translated hint and editability for each editor.
+const templates = new WeakMap<Muya, { element: HTMLElement; hint: string | boolean; editable: string | boolean }>();
+
 class ParagraphContent extends Format {
     public override parent: Nullable<Paragraph> = null;
 
@@ -223,6 +227,16 @@ class ParagraphContent extends Format {
         this.classList = [...this.classList, 'mu-paragraph-content'];
         this.attributes['empty-hint'] = muya.i18n.t('Type / to insert...');
         this.createDomNode();
+    }
+
+    protected override createElement() {
+        const { 'empty-hint': hint, contenteditable: editable } = this.attributes;
+        let template = templates.get(this.muya);
+        if (!template || template.hint !== hint || template.editable !== editable) {
+            template = { element: super.createElement(), hint, editable };
+            templates.set(this.muya, template);
+        }
+        return template.element.cloneNode(false) as HTMLElement;
     }
 
     override getAnchor() {

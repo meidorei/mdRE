@@ -7,6 +7,10 @@ import Parent from '../../base/parent';
 import LeafQueryBlock from '../../mixins/leafQueryBlock';
 import { ScrollPage } from '../../scrollPage';
 
+// Keep only the empty element. Live blocks, inline text and event handlers
+// are attached to independent clones, never to the template.
+const templates = new WeakMap<Muya, HTMLElement>();
+
 @mixins(LeafQueryBlock)
 class Paragraph extends Parent {
     static override blockName = 'paragraph';
@@ -33,6 +37,15 @@ class Paragraph extends Parent {
         this.tagName = 'p';
         this.classList = [CLASS_NAMES.MU_PARAGRAPH];
         this.createDomNode();
+    }
+
+    protected override createElement() {
+        let template = templates.get(this.muya);
+        if (!template) {
+            template = super.createElement();
+            templates.set(this.muya, template);
+        }
+        return template.cloneNode(false) as HTMLElement;
     }
 
     override getState(): IParagraphState {

@@ -84,14 +84,12 @@ class TreeNode implements ILinkedNode {
         return 'children' in this;
     }
 
-    createDomNode() {
-        const { tagName, classList, attributes, datasets } = this;
+    protected createElement() {
+        return createDomNode(this.tagName, this);
+    }
 
-        const domNode = createDomNode(tagName, {
-            classList,
-            attributes,
-            datasets,
-        });
+    createDomNode() {
+        const domNode = this.createElement();
 
         // Concrete subclasses are always Parent | Content, but the static
         // signature here is TreeNode (Format extends Content via a separate

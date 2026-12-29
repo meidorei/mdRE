@@ -212,6 +212,8 @@ The [adapter](src/utils/rustText.ts) borrows Rust memory for synchronous block d
 
 A completed whole-document transaction may repaint a single paragraph in place. The [preflight check](src/editor/paragraphReplacement.ts) walks the live DOM and block tree together. It can retain plain paragraphs and unchanged, inactive ATX headings with intact controls. Folded sections, references, quick-insert placeholders and unexpected markup trigger a full rebuild. The [replacement tests](src/__tests__/replaceContent.spec.ts) cover both paths, heading identity and history. Asynchronous input must check the document generation and target block before writing back. A delayed text paste must also verify the selection and target text. [Paragraph drags](src/ui/paragraphFrontButton/index.ts) and deferred menu openings check the generation even if the same nodes remain attached.
 
+Each editor keeps an empty [paragraph](src/block/commonMark/paragraph/index.ts) and one empty [content element](src/block/content/paragraphContent/index.ts) as templates. The content template follows the current editability and translated insertion hint. [TreeNode](src/block/base/treeNode.ts) binds each fresh shallow clone to its own block before rendering text. Keep new per-block state and listeners off the templates. The [rebuild tests](src/inline/__tests__/initialMarkup.spec.ts) check document switches, reading mode and translation changes.
+
 ### Appearance
 
 [Editor defaults](src/config/index.ts) apply to standalone hosts. mdRE supplies its own [desktop preferences](../desktop/static/preference.json). Update typography with `setOptions`. The [block](src/assets/styles/blockSyntax.css) and [inline](src/assets/styles/inlineSyntax.css) styles consume these values.
