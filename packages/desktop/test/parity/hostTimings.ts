@@ -1,4 +1,4 @@
-// tsx test/parity/hostTimings.ts <external directory> <parity-tests.exe> search|open|save [windows] [savesPerDocument]
+// tsx test/parity/hostTimings.ts <external directory> <parity-tests.exe> search|open|layout|save [windows] [savesPerDocument]
 // Diagnostic only. These measurements never feed into the migration score.
 import { strict as assert } from 'node:assert'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -197,7 +197,44 @@ const searchRows = async(page: Page, clock: Clock, names: string[]) => {
   return rows
 }
 
-const openRows = async(page: Page, clock: Clock, directory: string, round: number) => {
+// Native endpoint reads can synchronously lay out a newly mounted document.
+// Time only the reads made by the editor. An extra read here would change
+// which operation has to wait for layout. Never keep DOM nodes in the report.
+const observeAnchorReads = async(page: Page) => {
+  const trace = await page.evaluateHandle(() => {
+    const selection = document.getSelection()
+    const read = Object.getOwnPropertyDescriptor(Selection.prototype, 'anchorNode')?.get
+    if (!selection || !read || Object.hasOwn(selection, 'anchorNode')) throw new Error('Unexpected selection')
+    const reads: { start: number; end: number; empty: boolean; visible: boolean; focused: boolean }[] = []
+    Object.defineProperty(selection, 'anchorNode', {
+      configurable: true,
+      get() {
+        const start = performance.now()
+        const node: Node | null = read.call(this)
+        reads.push({
+          start, end: performance.now(), empty: node === null,
+          visible: document.visibilityState === 'visible', focused: document.hasFocus()
+        })
+        return node
+      }
+    })
+    return { reads, selection }
+  })
+  return async() => {
+    try {
+      return await trace.evaluate(({ reads, selection }) => {
+        if (!Reflect.deleteProperty(selection, 'anchorNode') || selection !== document.getSelection()) {
+          throw new Error('Selection changed during observation')
+        }
+        return reads
+      })
+    } finally {
+      await trace.dispose()
+    }
+  }
+}
+
+const openRows = async(page: Page, clock: Clock, directory: string, round: number, layout: boolean) => {
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Performance.enable')
   const metrics = async(): Promise<Marks> => {
@@ -211,6 +248,7 @@ const openRows = async(page: Page, clock: Clock, directory: string, round: numbe
     const { content } = documentFixture(sample)
     writeFileSync(file, content, { flag: 'wx' })
     const collect = await observeOpening(page)
+    const collectReads = layout ? await observeAnchorReads(page) : undefined
     const before = await metrics()
     const probe = await page.evaluateHandle(path => {
       const marks: Marks = {}
@@ -253,6 +291,7 @@ const openRows = async(page: Page, clock: Clock, directory: string, round: numbe
     sample.size - 1 + (sample.paragraphs ?? sample.items))
     await settle(page)
     const after = await metrics()
+    const reads = await collectReads?.()
     const rendering: Marks = {}
     for (const key of ['LayoutDuration', 'RecalcStyleDuration', 'LayoutCount', 'RecalcStyleCount']) {
       const delta = after[key] - before[key]
@@ -263,6 +302,10 @@ const openRows = async(page: Page, clock: Clock, directory: string, round: numbe
     await probe.dispose()
     let times: number[] = []
     const opening = await collect(marks => { times = marks })
+    const first = reads?.find(read => read.start >= times[7] && read.end <= p.dom)
+    for (const read of reads ?? []) {
+      assert(Number.isFinite(read.start) && Number.isFinite(read.end) && read.end >= read.start)
+    }
     const h = await clock.read('open', ['entry', 'locked', 'read', 'loaded', 'flushed', 'send', 'sent'])
     ordered(p, ['request', 'update', 'opened', 'dom', 'layout', 'frame', 'second'])
     assert(p.height > 0 && times[0] >= p.update && p.dom >= times[7], JSON.stringify({ p, times }))
@@ -273,12 +316,13 @@ const openRows = async(page: Page, clock: Clock, directory: string, round: numbe
     assert(!active.dirty)
     assert.equal(await page.locator('.editor-component li').count(), sample.items)
     rows.push({
-      label: sample.label, host: h, page: p, times, rendering,
+      label: sample.label, host: h, page: p, times, rendering, anchorReads: reads,
       durations: {
         ingressMs: h.entry - p.request, dispatchAndLockMs: h.locked - h.entry,
         resolveMs: h.read - h.locked, readMs: h.loaded - h.read, flushMs: h.flushed - h.loaded,
         registerMs: h.send - h.flushed, sendMs: h.sent - h.send, toStoreMs: p.update - h.send,
         beforeParseMs: times[0] - p.update, ...opening, afterMountMs: p.dom - times[7],
+        firstAnchorMs: first ? first.end - first.start : undefined,
         styleMs: rendering.RecalcStyleDuration * 1000, layoutMs: rendering.LayoutDuration * 1000,
         remainingLayoutMs: p.layout - p.dom, firstFrameMs: p.frame - p.layout, nextFrameMs: p.second - p.frame,
         totalMs: p.second - p.request
@@ -368,15 +412,10 @@ const saveRows = async(page: Page, clock: Clock, directory: string, round: numbe
   return rows
 }
 
-const scenarios = {
-  open: openRows,
-  save: saveRows
-}
-
 const main = async() => {
   const [output, exe, mode, repeats = '8', count, ...rest] = process.argv.slice(2)
   assert(isAbsolute(output) && isAbsolute(exe) && !rest.length)
-  assert(mode === 'search' || mode === 'open' || mode === 'save')
+  assert(mode === 'search' || mode === 'open' || mode === 'layout' || mode === 'save')
   assert(count === undefined || mode === 'save')
   const savesPerDocument = Number(count ?? 1)
   assert(Number.isSafeInteger(savesPerDocument) && savesPerDocument > 0)
@@ -415,9 +454,10 @@ const main = async() => {
         })
       }
       const viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])
-      const samples = mode === 'search'
-        ? await searchRows(page, clock, names)
-        : await scenarios[mode](page, clock, profile, round, savesPerDocument)
+      let samples
+      if (mode === 'search') samples = await searchRows(page, clock, names)
+      else if (mode === 'save') samples = await saveRows(page, clock, profile, round, savesPerDocument)
+      else samples = await openRows(page, clock, profile, round, mode === 'layout')
       assert.deepEqual(errors, [])
       assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]), viewport)
       report.windows.push({ round, viewport, uncertaintyMs: clock.uncertaintyMs, samples })

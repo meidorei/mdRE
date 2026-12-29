@@ -249,9 +249,12 @@ if ($LASTEXITCODE) { throw 'Diagnostic staging failed' }
 $probe = Join-Path $probeDist 'mdRE-Tauri-win-x64/mdre.exe'
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe search 8
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe open 8
+node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe layout 8
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe save 32
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe save 8 16
 ```
+
+`layout` 使用与 `open` 相同的文档和顺序。只在测试窗口的当前选区对象上观察编辑器对 `anchorNode` 的读取，记录起止时间、结果是否为空、文档可见性和焦点。每次打开后恢复原访问方式。`firstAnchorMs` 仅在编辑树替换结束与观察到 DOM 更新之间有读取时出现，取这个区间的首次读取耗时。它可能包含等待样式重算和布局的时间，与累计用时重叠。单独运行 `open` 核对观察对结果的影响。
 
 [探针](../test/parity/hostTimings.ts)只为隔离子进程启用计时，按每窗 16 次请求估计两端时钟的偏移区间。Rust 通过标准错误输出固定阶段、数字查询标识和相对时间。每窗记录时钟不确定度，跨进程间隔在误差内可为负。目录查询逐次核对可见结果和取消事件。文档打开核对正文、段落数和列表项数。布局与样式的累计耗时可与挂载等阶段重叠。每组保留 `timings.json`，诊断程序不用于打包或迁移评分。
 

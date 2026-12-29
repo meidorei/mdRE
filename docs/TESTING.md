@@ -106,6 +106,23 @@
 
 回退时先退出新版，保留其未保存内容和资料副本。具体路径见[资料与回退](user/APPLICATION_DATA_DIRECTORY.md)。应用资料分离无法撤回两版写入同一 Markdown 文件的修改。
 
+## 万段文档的选区读取
+
+2026-12-30，Windows x64。针对[替换编辑树之后的等待](#万段文档从读取到布局)，在诊断程序 `1a808239` 上按相同顺序分别运行 [hostTimings.ts](../packages/desktop/test/parity/hostTimings.ts) 的 `layout 8` 和 `open 8`。每组 8 个独立窗口，每窗打开四份万段缩进样本。两组分别核对路径、全文、未保存标记、段落及列表项数。下表单位为毫秒。
+
+| 项目 | 观察选区读取，中位数 | 观察选区读取，P95 | 原始打开，中位数 | 原始打开，P95 |
+| --- | ---: | ---: | ---: | ---: |
+| 同步替换编辑树 | 140.80 | 152.60 | 140.85 | 160.30 |
+| 替换结束至观察到 DOM 更新 | 257.50 | 301.80 | 259.15 | 313.90 |
+| 期间首次读取 `Selection.anchorNode` | 230.75 | 256.90 | 未观察 | 未观察 |
+| 累计样式重算 | 157.95 | 165.81 | 157.22 | 165.43 |
+| 累计布局 | 82.24 | 114.64 | 78.92 | 114.52 |
+| 页面发起至第二次帧回调 | 500.40 | 560.50 | 499.05 | 606.10 |
+
+32 次首次读取都发生在同步替换结束后 0.20 毫秒内，页面均可见、有焦点，返回值均为空。调用来自 [setContent](../packages/muya/src/editor/index.ts) 结束时的[选区通知](../packages/muya/src/selection/index.ts)，经 [TextSelection.getSelection](../packages/muya/src/selection/TextSelection.ts) 读取浏览器选区。读取耗时包含浏览器同步完成样式和布局的等待，与累计值重叠。原始记录保存在 `dist/muya-rust-save-probe-win-x64/measurements/anchor-layout-*.json`，另以 `search 1` 和 `save 1` 检查其余入口。
+
+在隔离测试窗口中另做两次试验，每次 8 份文档。先读 `rangeCount` 仍需等待，中位数 238.25 毫秒。临时在清空和恢复原生选区之间省去读取后，完整打开中位数仍为 504.95 毫秒，累计样式和布局分别为 157.08 和 90.00 毫秒。没有证据表明跳过读取能省去这部分布局工作，保留原有通知和光标恢复逻辑。
+
 ## 切换文档时的图表预览
 
 2026-12-30，Windows x64。打开含 Mermaid 和时序图的文档后切到阅读模式，当前两张图都能打开查看器，渲染器仍报告 `Cannot read properties of null (reading 'getAttribute')`。在 [Mermaid 实窗测试](../packages/muya/e2e/tests/diagrams/mermaid.spec.ts)中连续两次替换正文，第一张图未加载完就移出文档，第二张图显示正确，同时复现这条错误。
@@ -114,6 +131,7 @@
 
 - 新增[四项回归](../packages/muya/src/block/extra/diagram/__tests__/diagramPreview.spec.ts)，覆盖队列中移除文档、渲染中清空代码、旧加载失败晚于新图完成、时序图等字体时被替换。四项在修改前均失败。修改后连同主题、无障碍名称、错误详情和导出测试共 50 项通过。
 - Edge 159 通过 32 项图表及围栏测试，包括 12 张 Mermaid 图在同一文档中排队绘制。PlantUML 使用本地模拟响应。[桌面阅读模式](../packages/desktop/test/e2e/reading-mode.spec.ts)新增渲染器错误断言。原 Windows 测试程序连续失败 3 次，重新构建前端和宿主后连续通过 5 次。两类图表都能查看，关闭查看器后仍为只读，原文件未改变。
+- 同一 Windows 测试程序通过[原生转换实窗验证](../packages/desktop/test/parity/nativeConversion.ts)，覆盖 9 种导出、14 种导入、两个编辑模式、取消、缺图、拖放、损坏文件和富文档往返。使用本机旧版清单已核对的 Pandoc 3.8.3 作独立对照。Rust 的 21 项可选转换测试、桌面读取测试 3 项、Muya 列表测试在常规和 WASM 路径下各 205 项通过。两套列表用例有重叠。程序和新包均未引入 Pandoc。
 
 ## 项内标题版验收与构建
 
