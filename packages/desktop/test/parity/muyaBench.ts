@@ -1,6 +1,6 @@
 // Compare two Tauri releases on the same WebView2 runtime, without injecting
 // a profiler by default. Run on an idle desktop. All edits target generated files.
-// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [standard|lists|indent|quotes|loose|item-quotes|item-fences] [--events|--open]
+// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [group] [--events|--open]
 import { strict as assert } from 'node:assert'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -23,6 +23,7 @@ type Example = {
   items: number
   paragraphs?: number
   fences?: number
+  headings?: number
 }
 
 const original: Example[] = ([1000, 10000] as const).map(size => ({ size, label: '正文', items: 0 }))
@@ -136,7 +137,29 @@ const itemFences: Example[] = [
   }
 ]
 
-const groups = { standard, lists, indent, quotes, loose, 'item-quotes': itemQuotes, 'item-fences': itemFences }
+const itemHeadings: Example[] = [
+  {
+    size: 10000, label: '项首标题', items: 2, paragraphs: 1, headings: 1,
+    replacement: '- ## 审阅📝\n- 结束'
+  },
+  {
+    size: 10000, label: '段后标题', items: 2, paragraphs: 2, headings: 1,
+    replacement: '- Intro\n  ## Sub\n- Next'
+  },
+  {
+    size: 10000, label: '任务项标题', items: 2, paragraphs: 3, headings: 1,
+    replacement: '- [x] 任务\n  ### 细节 ###\n  说明📝\n- [ ] 下一项'
+  },
+  {
+    size: 10000, label: '引用内子项标题', items: 3, paragraphs: 4, headings: 1,
+    replacement: '> - 计划\n>   - 执行\n>     #### 结果📝\n>     复核\n> - 归档'
+  }
+]
+
+const groups = {
+  standard, lists, indent, quotes, loose,
+  'item-quotes': itemQuotes, 'item-fences': itemFences, 'item-headings': itemHeadings
+}
 const isGroup = (name: string): name is keyof typeof groups => Object.hasOwn(groups, name)
 
 // Both releases see the same order. Each pair of rounds swaps which binary
@@ -337,6 +360,7 @@ const exercise = async(page: Page, directory: string, example: Example, option?:
   assert.equal(await top.innerText(), first)
   if (items) assert.equal(await page.locator('.mu-editor li').count(), items)
   if (example.fences) assert.equal(await page.locator('.mu-editor li pre.mu-fenced-code').count(), example.fences)
+  if (example.headings) assert.equal(await page.locator('.mu-editor li :is(h1,h2,h3,h4,h5,h6)').count(), example.headings)
   if (wrapped) assert.equal(await page.locator('.mu-editor li').filter({ hasText: '续行' }).count(), 1)
   await top.click()
   await page.keyboard.press('End')

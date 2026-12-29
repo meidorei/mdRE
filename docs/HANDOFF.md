@@ -1,10 +1,10 @@
 # Windows x64 重构交接
 
-**2026-12-30 · `codex/t` · 基于 `v0.24.0`（`0eb0238`）的工作区 · 列表项内围栏与文档写回**
+**2026-12-30 · `codex/t` · 基于 `v0.24.0`（`0eb0238`）的工作区 · 列表项内 ATX 标题与围栏**
 
 Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。初次接手先看[架构与数据流](ARCHITECTURE.md)。主线已经合入原生文档转换、签名更新和[长文档输入与引用解析](TESTING.md#长文档输入与引用解析)。当前工作区在[列表项内分段与窗口启动](TESTING.md#列表项内分段与窗口启动)的基础上，将[列表项内的显式引用](TESTING.md#列表项内引用)接入 Rust。项目按场景验收，未定义整体重构百分比。
 
-**进度**　[本轮验证](#本轮验证)覆盖[列表项内围栏](TESTING.md#列表项内围栏)、引文、保存重开、万段文档、[快速打开的结果归属](TESTING.md#快速打开的结果归属)、[宿主与页面分段计时](TESTING.md#宿主与页面分段计时)和[新窗口与重复输入](TESTING.md#新窗口与重复输入)。16 项迁移性能目标全部达到的结论来自[列表项分段版与原 Electron 的 10 轮对照](TESTING.md#列表项分段版与原-electron-对照)。[下一项](#下一项建议)扩展项内 ATX 标题的解析。
+**进度**　[本轮验证](#本轮验证)覆盖[列表项内 ATX 标题](TESTING.md#列表项内-atx-标题)、[列表项内围栏](TESTING.md#列表项内围栏)、引文、保存重开、万段文档、[快速打开的结果归属](TESTING.md#快速打开的结果归属)、[宿主与页面分段计时](TESTING.md#宿主与页面分段计时)和[新窗口与重复输入](TESTING.md#新窗口与重复输入)。16 项迁移性能目标全部达到的结论来自[列表项分段版与原 Electron 的 10 轮对照](TESTING.md#列表项分段版与原-electron-对照)。[下一项](#下一项建议)核对万段文档的保存耗时。
 
 Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[本机签名与 GitHub 复核流程](../packages/desktop/src-tauri/README.md#每次发版)，保留现有密钥。此前空公钥构建只检查并打开发行页，需手动升级一次。见[更新验收](TESTING.md#github-releases-更新)。本轮沿用版本号，本地构建未签名或发布。
 
@@ -26,6 +26,7 @@ Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[�
 | `94d68be` | Rust 与页面分段计时                         | [宿主与页面分段计时](TESTING.md#宿主与页面分段计时)            |
 | `dffc5b8` | 新窗口、连续输入和逐次保存验证             | [新窗口与重复输入](TESTING.md#新窗口与重复输入)                |
 | `02948a4` | 图表和 GFM 数学块写回时保护正文            | [图表与 GFM 数学围栏](TESTING.md#图表与-gfm-数学围栏)         |
+| `057d468` | 列表项内围栏、代码缩进与空行               | [列表项内围栏](TESTING.md#列表项内围栏)                       |
 
 本轮从 `0eb0238` 继续，重构分阶段提交到 `codex/t`。工作区另有未提交的文档、样式与偏好设置相关修改。继续开发前先核对提交、工作区和未跟踪文件。列表项内引用的对照程序为上一轮的 `dist/muya-rust-paragraphs-win-x64/mdRE-Tauri-win-x64/mdre.exe`（`1fce0606`）。正式版 `dist/releases/v0.24.0/`（`0e266d18`）与 `dist/update-validation/`（`f2591382`）用于复核历史数据。
 
@@ -67,6 +68,8 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 
 ## 本轮验证
 
+- [列表项内 ATX 标题](TESTING.md#列表项内-atx-标题)的正常构建在 `dist/muya-rust-item-headings-win-x64/`（`60fc0101`）。项内标题只保留在所属列表项，未进入文档大纲。两种文件格式、三种 WASM 路径下编辑标题及代码后都能保存重开，在源码和所见即所得之间往返。
+- [万段正文中的列表围栏](TESTING.md#万段正文中的列表围栏)由 `9e5d24ec` 对照 `2441ece1`，普通模式完整打开中位数 533.21 → 513.73 毫秒，32 对中 27 对更快。`--open` 下解析中位数 33.30 → 5.70 毫秒。普通保存 P95 从 52.20 增至 72.94 毫秒，需分段核对。
 - [列表项内围栏](TESTING.md#列表项内围栏)的阶段构建在 `dist/muya-rust-item-fences-win-x64/`（`2441ece1`）。正常、回退和运行时中断都通过两种文件格式的真实编辑、撤销重做、保存和重开。另修复[图表与 GFM 数学块](TESTING.md#图表与-gfm-数学围栏)内的反引号行可能在保存后提前闭合的问题。
 - [新窗口与重复输入](TESTING.md#新窗口与重复输入)各测千段和万段，5,184 次输入、64 次保存、16 次关闭重开全部核对。首字的额外事件处理时间在所有窗口复现。仍能观察到约五秒一次的长帧，同期页面定时器没有超过 100 毫秒的停顿。
 - [快速打开 10 轮对照](TESTING.md#两种等待时间的实窗对照)的 40 对查询全部更快，中位数从 342.00 降至 142.85 毫秒，主要差异与等待设置相符。[分段诊断](TESTING.md#宿主与页面分段计时)另查 96 次查询和 32 次万段文档打开。6 次查询在列表更新后等待超过 100 毫秒。万段打开中位数为 502.00 毫秒，样式计算和布局分别为 156.50 和 78.91 毫秒。
@@ -132,8 +135,8 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 
 1. **万段文档显示**　[分段计时](TESTING.md#万段文档从读取到布局)中累计样式计算和布局用时较长。如遇[秒级打开](TESTING.md#缩进样本的慢打开)，用同一文档确认替换编辑树之后的布局触发点，并核对系统资源与窗口可见性。
 2. **输入与帧等待**　继续区分首次输入时的事件处理和[表情后的帧等待](TESTING.md#新窗口与重复输入)。换显示环境复查[约五秒间隔的长帧](TESTING.md#普通正文与帧回调)。缩小编辑区域曾破坏[跨段选区与文首文末跳转](TESTING.md#限制可编辑区域的实验)，保留这两项回归。
-3. **继续用 Rust 重构 Muya**　保留[多段列表](TESTING.md#列表项内的段落与子列表)、[项内引用](TESTING.md#引文边界与往返)和[项内围栏](TESTING.md#列表项内围栏)回归。下一批从[列表序列化样本](../packages/muya/src/state/__tests__/listSerialization.spec.ts)中的 ATX 标题开始，核对缩进、标题标记和写回边界。默认配置下剩余的[混合 HTML 样本](../packages/desktop/test/e2e/data/xss.md)继续交给完整解析器。
-4. **保留对照**　按[性能验收方法](TESTING.md#性能验收方法)运行 `muyaBench.ts` 的 `10 standard`、`8 lists`、`8 indent`、`8 quotes`、`8 loose` 和 `8 item-quotes`，分开比较普通、`--open` 及 `--events` 模式。用 `muyaKeys.ts` 复测输入、分段和合并，另加 `--arrows` 测连续移动。`muyaViews.ts` 测源码切换，另加 `--sections` 测带标题的正文。用 [muyaResults.ts](../packages/desktop/test/parity/muyaResults.ts) 核对每组样本与程序摘要，复算配对结果。
+3. **保存耗时**　[列表围栏对照](TESTING.md#万段正文中的列表围栏)中保存 P95 在三组都有增加。用同两份程序分开检查快捷键、检查点、保存回执、标签变更和观测等待。保留[项内标题](TESTING.md#列表项内-atx-标题)、引文、段落和围栏回归。默认配置下剩余的[混合 HTML 样本](../packages/desktop/test/e2e/data/xss.md)继续交给完整解析器。
+4. **保留对照**　按[性能验收方法](TESTING.md#性能验收方法)运行 `muyaBench.ts` 的 `10 standard`、`8 lists`、`8 indent`、`8 quotes`、`8 loose`、`8 item-quotes`、`8 item-fences` 和 `8 item-headings`，分开比较普通、`--open` 及 `--events` 模式。用 `muyaKeys.ts` 复测输入、分段和合并，另加 `--arrows` 测连续移动。`muyaViews.ts` 测源码切换，另加 `--sections` 测带标题的正文。用 [muyaResults.ts](../packages/desktop/test/parity/muyaResults.ts) 核对每组样本与程序摘要，复算配对结果。
 5. **环境验证**　在具备既有权限的测试机补测原生文件符号链接。真实输入法候选、跨应用剪贴板、跨显示器缩放、远程桌面重连和安装升级等见[待验证项](TESTING.md#已知问题与测试边界)。
 
 ## 按任务查阅

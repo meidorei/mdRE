@@ -4,7 +4,7 @@ import { parseFenceLine } from '../utils';
 import { indentationWidth } from '../utils/indentation';
 import { splitIntoRuns } from '../utils/marked/compatibleTaskList';
 import { buildListItemState, buildListState, buildTableState } from './containerState';
-import { buildCodeState } from './leafState';
+import { buildCodeState, buildHeadingState } from './leafState';
 
 // Keep in sync with rust/src/blocks/containers.rs. Each container owns
 // its complete source span, including the markers outside its child text.
@@ -18,6 +18,7 @@ const EMPTY_ITEM = 30;
 const ITEM_PARAGRAPH = 31;
 const ITEM_QUOTE = 32;
 const ITEM_FENCE = 33;
+const ITEM_HEADING = 34;
 const QUOTED_ITEM = 3;
 
 export function quoteState(raw: string, depth = 1): TState | undefined {
@@ -130,6 +131,12 @@ function itemFence(raw: string, level: IListLevel, column: number): TState | und
     return buildCodeState({ raw, text: lines.slice(1).join('\n'), lang, codeBlockStyle: 'fenced' }, level.trimCode);
 }
 
+function itemHeading(raw: string): TState | undefined {
+    const marker = /^(#{1,6})(?: |$)/.exec(raw);
+    if (marker && !/[\t\n]|\s$/.test(raw))
+        return buildHeadingState({ raw, headingStyle: 'atx', depth: marker[1].length });
+}
+
 function listEntry(text: string, spans: Uint32Array, i: number, cursor: number, end: number, level: IListLevel): IListEntry | undefined {
     if (i + 2 >= spans.length)
         return;
@@ -145,8 +152,8 @@ function listEntry(text: string, spans: Uint32Array, i: number, cursor: number, 
     const content = status === EMPTY_ITEM ? '' : text.slice(body, stop);
     const contentColumn = level.column + width;
     let firstBlock: TState | undefined;
-    if (/^(?:`{3}|~{3})/.test(content)) {
-        firstBlock = itemFence(content, level, contentColumn);
+    if (/^(?:`{3}|~{3}|#{1,6}(?:\s|$))/.test(content)) {
+        firstBlock = content[0] === '#' ? itemHeading(content) : itemFence(content, level, contentColumn);
         if (!firstBlock || status !== 0 || text.slice(cursor, body).includes('\t'))
             return;
     }
@@ -208,7 +215,16 @@ function itemGap(text: string, cursor: number, end: number, prefix: string, empt
         return { ...start, blank: line > cursor + 1 };
 }
 
-function itemBlock(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, limit: number, afterFence: boolean) {
+function itemBlockKind(kind: number) {
+    if (isListKind(kind))
+        return 'list';
+    if (kind === ITEM_FENCE || kind === ITEM_HEADING)
+        return 'leaf';
+    if (kind === ITEM_PARAGRAPH)
+        return 'paragraph';
+}
+
+function itemBlock(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, limit: number, afterLeaf: boolean) {
     if (!item.text || item.quoted)
         return;
     const parentColumn = item.contentColumn;
@@ -217,16 +233,18 @@ function itemBlock(text: string, spans: Uint32Array, i: number, level: IListLeve
         || spans[i] !== gap.next || spans[i + 1] > limit) {
         return;
     }
-    if (spans[i + 2] === ITEM_FENCE) {
+    const kind = spans[i + 2];
+    if (kind === ITEM_FENCE || kind === ITEM_HEADING) {
         if (gap.column !== parentColumn)
             return;
-        const code = itemFence(text.slice(gap.next, spans[i + 1]), level, parentColumn);
-        if (code)
-            return { states: [code], next: i + 3, blank: gap.blank };
+        const raw = text.slice(gap.next, spans[i + 1]);
+        const block = kind === ITEM_HEADING ? itemHeading(raw) : itemFence(raw, level, parentColumn);
+        if (block)
+            return { states: [block], next: i + 3, blank: gap.blank };
         return;
     }
-    if (spans[i + 2] === ITEM_PARAGRAPH) {
-        if ((!gap.blank && !afterFence) || gap.column !== parentColumn)
+    if (kind === ITEM_PARAGRAPH) {
+        if ((!gap.blank && !afterLeaf) || gap.column !== parentColumn)
             return;
         const paragraph = paragraphLines(text, spans, i, level, item, limit);
         if (paragraph)
@@ -262,15 +280,11 @@ function paragraphLines(text: string, spans: Uint32Array, i: number, level: ILis
         if (start >= end || end > limit)
             return;
         const line = text.slice(start, end);
-        if (/[\n\t]/.test(line) || line.startsWith('>'))
+        if (/[\n\t]/.test(line) || !startsItemParagraph(line))
             return;
-        if (spans[i + 2] === ITEM_PARAGRAPH) {
-            // itemBlock checked the intervening blank lines and indentation.
-            // A stale range must not turn a child marker into paragraph text.
-            if (!startsItemParagraph(line))
-                return;
-        }
-        else {
+        // itemBlock checked the gap before an independent paragraph.
+        // A soft wrap must start on the very next line.
+        if (spans[i + 2] !== ITEM_PARAGRAPH) {
             const indent = lineStart(text, previous + 1, level.prefix);
             if (text[previous] !== '\n' || !indent || start !== indent.next || indent.column !== (lazy ? 0 : item.contentColumn))
                 return;
@@ -328,16 +342,16 @@ function finishItem(text: string, spans: Uint32Array, i: number, level: IListLev
     // A blank can return from a child list to a paragraph of this item.
     // A new child list must have a paragraph of its own before it.
     let blank = false;
-    let previous = item.firstBlock ? ITEM_FENCE : ITEM_PARAGRAPH;
+    let previous = item.firstBlock ? 'leaf' : 'paragraph';
     while (spans[i - 2] < end) {
-        const kind = spans[i + 2];
-        if (!isListKind(kind) && kind !== ITEM_PARAGRAPH && kind !== ITEM_FENCE)
+        const kind = itemBlockKind(spans[i + 2]);
+        if (!kind)
             break;
-        if (isListKind(previous) && kind !== ITEM_PARAGRAPH)
+        if (previous === 'list' && kind !== 'paragraph')
             return;
-        if (isListKind(kind) && previous !== ITEM_PARAGRAPH)
+        if (kind === 'list' && previous !== 'paragraph')
             return;
-        const child = itemBlock(text, spans, i, level, item, end, previous === ITEM_FENCE);
+        const child = itemBlock(text, spans, i, level, item, end, previous === 'leaf');
         if (!child)
             return;
         previous = kind;
@@ -346,7 +360,7 @@ function finishItem(text: string, spans: Uint32Array, i: number, level: IListLev
         item.following.push(...child.states);
         i = child.next;
     }
-    if (previous === ITEM_PARAGRAPH && spans[i - 2] < end && spans[i + 2] === ITEM_QUOTE) {
+    if (previous === 'paragraph' && spans[i - 2] < end && spans[i + 2] === ITEM_QUOTE) {
         const quote = itemQuote(text, spans, i, level, item, end);
         if (!quote)
             return;

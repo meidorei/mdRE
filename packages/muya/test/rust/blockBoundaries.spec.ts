@@ -181,12 +181,14 @@ describe('list boundaries in the Rust block index', () => {
     });
 
     it('requires an aligned nonempty paragraph, its complete gap and the correct loose parent', () => {
+        // This blank now introduces a distinct heading, never a paragraph.
+        expect(rustBlockSpans('- a\n\n  # title')).toEqual(new Uint32Array([0, 14, 12, 2, 3, 0, 7, 14, 34]));
         for (const input of [
             '- a\n\n b',
             '- a\n\n   b',
             '- a\n\n      code',
             '-\n\n  b',
-            '- a\n\n  # title',
+            '- a\n\n   # title',
             '- > a\n\n  b',
             '- a\n  - b\n  c',
             '- a\n  - b\n\n   c',
@@ -263,6 +265,10 @@ describe('list boundaries in the Rust block index', () => {
             '- Run the tests:\n  ```sh\n  pnpm test\n  ```\n- Done',
             '- [x] 检查\n  ~~~~txt\n    记录📝  \n  ~~~~\n  结束\n- [ ] 复查',
             '> - 说明\n>   - 执行\n>     ```sh\n>     echo 📝\n>     ```\n>     复核\n> - 结束',
+            '- ## 审阅📝\n- 结束',
+            '- Intro\n  ## Sub\n- Next',
+            '- [x] 任务\n  ### 细节 ###\n  说明📝\n- [ ] 下一项',
+            '> - 计划\n>   - 执行\n>     #### 结果📝\n>     复核\n> - 归档',
         ]) {
             lines[5000] = replacement;
             const source = lines.join('\n\n');

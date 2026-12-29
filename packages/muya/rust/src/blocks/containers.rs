@@ -24,6 +24,7 @@ const ITEM_QUOTE: usize = 32;
 // A first fence uses the plain item span itself.
 // Subsequent fences have one span each, including both delimiters.
 const ITEM_FENCE: usize = 33;
+const ITEM_HEADING: usize = 34;
 const MAX_DEPTH: usize = 16;
 
 pub(super) enum Opening {
@@ -68,11 +69,18 @@ pub(super) fn opening(line: &str, options: BlockOptions) -> Option<Opening> {
     }
 }
 
+fn simple_line(text: &str) -> bool {
+    !text.contains('\t') && !text.ends_with(char::is_whitespace) && !text.ends_with('\u{feff}')
+}
+
 pub(super) fn plain(text: &str) -> bool {
-    !text.contains('\t')
-        && !text.ends_with(char::is_whitespace)
-        && !text.ends_with('\u{feff}')
-        && paragraph_or_heading(text) == Some(PARAGRAPH)
+    simple_line(text) && paragraph_or_heading(text) == Some(PARAGRAPH)
+}
+
+// The last list item can lose trailing whitespace during tokenization.
+// Keep the complete ATX source, including any optional closing hashes.
+fn item_heading(text: &str) -> bool {
+    text.starts_with('#') && simple_line(text) && matches!(paragraph_or_heading(text), Some(1..=6))
 }
 
 // Only structural whitespace is expanded. Its length in the original
@@ -213,13 +221,13 @@ enum ItemBody {
     Empty,
     Paragraph,
     Quote,
-    Fence,
+    Leaf,
 }
 
 impl ItemBody {
     fn next_line(self, line: &str, blank: bool, depth: usize) -> Option<(Self, usize)> {
         if let Some(text) = line.strip_prefix("> ") {
-            if matches!(self, Self::Empty | Self::Fence)
+            if matches!(self, Self::Empty | Self::Leaf)
                 || (self == Self::Quote && blank)
                 || depth == MAX_DEPTH
             {
@@ -231,10 +239,17 @@ impl ItemBody {
             return None;
         }
         if !plain(line) {
-            return (self != Self::Empty && line.starts_with(['`', '~']))
-                .then_some((Self::Fence, ITEM_FENCE));
+            if self == Self::Empty {
+                return None;
+            }
+            if item_heading(line) {
+                return Some((Self::Leaf, ITEM_HEADING));
+            }
+            return line
+                .starts_with(['`', '~'])
+                .then_some((Self::Leaf, ITEM_FENCE));
         }
-        let kind = if blank || self == Self::Fence {
+        let kind = if blank || self == Self::Leaf {
             ITEM_PARAGRAPH
         } else {
             CONTINUATION
@@ -285,11 +300,13 @@ fn list<'a>(
             // Tab recovery uses the physical column of the original
             // marker. A nested tab can leave extra literal code spaces.
             0 if !line.text.contains('\t') => {
-                entry.span[1] = fence_end(first, content_column, lines)?;
-                ItemBody::Fence
+                if !item_heading(first) {
+                    entry.span[1] = fence_end(first, content_column, lines)?;
+                }
+                ItemBody::Leaf
             }
             // Marked removes a task checkbox after tokenizing the first
-            // line. A fence immediately after it can be paragraph text.
+            // line. A block immediately after it can be paragraph text.
             _ => return None,
         };
         spans.push(entry.span);
@@ -728,11 +745,16 @@ mod tests {
         assert_eq!(slices[4], ("child".to_owned(), 0));
         assert_eq!(slices[5], ("末尾".to_owned(), CONTINUATION));
         assert_eq!(slices[6], ("next".to_owned(), 0));
+        // A heading at the exact item column is not a soft wrap.
+        assert_eq!(
+            block_spans("- a\n  # b").unwrap(),
+            [[0, 9, LIST], [2, 3, 0], [6, 9, ITEM_HEADING]]
+        );
         for text in [
             "- a\n b",
             "- a\n   b",
             "- a\n\n   b",
-            "- a\n  # b",
+            "- a\n   # b",
             "- a\n  ---",
         ] {
             assert!(block_spans(text).is_none(), "{text:?}");
@@ -803,6 +825,42 @@ mod tests {
             assert!(block_spans(source).is_none(), "{source:?}");
         }
         assert!(block_spans(&format!("- a{}", "\n  > b".repeat(MAX_BLOCKS))).is_none());
+    }
+
+    #[test]
+    fn item_headings_keep_original_hashes_and_utf16_ranges() {
+        assert_eq!(
+            block_spans("- ## 甲📝\n  body\n  ### 乙 ###\n  tail\n- done").unwrap(),
+            [
+                [0, 41, LIST],
+                [2, 8, 0],
+                [11, 15, ITEM_PARAGRAPH],
+                [18, 27, ITEM_HEADING],
+                [30, 34, ITEM_PARAGRAPH],
+                [37, 41, 0],
+            ]
+        );
+        assert_eq!(
+            block_spans("1. 甲\n\n   # 子项\n   详细\n2. 乙").unwrap(),
+            [
+                [0, 24, LOOSE_LIST],
+                [3, 4, 0],
+                [9, 13, ITEM_HEADING],
+                [17, 19, ITEM_PARAGRAPH],
+                [23, 24, 0],
+            ]
+        );
+        for text in [
+            "- [x] ## task",
+            "- a\n  ##\ttitle",
+            "- a\n  ## trailing  ",
+            "- a\n   ## deeper",
+            "- a\n  > quote\n  # other",
+            "- ## title\nlazy\n- b",
+        ] {
+            assert!(block_spans(text).is_none(), "{text:?}");
+        }
+        assert!(block_spans(&format!("- a{}", "\n  ## title".repeat(MAX_BLOCKS))).is_none());
     }
 
     #[test]

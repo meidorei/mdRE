@@ -260,10 +260,13 @@ describe('muya.getTOC()', () => {
             '```',
             '',
             '- list item',
+            '  ## Inside the first item',
+            '- ### Second item',
             '',
             '## Only Heading',
         ].join('\n');
         const muya = bootMuya(md);
+        expect(muya.domNode.querySelectorAll('li h2, li h3')).toHaveLength(2);
         const toc = muya.getTOC();
         expect(toc).toHaveLength(1);
         expect(toc[0].content).toBe('Only Heading');

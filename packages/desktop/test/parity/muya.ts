@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { Page } from 'playwright'
+import type CodeMirror from 'codemirror'
+import type { Locator, Page } from 'playwright'
 import type { Muya } from '@muyajs/core'
 import { isolatePasteFiles, openBenchmarkFile, settle, until } from './editor'
 import { markWindowsProfile, startPortable } from './webview'
@@ -40,12 +41,17 @@ const itemFences = [
   '- ~~~~txt', '    原样  ', '  ~~~~', '- 完成', ''
 ]
 
+const itemHeadings = [
+  '+ ## 审阅📝', '  正文', '+ 记录', '  ### 结论 ###', '  后记', ''
+]
+
 const indented = [
   '正文📝', '- 甲', '\t- 子项', '\t  - 末级', '-', '  续写', '- 乙', '# 结束', '',
   '1. 开始', '   ', '   - 左', '   - 右', '2. 末尾', '',
   ...quotedTask,
   ...itemQuotes,
   ...itemFences,
+  ...itemHeadings,
   ':tada: [帮助][manual]', '', '[manual]: ./help.md \'写作手册\'', ''
 ].join('\n')
 
@@ -141,15 +147,28 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
     ...quotedTask,
     // The next list has a different marker. The writer keeps them adjacent.
     ...itemQuotes.slice(0, -1),
-    ...itemFences,
+    ...itemFences.slice(0, -1),
+    ...itemHeadings,
     ':tada: [帮助][manual]', '', '[manual]: ./help.md \'写作手册\'', ''
   ].join('\n')
   const leaf = page.locator('.mu-editor li li li .mu-paragraph-content')
   const itemQuote = page.locator('.mu-editor li > blockquote .mu-paragraph-content')
   const codes = page.locator('.mu-editor li pre.mu-fenced-code .mu-codeblock-content')
+  const title = page.locator('.mu-editor li h2')
+  const checkHeadings = async(expected: string) => {
+    await title.waitFor()
+    assert((await title.innerText()).includes(expected))
+    assert.equal(await page.locator('.mu-editor li h3').filter({ hasText: '结论' }).count(), 1)
+    const outline = await leaf.evaluate(node => {
+      const { muya } = Reflect.get(node, '__MUYA_BLOCK__') as { muya: Muya }
+      return muya.getTOC().map(h => h.content)
+    })
+    assert.deepEqual(outline, ['结束'], 'Nested headings must stay out of the document outline')
+  }
   const checkTree = async(text: string, detail = '细节📝', review = '一致📝') => {
     await leaf.waitFor()
-    assert.equal(await page.locator('.mu-editor li').count(), 17)
+    assert.equal(await page.locator('.mu-editor li').count(), 19)
+    await checkHeadings('审阅📝')
     assert.deepEqual(await codes.allTextContents(), ['echo 📝', '  原样  '])
     assert.equal(await leaf.innerText(), text)
     assert.deepEqual(await page.locator('.mu-editor ol li li .mu-paragraph-content').allInnerTexts(), ['左', '右'])
@@ -222,24 +241,42 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
   await openBenchmarkFile(page, file)
   await until(page, 'reopen the quoted items', s => s.name === file && !s.dirty && s.text === reviewed)
   await checkTree('末级 已读📝', '细节📝 确认', '一致📝 通过')
-  await codes.first().click()
-  await page.keyboard.press('End')
-  await page.keyboard.insertText(' 通过')
-  const scripted = reviewed.replace('echo 📝', 'echo 📝 通过')
-  await until(page, 'edit code inside an item', s => s.dirty && s.text === scripted)
-  await page.keyboard.press('Control+z')
-  await until(page, 'undo the code edit', s => !s.dirty && s.text === reviewed)
-  assert.deepEqual(readFileSync(file), bytes(reviewed))
-  await page.keyboard.press('Control+y')
-  await page.keyboard.press('Control+s')
-  await until(page, 'save the redone item code immediately', s => !s.dirty && s.text === scripted)
-  assert.deepEqual(readFileSync(file), bytes(scripted))
-  await page.keyboard.press('Control+w')
-  await until(page, 'close items with fences', s => !s.tabs.includes(file))
-  await openBenchmarkFile(page, file)
-  await until(page, 'reopen items with fences', s => s.name === file && !s.dirty && s.text === scripted)
+  const editAndReopen = async(target: Locator, kind: string, previous: string, from: string) => {
+    await target.click()
+    await page.keyboard.press('End')
+    await page.keyboard.insertText(' 通过')
+    const change = previous.replace(from, from + ' 通过')
+    await until(page, 'edit item ' + kind, s => s.dirty && s.text === change)
+    await page.keyboard.press('Control+z')
+    await until(page, 'undo item ' + kind, s => !s.dirty && s.text === previous)
+    assert.deepEqual(readFileSync(file), bytes(previous))
+    await page.keyboard.press('Control+y')
+    await page.keyboard.press('Control+s')
+    await until(page, 'immediately save redone item ' + kind, s => !s.dirty && s.text === change)
+    assert.deepEqual(readFileSync(file), bytes(change))
+    await page.keyboard.press('Control+w')
+    await until(page, 'close item ' + kind, s => !s.tabs.includes(file))
+    await openBenchmarkFile(page, file)
+    await until(page, 'reopen item ' + kind, s => s.name === file && !s.dirty && s.text === change)
+    return change
+  }
+  const scripted = await editAndReopen(codes.first(), 'code', reviewed, 'echo 📝')
   await codes.first().waitFor()
   assert.deepEqual(await codes.allTextContents(), ['echo 📝 通过', '  原样  '])
+  const titled = await editAndReopen(title, 'heading', scripted, '## 审阅📝')
+  await checkHeadings('审阅📝 通过')
+  await page.keyboard.press('Control+e')
+  const source = page.locator('.source-code .CodeMirror')
+  await source.waitFor()
+  assert.equal(await source.evaluate(node => {
+    const cm = (node as HTMLElement & { CodeMirror: CodeMirror.Editor }).CodeMirror
+    return cm.getValue()
+  }), titled)
+  await page.keyboard.press('Control+e')
+  await source.waitFor({ state: 'detached' })
+  await checkHeadings('审阅📝 通过')
+  assert.deepEqual(await codes.allTextContents(), ['echo 📝 通过', '  原样  '])
+  assert.deepEqual(readFileSync(file), bytes(titled))
 }
 
 // This document needs the full lexer. An edit elsewhere must not promote
@@ -656,7 +693,9 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
                   [source.indexOf('备注'), 2, 3],
                   [source.indexOf('> 保留原文'), 6, 32],
                   [source.indexOf('```sh'), '```sh\n  echo 📝\n  ```'.length, 33],
-                  [source.indexOf('~~~~txt'), '~~~~txt\n    原样  \n  ~~~~'.length, 0]
+                  [source.indexOf('~~~~txt'), '~~~~txt\n    原样  \n  ~~~~'.length, 0],
+                  [source.indexOf('## 审阅📝'), '## 审阅📝'.length, 0],
+                  [source.indexOf('### 结论 ###'), '### 结论 ###'.length, 34]
                 ]
                 if (ranges.every(([start, length, kind]) => index.some((offset, i) =>
                   i % 3 === 0 && offset === start && index[i + 1] === start + length && index[i + 2] === kind))) calls.indexed++
