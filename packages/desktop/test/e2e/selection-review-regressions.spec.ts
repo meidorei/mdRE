@@ -5,11 +5,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expectNoRendererErrors, launchWithMarkdown, toggleReadingMode } from './helpers'
+import { readingClipboard } from '../parity/readingClipboard'
 
 const evidenceDirectory = process.env.MARKTEXT_SELECTION_EVIDENCE_DIR
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
 const TABLE_DOCUMENT =
-  'Before selection table\n\n| a | b |\n| --- | --- |\n| c | d |\n\nAfter entire document\n'
+  'Before selection table\n\n| Product | Count |\n| --- | --- |\n| Pencils | 24 |\n\nAfter entire document\n'
 
 type ContentElement = HTMLElement & { __MUYA_BLOCK__: { muya: Muya } }
 
@@ -159,7 +160,8 @@ test.describe('selection review regressions in MarkText Electron', () => {
     await expect
       .poll(() => page.evaluate(() => document.getSelection()?.toString()))
       .toContain('After entire document')
-    await page.keyboard.press(`${modifier}+c`)
+    const clipboard = await readingClipboard(app, page)
+    await clipboard.copy()
     const observed = await page.evaluate(() => {
       const content = document.querySelector('.editor-component .mu-content') as ContentElement
       const muya = content.__MUYA_BLOCK__.muya
@@ -170,7 +172,7 @@ test.describe('selection review regressions in MarkText Electron', () => {
         nativeText: document.getSelection()?.toString()
       }
     })
-    const copied = await app.evaluate(({ clipboard }) => clipboard.readText())
+    const copied = await clipboard.text()
     await recordObservation({
       scenario: 'read-only select all',
       ...observed,
@@ -179,8 +181,11 @@ test.describe('selection review regressions in MarkText Electron', () => {
     expect(observed.readOnly).toBe(true)
     expect(observed.kind).toBe('text')
     expect(observed.selectedText).toContain('Before selection table')
+    expect(observed.selectedText).toMatch(/Product\s+Count\s+Pencils\s+24/)
     expect(observed.selectedText).toContain('After entire document')
     expect(copied).toContain('Before selection table')
+    expect(copied).toMatch(/\|\s*Product\s*\|\s*Count\s*\|/)
+    expect(copied).toMatch(/\|\s*Pencils\s*\|\s*24\s*\|/)
     expect(copied).toContain('After entire document')
     await expect(page.locator('.editor-component .mu-table-cell-selected')).toHaveCount(0)
     await expectNoRendererErrors(app)
