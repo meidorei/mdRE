@@ -1,0 +1,26 @@
+[package]
+name = "mdre-gpui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Standalone Windows rendering prototype for mdRE"
+
+[dependencies]
+chardetng = "0.1"
+encoding_rs = "0.8"
+gpui = { version = "=0.3.0", default-features = false }
+gpui_platform = { version = "=0.3.0", default-features = false }
+muya-text = { path = "../../muya/rust" }
+percent-encoding = { version = "2", default-features = false, features = ["std"] }
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+serde = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+embed-resource = "3.0"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = "symbols"
