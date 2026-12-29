@@ -4,7 +4,7 @@
 
 Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。初次接手先看[架构与数据流](ARCHITECTURE.md)。主线已经合入原生文档转换、签名更新和[长文档输入与引用解析](TESTING.md#长文档输入与引用解析)。本分支将列表项内的多个段落、显式引用、闭合围栏和 ATX 标题接入 Rust，无法确定边界时沿用完整解析器。项目按场景验收，未定义整体重构百分比。
 
-**进度**　当前[普通程序和两种本地包](TESTING.md#粘贴修复版-windows-构建)包含[快速打开的粘贴与选词修复](TESTING.md#快速打开的粘贴与输入法选词)、[选区样式优化](TESTING.md#长文档选区颜色与样式计算)、[段落创建优化](TESTING.md#创建段落时复用空元素)和[图表预览修复](TESTING.md#切换文档时的图表预览)。[本轮验证](#本轮验证)还覆盖列表项内标题及围栏、引文、连续保存、快速打开与输入。[列表项分段版与原 Electron 的 10 轮对照](TESTING.md#列表项分段版与原-electron-对照)曾达到 16 项迁移性能目标。[选区样式版的 10 轮对照](TESTING.md#选区样式版与原-electron-对照)中 15 项达标。快速打开等待由 300 毫秒改为 100 毫秒，单独列出。两版 Tauri 均等待 100 毫秒时，[轮换首个目录查询](TESTING.md#粘贴修复前后首个目录查询)时，列表更新后到帧回调完成仍有明显等待。
+**进度**　当前[普通程序和两种本地包](TESTING.md#文件名修复版-windows-构建)包含[文件名匹配修复](TESTING.md#快速打开含括号的文件名)、[快速打开的粘贴与选词修复](TESTING.md#快速打开的粘贴与输入法选词)、[选区样式优化](TESTING.md#长文档选区颜色与样式计算)、[段落创建优化](TESTING.md#创建段落时复用空元素)和[图表预览修复](TESTING.md#切换文档时的图表预览)。[本轮验证](#本轮验证)还覆盖列表项内标题及围栏、引文、连续保存、快速打开与输入。[列表项分段版与原 Electron 的 10 轮对照](TESTING.md#列表项分段版与原-electron-对照)曾达到 16 项迁移性能目标。[选区样式版的 10 轮对照](TESTING.md#选区样式版与原-electron-对照)中 15 项达标。快速打开等待由 300 毫秒改为 100 毫秒，单独列出。两版 Tauri 均等待 100 毫秒时，[轮换首个目录查询](TESTING.md#粘贴修复前后首个目录查询)时，列表更新后到帧回调完成仍有明显等待。
 
 Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[本机签名与 GitHub 复核流程](../packages/desktop/src-tauri/README.md#每次发版)，保留现有密钥。此前空公钥构建只检查并打开发行页，需手动升级一次。见[更新验收](TESTING.md#github-releases-更新)。本轮沿用版本号，本地构建未签名或发布。
 
@@ -43,6 +43,7 @@ Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[�
 | `ea3da77` | 两种本地包及实窗换词、重开                 | [粘贴修复版 Windows 构建](TESTING.md#粘贴修复版-windows-构建) |
 | `4364667` | WebView2 取消和确认选词、两种规模首次输入 | [粘贴修复版连续输入](TESTING.md#粘贴修复版连续输入) |
 | `d71d09e` | 轮换新窗口首个目录查询，分开校验查询起点 | [目录查询分段](TESTING.md#粘贴修复前后首个目录查询) |
+| `e02aa4a` | 修复含方括号和花括号的文件名匹配 | [查找文件名](TESTING.md#快速打开含括号的文件名) |
 
 本轮从 `0eb0238` 继续，重构分阶段提交到 `codex/t`。工作区另有未提交的文档、样式与偏好设置相关修改。继续开发前先核对提交、工作区和未跟踪文件。列表项内引用的对照程序为上一轮的 `dist/muya-rust-paragraphs-win-x64/mdRE-Tauri-win-x64/mdre.exe`（`1fce0606`）。正式版 `dist/releases/v0.24.0/`（`0e266d18`）与 `dist/update-validation/`（`f2591382`）用于复核历史数据。
 
@@ -55,7 +56,8 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 ```
 
 - 先读[项目约定](../AGENTS.md)，涉及引擎再读 [Muya 约定](../packages/muya/AGENTS.md)。核对 [Cargo.lock](../packages/desktop/src-tauri/Cargo.lock)、[构建脚本](../packages/desktop/src-tauri/scripts/windows.mjs)、[前端入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)及[对照用例](../packages/desktop/test/parity/)。
-- [当前粘贴修复版](TESTING.md#粘贴修复版-windows-构建)在 `dist/muya-rust-palette-input-win-x64/`。普通程序、便携 ZIP 和安装包的 SHA-256 前缀分别为 `47722542`、`aae7e193` 和 `8632ae1f`。包含构建时工作区已有的界面修改。使用 `--user-data-dir` 指定仓库外专用资料目录，只编辑文档副本。
+- [文件名修复版](TESTING.md#文件名修复版-windows-构建)位于 `dist/muya-rust-quick-paths-win-x64/`。普通程序、便携包和安装包的 SHA-256 前缀分别为 `b6996bb6`、`85639d75`、`451cbd56`。含构建时已有的界面修改，测试请用 `--user-data-dir` 指向仓库外专用资料目录，只编辑文档副本。
+- [粘贴修复版](TESTING.md#粘贴修复版-windows-构建)在 `dist/muya-rust-palette-input-win-x64/`（`47722542`），用作[首个查询的图形线程跟踪](TESTING.md#首次打开搜索面板时的图形线程)和文件名修复的对照。
 - [选区样式版](TESTING.md#选区样式版-windows-构建)在 `dist/muya-rust-selection-styles-win-x64/`，`a556bd09` 用于对照粘贴修复前的表现。
 - [项内标题版](TESTING.md#项内标题版验收与构建)在 `dist/muya-rust-item-headings-win-x64/`。普通程序 `60fc0101` 用作本次[段落创建对照](TESTING.md#同一宿主下的段落创建对照)的旧版。
 - [快速打开的两次构建](TESTING.md#两种等待时间的实窗对照)在 `dist/muya-rust-quick-open-win-x64/`（`4313184a`）和 `dist/muya-rust-quick-local-win-x64/`（`9e5d24ec`）下，各核对 199 个应用文件。后续普通程序对照用后者的 `mdRE-Tauri-win-x64/mdre.exe`。`dist/muya-rust-host-probe-win-x64/`（`f8b70505`）和 `dist/muya-rust-save-probe-win-x64/`（`1a808239`）仅用于诊断。
