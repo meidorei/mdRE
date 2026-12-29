@@ -1,5 +1,5 @@
 use crate::{
-    desktop::{Host, arg, lock, resources, string},
+    desktop::{Host, arg, lock, string},
     lifecycle::save_dialog,
     scope::Access,
     shell,
@@ -164,7 +164,7 @@ impl Host {
                 return Ok(json!(selected));
             }
             "mt::cmd::exists" => return Ok(json!(files::command(string(args, 0)?).is_some())),
-            "mt::pandoc::command" => return Ok(json!({"command":files::pandoc(&resources())})),
+            "mt::pandoc::command" => return Ok(json!({"command":null,"native":true})),
             "mt::shell::open-external" => {
                 return Ok(json!(shell::external(window, string(args, 0)?).is_ok()));
             }

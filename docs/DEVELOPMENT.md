@@ -65,7 +65,7 @@ $profileDir = Join-Path ([IO.Path]::GetTempPath()) ('mdre-check-' + [guid]::NewG
 | 只改桌面宿主   | `node packages/desktop/src-tauri/scripts/windows.mjs --no-ui --no-installer --no-zip` 复用已确认匹配的前端。修改 `packages/muya/rust/` 时须去掉 `--no-ui`，将新 WebAssembly 嵌入前端                           |
 | 生成完整分发包 | `pnpm run build:tauri` 调用[打包脚本](../packages/desktop/src-tauri/scripts/windows.mjs)。`dist/` 下生成 `mdRE-Tauri-<版本>-win-x64-portable.zip` 和 `mdRE-Tauri-<版本>-win-x64-setup.exe`，同名旧产物会被替换 |
 
-原版便携包的 Pandoc 资源是默认构建输入。不要把 `dist/mdre/` 当成新版的临时目录清空。改了前端、菜单、键位或偏好默认值时，重新执行包含前端的构建。测试专用的 `TAURI_CONFIG` 不可用于发布。
+Windows Tauri 版使用 [mdre-convert](../packages/convert/README.md)，构建和打包无需 Pandoc。若旧运行目录仍有 `resources/pandoc/`，请先将旧版本移到别处，保留里面的用户资料。不要把 `dist/mdre/` 当成新版的临时目录清空。改了前端、菜单、键位或偏好默认值时，重新执行包含前端的构建。测试专用的 `TAURI_CONFIG` 不可用于发布。
 
 ### Electron 对照版与共享工具
 
@@ -90,7 +90,7 @@ $profileDir = Join-Path ([IO.Path]::GetTempPath()) ('mdre-check-' + [guid]::NewG
 | --------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 桌面逻辑        | `pnpm run test:unit`                                                                                     | [单测](../packages/desktop/test/unit/specs/)使用 jsdom，按场景检查状态、文件和 IPC 契约                                                                                                              |
 | 桌面静态检查    | `pnpm run lint`、`pnpm run typecheck`                                                                    | ESLint 使用缓存。类型检查先构建 Muya 声明，再运行 `vue-tsc --noEmit`                                                                                                                                 |
-| Rust 逻辑       | [离线检查](../packages/desktop/src-tauri/README.md#离线检查)                                             | 先生成普通前端，再跑格式、单测、集成测试及 Clippy。只用普通测试命令会跳过需要词典和 Pandoc 的用例                                                                                                    |
+| Rust 逻辑       | [离线检查](../packages/desktop/src-tauri/README.md#离线检查)                                             | 先生成普通前端，再跑宿主和转换库的格式、测试及 Clippy。完整词典检查和旧版 Pandoc 对照需显式启用                                                                                                    |
 | Rust 真实程序   | [专项脚本](../packages/desktop/test/parity/)                                                             | 传入独立测试目录和新版程序的绝对路径。命令与可用参数见[发布程序验证](../packages/desktop/src-tauri/README.md#发布程序验证)                                                                           |
 | 桌面真实交互    | `pnpm run test:e2e`                                                                                      | [Playwright](../packages/desktop/playwright.config.ts) 默认启动 Electron 并读取 `out/`。经共享辅助函数运行的用例可切换到 [Rust 调试程序](../packages/desktop/src-tauri/README.md#调试程序与桌面用例) |
 | Muya 编辑行为   | `pnpm -C packages/muya test`                                                                             | 运行 `src/**/__tests__/` 中的用例，另查选区、历史和输入法                                                                                                                                            |

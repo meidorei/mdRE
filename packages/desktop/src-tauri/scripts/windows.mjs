@@ -17,7 +17,7 @@ const root = resolve(desktop, '../..')
 const tools = resolve(process.env.MDRE_TAURI_TOOLS || join(root, 'temp/tauri-tools'))
 const target = resolve(process.env.MDRE_TAURI_TARGET || join(tools, 'target'))
 const cargoHome = resolve(process.env.MDRE_TAURI_CARGO_HOME || join(tools, 'cargo-home'))
-const temp = join(tools, 'tmp')
+const temp = resolve(process.env.MDRE_TAURI_TEMP || join(tools, 'tmp'))
 const args = process.argv.slice(2)
 const arch = 'x64'
 const triple = 'x86_64-pc-windows-gnu'
@@ -59,13 +59,7 @@ ensure(Object.keys(languages).length === 57, 'Unexpected spelling inventory')
 for (const stem of Object.values(languages)) {
   for (const suffix of ['aff', 'dic']) ensure(source.files[stem + '.' + suffix], 'Incomplete dictionary ' + stem)
 }
-const pandoc = resolve(process.env.MDRE_PANDOC_WIN_X64_DIR ||
-  join(root, 'dist/mdre/mdRE-' + version + '-win-x64-portable/resources/pandoc'))
-if (pandoc) {
-  ensure(pathHash(join(pandoc, 'pandoc.exe')) === '19b8b7c191e33f6870f4cb92768fc3ce558be75f9a22f671d5d22ea35dca95bd',
-    'Expected the existing Pandoc 3.8.3 x64 package')
-}
-const rg = join(root, 'node_modules/@vscode/ripgrep-win32-x64')
+const rg = resolve(process.env.MDRE_RIPGREP_WIN_X64_DIR || join(root, 'node_modules/@vscode/ripgrep-win32-x64'))
 ensure(extract(join(rg, 'package.json')).name === '@vscode/ripgrep-win32-' + arch, 'Wrong ripgrep architecture')
 if (!args.includes('--stage-only')) {
   if (!args.includes('--no-ui')) {
@@ -118,11 +112,6 @@ for (const [name, src] of [
   ensure(machine(src) === 0x8664, 'Unexpected architecture ' + src)
   put(name, src)
 }
-if (pandoc) {
-  for (const filename of ['pandoc.exe', 'COPYING.rtf', 'COPYRIGHT.txt', 'SOURCE.txt']) {
-    put('resources/pandoc/' + filename, join(pandoc, filename))
-  }
-}
 for (const name of ['icon.ico', 'md.ico']) put('resources/icons/' + name, join(desktop, 'build/icons', name))
 put('resources/LICENSE.txt', join(root, 'LICENSE'))
 tree(join(root, 'docs/user'), 'resources/docs/user')
@@ -162,6 +151,9 @@ put('resources/THIRD-PARTY-LICENSES.txt', Buffer.from(notices.join('\n') + '\n')
 // Only replace files created by an earlier run. Never package local profiles
 // or remove an existing directory to refresh a build.
 const manifest = 'resources/mdre-package.json'
+// Never silently mix an older packaged converter into the runnable tree.
+ensure(!existsSync(join(output, 'resources/pandoc')),
+  'An older package is present. Move that build aside before staging the native version.')
 const previous = existsSync(join(output, manifest)) ? extract(join(output, manifest)) : null
 const files = Object.fromEntries(paths.sort().map(p => [p, pathHash(join(stage, p))]))
 put(manifest, Buffer.from(JSON.stringify({ version, arch, files }, null, 2) + '\n'))
@@ -218,6 +210,7 @@ if (!args.includes('--no-installer')) {
     const listing = run(zip, ['l', '-slt', '-ba', archive], native, true)
     const packaged = new Set(listing.split(/\r?\n/).filter(line => line.startsWith('Path = '))
       .map(line => line.slice(7).replaceAll('\\', '/')))
+    ensure(![...packaged].some(path => /(^|\/)pandoc(?:\.exe|\/|$)/i.test(path)), 'Unexpected external converter')
     for (const filename of paths) ensure(packaged.has(filename), 'Missing installer entry ' + filename)
     run(zip, ['t', '-bso0', '-bsp0', archive])
     const path = join(dist, name)

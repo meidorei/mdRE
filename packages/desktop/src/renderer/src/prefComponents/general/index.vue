@@ -206,6 +206,7 @@
           :on-change="(value) => onSelectChange('showPandocConvert', value)"
         />
         <command-detection
+          v-if="!pandocProbe?.native"
           :state="pandocDetectionState"
           :message="pandocStatus"
           @check="probePandoc"

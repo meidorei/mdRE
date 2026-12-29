@@ -1,6 +1,6 @@
 # mdRE 的 Windows x64 桌面版
 
-本目录实现 Tauri 2 和 Rust 桌面宿主。应用仍使用 `packages/desktop/src/renderer` 的 Vue 页面、Pinia、Muya 和 CodeMirror。Electron 入口保留用于对照和回退。Windows 版的日常运行需要 WebView2 Runtime，不需要 Node、Rust、Electron 或单独安装的 Pandoc。
+本目录实现 Tauri 2 和 Rust 桌面宿主。应用仍使用 `packages/desktop/src/renderer` 的 Vue 页面、Pinia、Muya 和 CodeMirror。Electron 入口保留用于对照和回退。Windows 版的日常运行需要 WebView2 Runtime，不需要 Node、Rust、Electron 或 Pandoc。文档转换由 [mdre-convert](../../convert/README.md) 在进程内完成。
 
 [分支交接](../../../docs/HANDOFF.md) · [接口契约](../../../docs/ARCHITECTURE.md#桌面接口与会话协议) · [验收标准](../../../docs/TESTING.md) · [构建](#构建) · [离线检查](#离线检查) · [发布程序验证](#发布程序验证) · [调试程序与桌面用例](#调试程序与桌面用例) · [性能对照](#重复性能对照)
 
@@ -64,15 +64,15 @@ node packages/desktop/src-tauri/scripts/windows.mjs --no-installer --no-zip
 | 前端       | Node 24、pnpm 10 工作区及现有依赖，Vite 读取 `tauri.vite.config.ts`，输出 `packages/desktop/dist/tauri-ui`                                                                                |
 | 编译       | Rust 1.100.1 的 `x86_64-pc-windows-gnu`、MinGW-w64 GCC 16.2.0 POSIX SEH，`cargo build --release --locked --offline`                                                                       |
 | 工具目录   | `MDRE_TAURI_TOOLS` 默认是仓库下的 `temp/tauri-tools`，含 `rust/bin`、`mingw64/bin`、`tmp`、`cargo-home`、`target` 和 `nsis/Bin`                                                           |
-| Rust 缓存  | `MDRE_TAURI_CARGO_HOME` 和 `MDRE_TAURI_TARGET` 可以分别指定已有依赖缓存及编译目录。准确版本见 `Cargo.lock`                                                                                |
-| 工具与许可 | 复用工作区的 `@vscode/ripgrep-win32-x64` 与 Pandoc 3.8.3。默认在 `dist/mdre/mdRE-<版本>-win-x64-portable/resources/pandoc` 查找 Pandoc，可通过 `MDRE_PANDOC_WIN_X64_DIR` 指定完整资源目录 |
+| Rust 缓存  | `MDRE_TAURI_CARGO_HOME`、`MDRE_TAURI_TARGET` 和 `MDRE_TAURI_TEMP` 可分别指定已有依赖缓存、编译目录和临时目录。准确版本见 `Cargo.lock` |
+| 工具与许可 | 复用工作区的 `@vscode/ripgrep-win32-x64`，可通过 `MDRE_RIPGREP_WIN_X64_DIR` 指向已有包目录。构建和打包不查找或附带 Pandoc |
 | 离线词典   | `MDRE_DICTIONARIES` 默认指向工具目录下的 `downloads/hunspell/dictionaries`，内含 47 套词典、许可与 `sources.json`，通过 `dictionaries.json` 映射 57 个选项                                |
 | 打包       | 7-Zip 25.01 和 electron-builder 的 NSIS 3.0.4.1。可以用 `MDRE_MAKENSIS` 指向已有编译器。GNU 版的加载器取自锁定的 `webview2-com-sys`                                                       |
 
 如果需要另外准备编译器、依赖或词典，应先按仓库约定取得授权。仅在准备阶段使用 `cargo fetch --locked --target x86_64-pc-windows-gnu` 和 `node packages/desktop/src-tauri/scripts/dictionaries.mjs <专用缓存绝对路径> --fetch`。后者读取 Chromium Hunspell 固定提交 `7829d0c2864eb4a17d3d28e09160621ed1f76728` 并核对 Git 树与文件摘要。编辑器拼写检查使用本地数据。
 
 - `--no-installer --no-zip` 只生成可直接运行的 `dist/mdRE-Tauri-win-x64`。其中的 `resources/mdre-package.json` 列出其余文件的 SHA-256。
-- `--stage-only` 仅在已完成同一版源码和前端的发布构建后使用。分发包从专用临时目录生成，不包含便携资料或用户新增文件。
+- `--stage-only` 仅在已完成同一版源码和前端的发布构建后使用。分发包从专用临时目录生成，不包含便携资料或用户新增文件。若旧运行目录已有 `resources/pandoc`，构建会停止，避免混入旧文件。请先保留旧目录和用户资料，再选择干净的输出目录。
 - `--no-ui` 仅在前端已构建且未改动时使用。修改 `packages/muya/rust` 也要重建前端。构建时不应设置测试用的 `TAURI_CONFIG`。
 
 ### Muya WebAssembly
@@ -108,8 +108,6 @@ $env:TEMP = Join-Path $tools 'tmp'
 $env:TMP = $env:TEMP
 $env:MDRE_TEST_DISABLE_SHELL_HISTORY = '1'
 $env:MDRE_DICTIONARIES = Join-Path $tools 'downloads/hunspell/dictionaries'
-$version = (Get-Content -Raw packages/desktop/package.json | ConvertFrom-Json).version
-$env:MARKTEXT_PANDOC = (Resolve-Path "dist/mdre/mdRE-$version-win-x64-portable/resources/pandoc/pandoc.exe").Path
 Set-Location -LiteralPath packages/desktop/src-tauri
 ```
 
@@ -121,11 +119,16 @@ Set-Location -LiteralPath packages/desktop/src-tauri
 cargo.exe fmt --all -- --check
 cargo.exe test --locked --offline -p muya-text
 cargo.exe clippy --locked --offline -p muya-text --all-targets -- -D warnings
-cargo.exe test --locked --offline -- --include-ignored
+cargo.exe test --locked --offline -p mdre-convert
+cargo.exe clippy --locked --offline -p mdre-convert --all-targets -- -D warnings
+cargo.exe test --locked --offline
+cargo.exe test --locked --offline --lib every_dictionary -- --ignored
 cargo.exe clippy --locked --offline --all-targets -- -D warnings
 ```
 
-`--include-ignored` 包含完整词典与 [Pandoc 转换测试](tests/pandoc.rs)。其中 Word 往返会按 `fancyLists` 开关检查罗马数字续行与子列表。使用发行版相同的 Pandoc 3.8.3，桌面 [HTML 导出测试](../test/unit/specs/pandoc-reader.spec.ts)也会读取 `MARKTEXT_PANDOC`。可用 `cargo.exe test --locked --offline --test writes` 单独检查写入冲突，或用 `cargo.exe test --locked --offline --test search` 对照本机工作区的 rg。记录实际范围和跳过项。
+常规测试包含 [Word 列表与图片](tests/pandoc.rs)和[原生格式转换](tests/conversion.rs)。`every_dictionary` 使用已准备的离线词典。如需与旧实现比对，在测试子进程中将 `MARKTEXT_PANDOC` 设置为已有 Pandoc 3.8.3 的绝对路径，再运行 `cargo.exe test --locked --offline --test conversion -- --ignored`。[对照样例](tests/conversion/quality.rs)覆盖表格、插图、带参数的宏、公式替换和嵌套增删的接受与拒绝结果。实际分页、文字框位置和字体请按[兼容性复测步骤](../../../docs/TESTING.md#windows-文档转换)在 Word 中核对。只有对照驱动读取该变量，Tauri 应用不会启用外部转换。Electron [HTML 导出测试](../test/unit/specs/pandoc-reader.spec.ts)保持独立。用 `cargo.exe test --locked --offline --test writes` 单独检查写入冲突，或用 `cargo.exe test --locked --offline --test search` 对照随包的 rg。
+
+[桌面转换测试](../test/parity/nativeConversion.ts)使用 `parity-tests` 调试程序，覆盖两种编辑模式、全部目标、导入新草稿、取消和缺图错误。详见[转换验证](../../convert/README.md#验证)。
 
 ### Muya 对照检查
 
@@ -145,7 +148,7 @@ pnpm -C packages/muya test:rust
 
 - `node node_modules/tsx/dist/cli.mjs test/parity/muya.ts $results $windows` 在三个独立资料目录中打开同一内容，分别检查正常执行、模块加载被拒和编辑中模拟的运行时异常。最后一组还要确认同一窗口能继续编辑并停用出错的实例。核对块及行内解析、反引号配对、字数、撤销回已保存状态、重做与保存字节。随后打开含任务、嵌套列表、引用和表格的文档，再打开含续行、引用内标题、提示、相邻脚注、相对路径定义和代码围栏的文档。核对布局、编辑、撤销与保存。修改源码后立即切回所见即所得，保存并关闭标签，再重开文件核对内容。另对带空项、子项之间有空行、相邻列表切换标记的文档核对列表位置、子项编辑、撤销、重做和保存重开。用内存中的 `DataTransfer` 粘贴 GitHub 提示块，关闭并重新打开提示块渲染，逐步核对编辑器内容、未保存标记和磁盘原件，再保存重开。确认正常加载时确实调用了 Rust 解析器和 `fence_width`。探针只注入本次测试窗口。
 - 当前版本的三个运行模式还验证扩展列表与字面量 `>>>`、脚注后独立代码块、任务表格取消勾选与重开、JavaScript 与 Rust 代码高亮，以及包含中文和表情的大文档。正常启动时还检查 `modulepreload` 没有重复地址。校验磁盘原件、检查点正文、恢复摘要及最后一次输入后立即保存的文件内容，检查成功通知仅到达一次。这些新增场景不运行在无法解析相应输入的旧版上。
-- 对照 [Muya 的扩展列表用例](../../muya/src/state/__tests__/fancyLists.spec.ts)时，可在测试子进程里将 `MARKTEXT_PANDOC` 设为发行目录的 `resources/pandoc/pandoc.exe` 绝对路径。未指定时查找已有的 `pandoc`，显式路径无效会报错。
+- 对照 [Muya 的扩展列表用例](../../muya/src/state/__tests__/fancyLists.spec.ts)时，可在测试子进程里将 `MARKTEXT_PANDOC` 设为已有参考程序的绝对路径。未指定时查找已有的 `pandoc`，显式路径无效会报错。
 - 命令末尾可依次追加两份旧程序的绝对路径。第四组用迁移 Muya 前的 Tauri 程序，第五组用已经包含第一阶段 WebAssembly 的程序。运行五组对照时使用 `node node_modules/tsx/dist/cli.mjs test/parity/muya.ts $results $windows $preWasm $phaseOne`。保留各版的配套资源，避免不同程序共用同一套文件。
 - `node node_modules/tsx/dist/cli.mjs test/parity/muyaBench.ts $results $reference $windows 10` 交替启动两个 Tauri 版本。`$reference` 为改动前程序的绝对路径，参见[交接中的对照程序](../../../docs/HANDOFF.md#接手检查)。每轮每版分别打开千段和万段文档，然后将两份文档各自中间的一个段落换成带续行的列表项再测。每份文档逐字输入并按 `Ctrl+S`，检查未保存状态、回读内容以及同类样本的文件摘要。先记录原始窗口的 `initial`，再为两版固定 `1200 × 800`、100% 的测量视口，逐个文档复核尺寸。原始 `measurements.json` 包含程序摘要、两组视口、逐字分类、插入和两帧等待耗时、打开与保存时间。单独运行，避免同机并发压测。
 - `node node_modules/tsx/dist/cli.mjs test/parity/muyaBench.ts $results $reference $windows 8 lists` 单独测量万段文档中的空项、子项之间的空行、制表符分隔行和相邻列表。每两轮将第一份文档轮换到末尾，八轮覆盖每种文档位置和两个程序的启动先后顺序。核对文档中的段落数、列表项数、编辑后文本及文件字节。制表符分隔行按现有写入规则保存为空行。

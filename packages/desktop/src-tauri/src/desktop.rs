@@ -25,7 +25,9 @@ pub struct Host {
     pub cli: OptionsCli,
     pub sessions: Mutex<Session>,
     settings: Mutex<Settings>,
-    events: Mutex<HashMap<String, Channel>>,
+    // Keep the window key during a debug reload. The next boot still needs
+    // to reset the editor context and discard old renderer permissions.
+    events: Mutex<HashMap<String, Option<Channel>>>,
     pub checkpoints: Mutex<HashMap<String, SyncSender<bool>>>,
     pending_edits: Mutex<HashMap<String, usize>>,
     pub close_watches: Mutex<HashMap<String, String>>,
@@ -35,7 +37,7 @@ pub struct Host {
     pub closing: Mutex<std::collections::HashSet<String>>,
     pub saves: Mutex<()>,
     pub copies: Mutex<crate::clipboard::Copies>,
-    pub file_drops: Mutex<HashMap<String, (u64, u32)>>,
+    pub file_drops: Mutex<HashMap<String, crate::webview::FileDrop>>,
     pub spelling: crate::spelling::Spelling,
     pub searches: Mutex<crate::ripgrep::Searches>,
     pub moves: Mutex<()>,
@@ -83,12 +85,7 @@ pub fn ripgrep() -> PathBuf {
 impl Host {
     pub fn new(directory: PathBuf, cli: OptionsCli, handle: File) -> Result<Self> {
         let dark = windows::dark_mode();
-        let mut settings = Settings::load(
-            &directory,
-            dark,
-            resources().join("resources/pandoc/pandoc.exe").is_file(),
-            cli.safe,
-        );
+        let mut settings = Settings::load(&directory, dark, true, cli.safe);
         if let Err(reason) = settings.sync_system_theme(dark, true) {
             eprintln!("Unable to update the startup theme: {reason}");
         }
@@ -224,7 +221,7 @@ impl Host {
                 lock(&self.destinations).remove(label);
             }
         }
-        lock(&self.events).insert(label.to_owned(), messages);
+        lock(&self.events).insert(label.to_owned(), Some(messages));
         Ok(self.boot_info())
     }
 
@@ -235,7 +232,7 @@ impl Host {
             args: T,
         }
 
-        let target = lock(&self.events).get(label).cloned();
+        let target = lock(&self.events).get(label).cloned().flatten();
         // Serialize directly into the IPC frame. Large documents and search
         // results need no intermediate tree of duplicated serde_json::Values.
         target.is_some_and(|sender| {
@@ -561,6 +558,7 @@ impl Host {
             && matches!(
                 channel,
                 "mt::window::drop"
+                    | "mt::cmd-import-file"
                     | "mt::format-link-click"
                     | "mt::response-print"
                     | "mt::response-export"
@@ -602,7 +600,11 @@ impl Host {
                 if label != "settings" {
                     self.flush(label)?;
                 }
-                // The invoking renderer reloads only after this acknowledgement.
+                // Tauri posts an end callback when the channel is dropped.
+                // Send it while the old renderer is still awaiting this
+                // acknowledgement, before the new JS context replaces it.
+                let old = lock(&self.events).get_mut(label).and_then(Option::take);
+                drop(old);
             }
             "mt::debug-tools" if self.cli.debug => {
                 if window.is_devtools_open() {

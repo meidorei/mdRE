@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:sz w:val="24"/>
+        <w:szCs w:val="24"/>
+        <w:lang w:val="{language}" w:eastAsia="{language}"/>
+      </w:rPr>
+    </w:rPrDefault>
+  </w:docDefaults>
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+    <w:name w:val="Normal"/><w:qFormat/>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="BodyText">
+    <w:name w:val="Body Text"/><w:basedOn w:val="Normal"/><w:qFormat/>
+    <w:pPr><w:spacing w:before="180" w:after="180"/></w:pPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="FirstParagraph">
+    <w:name w:val="First Paragraph"/><w:basedOn w:val="BodyText"/><w:next w:val="BodyText"/>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="CaptionedFigure">
+    <w:name w:val="Captioned Figure"/><w:basedOn w:val="Normal"/><w:next w:val="ImageCaption"/>
+    <w:pPr><w:keepNext/><w:spacing w:before="140" w:after="40"/><w:jc w:val="center"/></w:pPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="ImageCaption">
+    <w:name w:val="Image Caption"/><w:basedOn w:val="BodyText"/><w:next w:val="BodyText"/>
+    <w:pPr><w:spacing w:before="40" w:after="140"/><w:jc w:val="center"/></w:pPr>
+    <w:rPr><w:i/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="DefinitionTerm">
+    <w:name w:val="Definition Term"/><w:basedOn w:val="BodyText"/><w:next w:val="Definition"/>
+    <w:pPr><w:keepNext/><w:spacing w:after="40"/></w:pPr><w:rPr><w:b/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Definition">
+    <w:name w:val="Definition"/><w:basedOn w:val="BodyText"/>
+    <w:pPr><w:spacing w:before="40" w:after="40"/><w:ind w:left="480"/></w:pPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="TableCaption">
+    <w:name w:val="Table Caption"/><w:basedOn w:val="BodyText"/><w:next w:val="BodyText"/>
+    <w:pPr><w:keepNext/><w:spacing w:before="140" w:after="60"/></w:pPr>
+    <w:rPr><w:i/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Compact">
+    <w:name w:val="Compact"/><w:basedOn w:val="BodyText"/>
+    <w:pPr><w:spacing w:before="36" w:after="36"/></w:pPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="BlockText">
+    <w:name w:val="Block Text"/><w:basedOn w:val="BodyText"/>
+    <w:pPr><w:spacing w:before="100" w:after="100"/><w:ind w:left="480" w:right="480"/></w:pPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="SourceCode">
+    <w:name w:val="Source Code"/><w:basedOn w:val="Normal"/>
+    <w:pPr><w:wordWrap w:val="0"/></w:pPr>
+  </w:style>
+  <w:style w:type="character" w:styleId="MathSource">
+    <w:name w:val="Math Source"/>
+    <w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/></w:rPr>
+  </w:style>
+  <w:style w:type="character" w:styleId="VerbatimChar">
+    <w:name w:val="Verbatim Char"/>
+    <w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="22"/></w:rPr>
+  </w:style>
+  <w:style w:type="character" w:styleId="Hyperlink">
+    <w:name w:val="Hyperlink"/><w:rPr><w:color w:val="4F81BD"/><w:u w:val="single"/></w:rPr>
+  </w:style>
+  <w:style w:type="character" w:styleId="MdreAddition">
+    <w:name w:val="mdRE Addition"/>
+    <w:rPr><w:u w:val="single"/><w:shd w:val="clear" w:fill="D9F7DF"/></w:rPr>
+  </w:style>
+  <w:style w:type="character" w:styleId="MdreRemoval">
+    <w:name w:val="mdRE Removal"/>
+    <w:rPr><w:strike/><w:shd w:val="clear" w:fill="FFE1E4"/></w:rPr>
+  </w:style>
+  {headings}
+  <w:style w:type="table" w:styleId="Table">
+    <w:name w:val="Table"/>
+    <w:tblPr>
+      <w:tblBorders>
+        <w:top w:val="single" w:sz="6" w:color="708392"/>
+        <w:bottom w:val="single" w:sz="6" w:color="708392"/>
+        <w:insideH w:val="single" w:sz="4" w:color="D6DFE4"/>
+      </w:tblBorders>
+    </w:tblPr>
+    <w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr>
+  </w:style>
+</w:styles>

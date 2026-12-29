@@ -156,7 +156,7 @@ export interface IpcSendChannels {
   'mt::open-help-document': [document: HelpDocument]
   'mt::cancel-pending-preview': [requestId: number]
   'mt::cmd-close-window': []
-  'mt::cmd-import-file': []
+  'mt::cmd-import-file': [mode?: 'review']
   'mt::cmd-new-editor-window': []
   'mt::cmd-open-file': []
   'mt::cmd-open-folder': []

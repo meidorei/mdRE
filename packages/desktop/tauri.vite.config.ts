@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { defineConfig, normalizePath, type HtmlTagDescriptor, type Plugin } from 'vite'
 import { rendererConfig } from './renderer.vite.config'
 import { buildMuyaText } from './src-tauri/scripts/muya'
+import conversionLabels from './src-tauri/conversion-locales.json'
 import keybindings from './src/main/keyboard/keybindingsWindows'
 import { createDefaultLayout } from './src/shared/applicationState/defaults'
 import { RECOVERY_DEFAULTS } from './src/shared/types/preferences'
@@ -21,6 +23,19 @@ const muyaText = buildMuyaText(resolve(__dirname, '../..'))
 const hostEntry: Plugin = {
   name: 'mdre-windows-entry',
   enforce: 'pre',
+  // These fallback locales ship inside the renderer. Other locales are
+  // loaded from the Windows host, which applies the same labels in build.rs.
+  load(id) {
+    const match = normalizePath(id).match(/\/static\/locales\/(en|zh-CN)\.json$/)
+    if (!match) return
+    const labels = conversionLabels[match[1] as 'en' | 'zh-CN']
+    const locale = JSON.parse(readFileSync(id, 'utf8'))
+    locale.menu.file.convertWithPandoc = labels.title
+    locale.menu.file.importReview = labels.importReview
+    locale.preferences.general.pandoc = labels
+    delete locale.dialog.installPandoc
+    return JSON.stringify(locale)
+  },
   // The menu factories are shared with Electron. Bind only their native imports
   // to the Windows command adapters. No Electron main-process module or Node
   // filesystem dependency should enter the webview through these imports.

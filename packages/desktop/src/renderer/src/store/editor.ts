@@ -1312,6 +1312,10 @@ export const useEditorStore = defineStore('editor', {
         texMathSingleBackslash: preferencesStore.texMathSingleBackslash === true,
         texMathDoubleBackslash: preferencesStore.texMathDoubleBackslash === true,
         fancyLists: preferencesStore.fancyLists === true,
+        cjkEmphasis: preferencesStore.cjkEmphasis !== false,
+        highlightSyntax: preferencesStore.highlightSyntax === true,
+        inlineDiff: preferencesStore.inlineDiff === true,
+        multilineBlockquote: preferencesStore.multilineBlockquote === true,
         title: this.documentTitle,
         pathname
       })
