@@ -47,8 +47,8 @@ export async function run(
     await field.press('z')
   }
   await field.fill(prefix)
-  // The search starts on keyup, after v-model updates the input. Measure
-  // from the last character, without adding time for the test's IPC calls.
+  // The two versions may search on input or keyup. Start at the keydown
+  // of the last character to exclude the test's IPC calls in either case.
   await field.evaluate(input => {
     input.addEventListener('keydown', () => performance.mark('mdre-search-start'), { capture: true, once: true })
   })

@@ -42,6 +42,86 @@ test('quick open ignores Enter while a replacement search is pending', async() =
   }
 })
 
+test('quick open follows input without keyup when replacing and clearing a workspace query', async() => {
+  const { app, page, filePath } = await launchWithMarkdown('# Current\n', {
+    windowLayout: { showSideBar: true },
+    preferences: { openFolderInNewWindow: false, openFilesInNewWindow: false }
+  })
+  const input = page.locator('.command-palette input.search')
+  const items = page.locator('.command-palette .command-item')
+  try {
+    const folder = path.dirname(filePath)
+    const target = path.join(folder, '粘贴目标.md')
+    fs.writeFileSync(target, '# From workspace\n')
+    await openProjectFolder(app, page, folder, target)
+    await sendIpcToRenderer(app, 'mt::execute-command-by-id', 'file.quick-open')
+    await input.press('z')
+    // Replace a pending request without any further keyboard events.
+    await input.fill('粘贴目标')
+    await expect(items).toHaveCount(1)
+    await expect(items.first()).toContainText('粘贴目标.md')
+    await input.fill('')
+    await expect(items.first()).toContainText(path.basename(filePath))
+
+    await page.keyboard.insertText('粘贴目标')
+    await expect(items.first()).toContainText('粘贴目标.md')
+    await input.press('Enter')
+    await expect(input).toBeHidden()
+    await expect(page.locator('.editor-component')).toContainText('From workspace')
+    await expectNoRendererErrors(app)
+  } finally {
+    await app.close()
+  }
+})
+
+test('quick open leaves arrows and the confirming Enter to the input method', async() => {
+  const original = writeTempMarkdown('# Recent\n')
+  const recent = path.join(path.dirname(original), 'note中文.md')
+  fs.renameSync(original, recent)
+  const { app, page } = await launchWithMarkdown('# Open\n', {
+    userDataFiles: { 'recently-used-documents.json': JSON.stringify([recent]) }
+  })
+  const input = page.locator('.command-palette input.search')
+  const items = page.locator('.command-palette .command-item')
+  try {
+    await sendIpcToRenderer(app, 'mt::execute-command-by-id', 'file.quick-open')
+    await input.pressSequentially('note')
+    await expect(items).toHaveCount(2)
+    await expect(items.first()).toHaveClass(/active/)
+    const arrowAccepted = await input.evaluate(node => {
+      const el = node as HTMLInputElement
+      el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      el.value = 'notezhong'
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'zhong', isComposing: true }))
+      return el.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'ArrowDown', code: 'ArrowDown', bubbles: true, cancelable: true, isComposing: true
+      }))
+    })
+    expect(arrowAccepted).toBe(true)
+    await expect(items).toHaveCount(2)
+    await expect(items.first()).toHaveClass(/active/)
+    await input.evaluate(node => {
+      const el = node as HTMLInputElement
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }))
+      el.value = 'note中文'
+      el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中文' }))
+    })
+    await expect(input).toHaveValue('note中文')
+    await expect(items).toHaveCount(1)
+    await expect(items.first()).toContainText('note中文.md')
+    // Chromium can end composition before sending the matching keyup.
+    await input.dispatchEvent('keyup', { key: 'Enter', isComposing: false })
+    await expect(input).toBeFocused()
+    await expect(items.first()).toHaveClass(/active/)
+    await input.press('Enter')
+    await expect(input).toBeHidden()
+    await expect(page.locator('.editor-component')).toContainText('Recent')
+    await expectNoRendererErrors(app)
+  } finally {
+    await app.close()
+  }
+})
+
 test('closing quick open during a search restores recent files on reopen', async() => {
   const { app, page, filePath } = await launchWithMarkdown('# Cancel\n', {
     windowLayout: { showSideBar: true },

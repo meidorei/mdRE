@@ -17,8 +17,8 @@
               type="text"
               class="search"
               :placeholder="placeholderText"
-              @keydown="handleBeforeInput"
-              @keyup="handleInput"
+              @keydown="handleKeydown"
+              @keyup.enter="handleEnter"
             >
           </div>
           <loading v-if="pendingSearch && !availableCommands.length" />
@@ -154,6 +154,7 @@ const selectedCommandIndex = ref(-1)
 const availableCommands = ref<CommandItem[]>([])
 const pendingSearch = shallowRef<Promise<CommandItem[]> | null>(null)
 let requestedQuery = ''
+let composingKeydown = false
 
 const commandCenterStore = useCommandCenterStore()
 const editorStore = useEditorStore()
@@ -196,6 +197,7 @@ const handleShow = (command?: unknown) => {
     (commandCenterStore.rootCommand as unknown as CommandItem)) as CommandItem
   pendingSearch.value = null
   requestedQuery = ''
+  composingKeydown = false
   currentCommand.value = next
   const runPromise = next.run ? next.run() : Promise.resolve()
   runPromise
@@ -242,7 +244,11 @@ const handleDialogClose = () => {
   currentCommand.value = null
 }
 
-const handleBeforeInput = (event: KeyboardEvent) => {
+const isComposing = (event: KeyboardEvent) => event.isComposing || event.keyCode === 229
+
+const handleKeydown = (event: KeyboardEvent) => {
+  composingKeydown = isComposing(event)
+  if (composingKeydown) return
   const items = commandItems
   switch (event.key) {
     case 'ArrowUp': {
@@ -276,39 +282,14 @@ const handleBeforeInput = (event: KeyboardEvent) => {
   }
 }
 
-const handleInput = (event: KeyboardEvent) => {
-  if (event.isComposing) {
-    return
-  }
-  // NOTE: We're using keyup to catch "enter" key but `ctrlKey` etc doesn't work here.
-  switch (event.key) {
-    case 'Control':
-    case 'Alt':
-    case 'Meta':
-    case 'Shift':
-    case 'Escape':
-    case 'PageDown':
-    case 'PageUp':
-    case 'ArrowUp':
-    case 'ArrowDown':
-    case 'ArrowLeft':
-    case 'ArrowRight': {
-      break
-    }
-    case 'Enter': {
-      search()
-      break
-    }
-    default: {
-      updateCommands()
-      break
-    }
-  }
+const handleEnter = (event: KeyboardEvent) => {
+  // The IME can finish composition between the two halves of the same key.
+  if (composingKeydown || isComposing(event)) return
+  search()
 }
 
 const search = (commandId: string | null = null) => {
-  // Pasting with the mouse can change the input without a preceding keyup.
-  if (currentCommand.value?.search && query.value.trim() !== requestedQuery) {
+  if (query.value.trim() !== requestedQuery) {
     updateCommands()
     return
   }
@@ -331,6 +312,11 @@ const search = (commandId: string | null = null) => {
   updateCommands()
 }
 
+// v-model commits text after composition and also covers paste and drop.
+watch(query, value => {
+  if (showCommandPalette.value && value.trim() !== requestedQuery) updateCommands()
+})
+
 watch(() => useProjectStore().roots.map(root => `${root.key}:${root.status}`).join('|'), () => {
   if (currentCommand.value?.id === 'file.quick-open') updateCommands()
 })
@@ -339,13 +325,13 @@ const updateCommands = () => {
   const queryString = query.value.trim()
   const cmd = currentCommand.value
   if (!cmd) return
+  requestedQuery = queryString
 
   // Current local matches can be opened while the workspace search is pending.
   if (cmd.search) {
     const local = cmd.searchLocal?.(queryString)
     availableCommands.value = local ?? []
     selectedCommandIndex.value = availableCommands.value.length ? 0 : -1
-    requestedQuery = queryString
     const request = cmd.search(queryString, local)
     pendingSearch.value = request
     request
