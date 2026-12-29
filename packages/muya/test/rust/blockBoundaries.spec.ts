@@ -259,6 +259,10 @@ describe('list boundaries in the Rust block index', () => {
             '* foo\n\n  > This is a blockquote\n  > inside a list item.\n\n* bar',
             '- [x] 核对\n  > 结论📝\n- [ ] 提交\n  > 草稿',
             '> - 介绍\n>   > 一\n>   > 二📝\n> - 摘要\n>   > 三\n> - 结束',
+            '- ```text\n  项首📝\n  ```\n- 完成',
+            '- Run the tests:\n  ```sh\n  pnpm test\n  ```\n- Done',
+            '- [x] 检查\n  ~~~~txt\n    记录📝  \n  ~~~~\n  结束\n- [ ] 复查',
+            '> - 说明\n>   - 执行\n>     ```sh\n>     echo 📝\n>     ```\n>     复核\n> - 结束',
         ]) {
             lines[5000] = replacement;
             const source = lines.join('\n\n');

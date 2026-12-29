@@ -1,6 +1,6 @@
 // Compare two Tauri releases on the same WebView2 runtime, without injecting
 // a profiler by default. Run on an idle desktop. All edits target generated files.
-// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [standard|lists|indent|quotes|loose|item-quotes] [--events|--open]
+// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [standard|lists|indent|quotes|loose|item-quotes|item-fences] [--events|--open]
 import { strict as assert } from 'node:assert'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -22,6 +22,7 @@ type Example = {
   saved?: string
   items: number
   paragraphs?: number
+  fences?: number
 }
 
 const original: Example[] = ([1000, 10000] as const).map(size => ({ size, label: '正文', items: 0 }))
@@ -116,7 +117,26 @@ const itemQuotes: Example[] = [
   }
 ]
 
-const groups = { standard, lists, indent, quotes, loose, 'item-quotes': itemQuotes }
+const itemFences: Example[] = [
+  {
+    size: 10000, label: '项首围栏', items: 2, paragraphs: 1, fences: 1,
+    replacement: '- ```text\n  项首📝\n  ```\n- 完成'
+  },
+  {
+    size: 10000, label: '段后围栏', items: 2, paragraphs: 2, fences: 1,
+    replacement: '- Run the tests:\n  ```sh\n  pnpm test\n  ```\n- Done'
+  },
+  {
+    size: 10000, label: '任务项代码', items: 2, paragraphs: 3, fences: 1,
+    replacement: '- [x] 检查\n  ~~~~txt\n    记录📝  \n  ~~~~\n  结束\n- [ ] 复查'
+  },
+  {
+    size: 10000, label: '引用内子项代码', items: 3, paragraphs: 4, fences: 1,
+    replacement: '> - 说明\n>   - 执行\n>     ```sh\n>     echo 📝\n>     ```\n>     复核\n> - 结束'
+  }
+]
+
+const groups = { standard, lists, indent, quotes, loose, 'item-quotes': itemQuotes, 'item-fences': itemFences }
 const isGroup = (name: string): name is keyof typeof groups => Object.hasOwn(groups, name)
 
 // Both releases see the same order. Each pair of rounds swaps which binary
@@ -316,6 +336,7 @@ const exercise = async(page: Page, directory: string, example: Example, option?:
   const top = page.locator('.editor-component .mu-paragraph-content').first()
   assert.equal(await top.innerText(), first)
   if (items) assert.equal(await page.locator('.mu-editor li').count(), items)
+  if (example.fences) assert.equal(await page.locator('.mu-editor li pre.mu-fenced-code').count(), example.fences)
   if (wrapped) assert.equal(await page.locator('.mu-editor li').filter({ hasText: '续行' }).count(), 1)
   await top.click()
   await page.keyboard.press('End')

@@ -10,7 +10,7 @@ export default defineConfig({
             'test/spec/**/*.spec.ts',
             'test/inline-spec/**/*.spec.ts',
             'src/state/__tests__/{blockSerialization,markdownToState,headingRoundTrip,flushPendingOps,stateToMarkdown}.spec.ts',
-            'src/state/__tests__/{fancyLists,fancyListsHtml,githubAlerts,listBlockBoundaries,multilineBlockquote,tabIndentation}.spec.ts',
+            'src/state/__tests__/{fancyLists,fancyListsHtml,githubAlerts,listBlockBoundaries,listSerialization,multilineBlockquote,tabIndentation}.spec.ts',
             'src/block/base/__tests__/{formatRenderCursor,imeSoftLineBreak,autoPair}.spec.ts',
             'src/__tests__/{getTOC,paragraphGroups,replaceContent,setOptions}.spec.ts',
             'src/inline/__tests__/{initialMarkup,referenceDefinitions}.spec.ts',

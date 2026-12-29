@@ -17,10 +17,13 @@ const QUOTED_ITEM: usize = 3;
 const LAZY_CONTINUATION: usize = 29;
 // The span contains the original marker line, even if its text starts later.
 const EMPTY_ITEM: usize = 30;
-// First line after an item-internal blank, distinct from a soft wrap.
+// First line after an item-internal blank or block, distinct from a soft wrap.
 const ITEM_PARAGRAPH: usize = 31;
 // Includes the explicit "> " so the decoder can verify it on every line.
 const ITEM_QUOTE: usize = 32;
+// A first fence uses the plain item span itself.
+// Subsequent fences have one span each, including both delimiters.
+const ITEM_FENCE: usize = 33;
 const MAX_DEPTH: usize = 16;
 
 pub(super) enum Opening {
@@ -126,11 +129,37 @@ fn item(line: Line, delimiter: u8, relative_indent: usize) -> Option<ListItem> {
         _ => 0,
     };
     // All removed prefixes are ASCII, so their byte and UTF-16 lengths agree.
-    plain(&line.text[start..]).then_some(ListItem {
+    Some(ListItem {
         span: [line.start + start, line.end, status],
         width: marker.len() + padding,
         padding,
     })
+}
+
+fn fence_end<'a>(
+    opening: &str,
+    column: usize,
+    lines: &mut Peekable<impl Iterator<Item = Line<'a>>>,
+) -> Option<usize> {
+    if !opening.starts_with("```") && !opening.starts_with("~~~") {
+        return None;
+    }
+    // Option-dependent math fences stay with the full lexer. A literal
+    // blank belongs to the code, not to the tight/loose list decision.
+    let (marker, _) = super::fence_marker(opening, BlockOptions::default())?;
+    for line in lines {
+        if line.text.is_empty() {
+            continue;
+        }
+        if line.text.contains('\t') || !line.text.get(..column)?.bytes().all(|b| b == b' ') {
+            return None;
+        }
+        let code = &line.text[column..];
+        if code.trim_start_matches(' ').starts_with(marker) {
+            return (code == marker).then_some(line.end);
+        }
+    }
+    None
 }
 
 fn indented(line: Line) -> (Line, usize) {
@@ -184,20 +213,32 @@ enum ItemBody {
     Empty,
     Paragraph,
     Quote,
+    Fence,
 }
 
 impl ItemBody {
     fn next_line(self, line: &str, blank: bool, depth: usize) -> Option<(Self, usize)> {
         if let Some(text) = line.strip_prefix("> ") {
-            if self == Self::Empty || (self == Self::Quote && blank) || depth == MAX_DEPTH {
+            if matches!(self, Self::Empty | Self::Fence)
+                || (self == Self::Quote && blank)
+                || depth == MAX_DEPTH
+            {
                 return None;
             }
             return plain(text).then_some((Self::Quote, ITEM_QUOTE));
         }
-        if self == Self::Quote || (self == Self::Empty && blank) || !plain(line) {
+        if self == Self::Quote || (self == Self::Empty && blank) {
             return None;
         }
-        let kind = if blank { ITEM_PARAGRAPH } else { CONTINUATION };
+        if !plain(line) {
+            return (self != Self::Empty && line.starts_with(['`', '~']))
+                .then_some((Self::Fence, ITEM_FENCE));
+        }
+        let kind = if blank || self == Self::Fence {
+            ITEM_PARAGRAPH
+        } else {
+            CONTINUATION
+        };
         Some((Self::Paragraph, kind))
     }
 }
@@ -232,16 +273,27 @@ fn list<'a>(
         if spans.len() >= MAX_BLOCKS {
             return None;
         }
-        let entry = item(line, delimiter, relative_indent)?;
+        let mut entry = item(line, delimiter, relative_indent)?;
         let content_column = indent + entry.width;
+        let first = &line.text[entry.span[0] - line.start..];
         let mut current = match entry.span[2] {
             EMPTY_ITEM if possible_underline => return None,
             EMPTY_ITEM => ItemBody::Empty,
+            QUOTED_ITEM if !plain(first) => return None,
             QUOTED_ITEM => ItemBody::Quote,
-            _ => ItemBody::Paragraph,
+            _ if plain(first) => ItemBody::Paragraph,
+            // Tab recovery uses the physical column of the original
+            // marker. A nested tab can leave extra literal code spaces.
+            0 if !line.text.contains('\t') => {
+                entry.span[1] = fence_end(first, content_column, lines)?;
+                ItemBody::Fence
+            }
+            // Marked removes a task checkbox after tokenizing the first
+            // line. A fence immediately after it can be paragraph text.
+            _ => return None,
         };
         spans.push(entry.span);
-        end = ListEnd::at(line.end);
+        end = ListEnd::at(entry.span[1]);
         // A soft wrap belongs to the item's current paragraph. The marker
         // determines its indent, including in task lists (the checkbox does
         // not add four columns). A child list may follow the last wrap.
@@ -288,8 +340,13 @@ fn list<'a>(
             {
                 loose |= end.blank;
                 current = next;
-                spans.push([body.start, body.end, kind]);
-                end = ListEnd::at(body.end);
+                let stop = if kind == ITEM_FENCE {
+                    fence_end(body.text, content_column, lines)?
+                } else {
+                    body.end
+                };
+                spans.push([body.start, stop, kind]);
+                end = ListEnd::at(stop);
                 continue;
             }
             let (marker, suffix) = list_marker(body.text)?;
@@ -746,6 +803,47 @@ mod tests {
             assert!(block_spans(source).is_none(), "{source:?}");
         }
         assert!(block_spans(&format!("- a{}", "\n  > b".repeat(MAX_BLOCKS))).is_none());
+    }
+
+    #[test]
+    fn item_fences_own_their_code_but_not_the_following_paragraph() {
+        assert_eq!(
+            block_spans("- 📝\n  ```sh\n  甲📝\n\n  ```\n  tail\n- done").unwrap(),
+            [
+                [0, 39, LIST],
+                [2, 4, 0],
+                [7, 25, ITEM_FENCE],
+                [28, 32, ITEM_PARAGRAPH],
+                [35, 39, 0],
+            ]
+        );
+        assert_eq!(
+            block_spans("- ~~~~txt\n    x  \n  ~~~~\n- [ ] done").unwrap(),
+            [[0, 35, LIST], [2, 24, 0], [31, 35, 1]]
+        );
+        assert_eq!(
+            block_spans("- plain\n\n  ~~~\n  ~~~\n- b").unwrap(),
+            [
+                [0, 24, LOOSE_LIST],
+                [2, 7, 0],
+                [11, 20, ITEM_FENCE],
+                [23, 24, 0]
+            ]
+        );
+        for text in [
+            "- ```\n  text",
+            "- [x] ~~~~txt\n    x  \n  ~~~~\n- [ ] done",
+            "- parent\n  -\t```js\n      x\n      ```\n- 末",
+            "- ```\n x\n  ```",
+            "- a\n  ```\n  x\n   ```",
+            "- a\n  ```\n  x\n  ````",
+            "- a\n  ```\n  x\n  ``` end\n  ```",
+            "- a\n  ~~~math\n  x\n  ~~~",
+            "- a\n  ~~~\n  \tpass\n  ~~~",
+        ] {
+            assert!(block_spans(text).is_none(), "{text:?}");
+        }
+        assert!(block_spans(&format!("- a{}", "\n  ~~~\n  ~~~".repeat(MAX_BLOCKS))).is_none());
     }
 
     #[test]

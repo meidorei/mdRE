@@ -127,14 +127,14 @@ function sectionState(raw: string, kind: number, trimCode: boolean): TState | un
     return extensionState(raw, kind);
 }
 
-function quotedChild(markdown: string, spans: Uint32Array, i: number, cursor: number, end: number) {
+function quotedChild(markdown: string, spans: Uint32Array, i: number, cursor: number, end: number, trimCode: boolean) {
     const start = spans[i];
     const stop = spans[i + 1];
     const kind = spans[i + 2];
     if (start !== cursor + 2 || start >= stop || stop > end || !markdown.startsWith('> ', cursor))
         return;
     if (isListKind(kind))
-        return listStates(markdown, spans, i, '> ');
+        return listStates(markdown, spans, i, '> ', trimCode);
     if (kind === QUOTE) {
         const paragraph = quoteState(markdown.slice(cursor, stop));
         if (paragraph?.name === 'block-quote' && paragraph.children.length === 1)
@@ -171,7 +171,7 @@ function alertHeader(markdown: string, spans: Uint32Array, i: number) {
 // The quote prefix is outside each child range. Keep source coordinates
 // absolute when reading a list so its markers, wraps and blank lines can be
 // checked against the same input as an unquoted list.
-function quotedBlocks(markdown: string, spans: Uint32Array, i: number) {
+function quotedBlocks(markdown: string, spans: Uint32Array, i: number, trimCode: boolean) {
     let cursor = spans[i];
     const end = spans[i + 1];
     const children: TState[] = [];
@@ -188,7 +188,7 @@ function quotedBlocks(markdown: string, spans: Uint32Array, i: number) {
     while (cursor < end) {
         const stop = spans[i + 1];
         const kind = spans[i + 2];
-        const child = quotedChild(markdown, spans, i, cursor, end);
+        const child = quotedChild(markdown, spans, i, cursor, end, trimCode);
         if (!child || (previousDelimiter && child.delimiter === previousDelimiter))
             return;
         previousDelimiter = child.delimiter;
@@ -259,11 +259,11 @@ function validSpan(markdown: string, start: number, end: number, kind: number, c
 
 // A paragraph may be interrupted only by a nonempty bullet or a literal 1.
 // Blank lines within one marker run are part of its loose list index.
-function topLevelList(markdown: string, spans: Uint32Array, i: number, previousEnd: number, previous: number, delimiter: string) {
+function topLevelList(markdown: string, spans: Uint32Array, i: number, previousEnd: number, previous: number, delimiter: string, trimCode: boolean) {
     const adjacent = spans[i] === previousEnd + 1;
     if (adjacent && previous === 0 && !interruptsParagraph(markdown, spans, i))
         return;
-    const list = listStates(markdown, spans, i);
+    const list = listStates(markdown, spans, i, '', trimCode);
     if (isListKind(previous) && list?.delimiter === delimiter)
         return;
     return list;
@@ -296,14 +296,14 @@ export function stateFromBlockSpans(markdown: string, spans: Uint32Array, trimCo
             i = note.next;
         }
         else if (kind === QUOTED_BLOCKS || kind === ALERT_BLOCKS) {
-            const quote = quotedBlocks(markdown, spans, i);
+            const quote = quotedBlocks(markdown, spans, i, trimCode);
             if (!quote)
                 return;
             states.push(quote.state);
             i = quote.next;
         }
         else if (isListKind(kind)) {
-            const list = topLevelList(markdown, spans, i, cursor, previousKind, previousDelimiter);
+            const list = topLevelList(markdown, spans, i, cursor, previousKind, previousDelimiter, trimCode);
             if (!list)
                 return;
             previousDelimiter = list.delimiter;

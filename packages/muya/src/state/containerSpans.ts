@@ -1,8 +1,10 @@
 import type { TListItemInfo } from './containerState';
 import type { TState } from './types';
+import { parseFenceLine } from '../utils';
 import { indentationWidth } from '../utils/indentation';
 import { splitIntoRuns } from '../utils/marked/compatibleTaskList';
 import { buildListItemState, buildListState, buildTableState } from './containerState';
+import { buildCodeState } from './leafState';
 
 // Keep in sync with rust/src/blocks/containers.rs. Each container owns
 // its complete source span, including the markers outside its child text.
@@ -15,6 +17,7 @@ const LAZY_CONTINUATION = 29;
 const EMPTY_ITEM = 30;
 const ITEM_PARAGRAPH = 31;
 const ITEM_QUOTE = 32;
+const ITEM_FENCE = 33;
 const QUOTED_ITEM = 3;
 
 export function quoteState(raw: string, depth = 1): TState | undefined {
@@ -42,6 +45,7 @@ export function quoteState(raw: string, depth = 1): TState | undefined {
 interface IListEntry extends TListItemInfo {
     text: string;
     quoted: boolean;
+    firstBlock?: TState;
     following?: TState[];
     contentColumn: number;
     padding: number;
@@ -49,6 +53,7 @@ interface IListEntry extends TListItemInfo {
 
 interface IListLevel {
     prefix: string;
+    trimCode: boolean;
     depth: number;
     column: number;
     parentColumn: number;
@@ -60,6 +65,16 @@ function isDelimiter(suffix: string | undefined): suffix is Exclude<IListEntry['
     return suffix === '.' || suffix === ')' || suffix === '-' || suffix === '*' || suffix === '+';
 }
 
+function listMarker(marker: string, padding: number) {
+    const suffix = marker.at(-1);
+    if (!isDelimiter(suffix))
+        return;
+    const ordered = suffix === '.' || suffix === ')';
+    if (ordered ? !/^\d{1,9}[.)]$/.test(marker) : marker.length !== 1)
+        return;
+    return { marker, suffix, ordered, width: marker.length + padding };
+}
+
 function itemMarker(text: string, cursor: number, body: number, stop: number, status: number, relative: number) {
     if (status === EMPTY_ITEM) {
         // An empty first line always has one column of padding. Its marker
@@ -67,7 +82,7 @@ function itemMarker(text: string, cursor: number, body: number, stop: number, st
         if (body !== cursor || body >= stop)
             return;
         const marker = text.slice(cursor, stop).replace(/[ \t]$/, '');
-        return { marker, width: marker.length + 1 };
+        return listMarker(marker, 1);
     }
     if (status >= PREFIXES.length || body >= stop)
         return;
@@ -83,7 +98,36 @@ function itemMarker(text: string, cursor: number, body: number, stop: number, st
     const marker = text.slice(cursor, markerEnd);
     const padding = indentationWidth(text.slice(markerEnd, gapEnd), relative + marker.length);
     if (padding <= 4)
-        return { marker, width: marker.length + padding };
+        return listMarker(marker, padding);
+}
+
+// A fence owns its literal lines, including empty ones. Strip only the
+// outer quote and the item's content column. Additional spaces are code.
+function itemFence(raw: string, level: IListLevel, column: number): TState | undefined {
+    const fence = parseFenceLine(raw);
+    if (!fence || raw[0] !== fence.fenceChar || raw.includes('\t') || /[^\w .#+-]/.test(fence.info))
+        return;
+    const lang = fence.info.trim();
+    if (lang === 'math' || lang.includes(' '))
+        return;
+    const marker = fence.fenceChar.repeat(fence.fenceLength);
+    const prefix = level.prefix + ' '.repeat(column);
+    const lines = raw.split('\n');
+    if (lines.length < 2 || lines.pop() !== prefix + marker)
+        return;
+    const blank = level.prefix.trimEnd();
+    for (let i = 1; i < lines.length; i++) {
+        if (lines[i] === blank) {
+            lines[i] = '';
+            continue;
+        }
+        if (!lines[i].startsWith(prefix))
+            return;
+        lines[i] = lines[i].slice(prefix.length);
+        if (lines[i].trimStart().startsWith(marker))
+            return; // Earlier possible close or a stale range.
+    }
+    return buildCodeState({ raw, text: lines.slice(1).join('\n'), lang, codeBlockStyle: 'fenced' }, level.trimCode);
 }
 
 function listEntry(text: string, spans: Uint32Array, i: number, cursor: number, end: number, level: IListLevel): IListEntry | undefined {
@@ -97,22 +141,25 @@ function listEntry(text: string, spans: Uint32Array, i: number, cursor: number, 
     const parsed = itemMarker(text, cursor, body, stop, status, level.column - level.parentColumn);
     if (!parsed)
         return;
-    const { marker, width } = parsed;
-    const suffix = marker.at(-1);
-    if (!isDelimiter(suffix))
-        return;
-    const ordered = suffix === '.' || suffix === ')';
-    if (ordered ? !/^\d{1,9}[.)]$/.test(marker) : marker.length !== 1)
-        return;
+    const { marker, width, suffix, ordered } = parsed;
     const content = status === EMPTY_ITEM ? '' : text.slice(body, stop);
-    if (/[\n\t]/.test(content) || content.startsWith(' '))
+    const contentColumn = level.column + width;
+    let firstBlock: TState | undefined;
+    if (/^(?:`{3}|~{3})/.test(content)) {
+        firstBlock = itemFence(content, level, contentColumn);
+        if (!firstBlock || status !== 0 || text.slice(cursor, body).includes('\t'))
+            return;
+    }
+    else if (/[\n\t]/.test(content) || content.startsWith(' ')) {
         return;
+    }
     if (status === 0 && /^(?:\[[ x]\]|>) /i.test(content))
         return;
     return {
         text: content,
         quoted: status === QUOTED_ITEM,
-        contentColumn: level.column + width,
+        firstBlock,
+        contentColumn,
         padding: width - marker.length,
         listItemType: status === 1 || status === 2 ? 'task' : ordered ? 'order' : 'bullet',
         bulletMarkerOrDelimiter: suffix,
@@ -161,7 +208,7 @@ function itemGap(text: string, cursor: number, end: number, prefix: string, empt
         return { ...start, blank: line > cursor + 1 };
 }
 
-function itemBlock(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, limit: number) {
+function itemBlock(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, limit: number, afterFence: boolean) {
     if (!item.text || item.quoted)
         return;
     const parentColumn = item.contentColumn;
@@ -170,17 +217,25 @@ function itemBlock(text: string, spans: Uint32Array, i: number, level: IListLeve
         || spans[i] !== gap.next || spans[i + 1] > limit) {
         return;
     }
+    if (spans[i + 2] === ITEM_FENCE) {
+        if (gap.column !== parentColumn)
+            return;
+        const code = itemFence(text.slice(gap.next, spans[i + 1]), level, parentColumn);
+        if (code)
+            return { states: [code], next: i + 3, blank: gap.blank };
+        return;
+    }
     if (spans[i + 2] === ITEM_PARAGRAPH) {
-        if (!gap.blank || gap.column !== parentColumn)
+        if ((!gap.blank && !afterFence) || gap.column !== parentColumn)
             return;
         const paragraph = paragraphLines(text, spans, i, level, item, limit);
         if (paragraph)
-            return { states: [{ name: 'paragraph' as const, text: paragraph.text }], next: paragraph.next, blank: true };
+            return { states: [{ name: 'paragraph' as const, text: paragraph.text }], next: paragraph.next, blank: gap.blank };
         return;
     }
     if (!/^(?:[*+-]|1[.)])[ \t]+[^ \t\n]/.test(text.slice(gap.next, spans[i + 4])))
         return;
-    const child = readList(text, spans, i, { prefix: level.prefix, depth: level.depth + 1, column: gap.column, parentColumn });
+    const child = readList(text, spans, i, { ...level, depth: level.depth + 1, column: gap.column, parentColumn });
     if (child)
         return { ...child, blank: gap.blank };
 }
@@ -261,7 +316,7 @@ function wrappedItem(text: string, spans: Uint32Array, i: number, cursor: number
     i += 3;
     if (spans[i - 2] < end && isContinuation(spans[i + 2])) {
         const wrap = paragraphLines(text, spans, i, level, item, end);
-        if (!wrap || item.quoted)
+        if (!wrap || item.quoted || item.firstBlock)
             return;
         item.text = item.text ? `${item.text}\n${wrap.text}` : wrap.text;
         i = wrap.next;
@@ -273,23 +328,25 @@ function finishItem(text: string, spans: Uint32Array, i: number, level: IListLev
     // A blank can return from a child list to a paragraph of this item.
     // A new child list must have a paragraph of its own before it.
     let blank = false;
-    let afterList = false;
+    let previous = item.firstBlock ? ITEM_FENCE : ITEM_PARAGRAPH;
     while (spans[i - 2] < end) {
-        const nested = isListKind(spans[i + 2]);
-        if (!nested && spans[i + 2] !== ITEM_PARAGRAPH)
+        const kind = spans[i + 2];
+        if (!isListKind(kind) && kind !== ITEM_PARAGRAPH && kind !== ITEM_FENCE)
             break;
-        if (nested && afterList)
+        if (isListKind(previous) && kind !== ITEM_PARAGRAPH)
             return;
-        const child = itemBlock(text, spans, i, level, item, end);
+        if (isListKind(kind) && previous !== ITEM_PARAGRAPH)
+            return;
+        const child = itemBlock(text, spans, i, level, item, end, previous === ITEM_FENCE);
         if (!child)
             return;
-        afterList = nested;
+        previous = kind;
         blank ||= child.blank;
         item.following ??= [];
         item.following.push(...child.states);
         i = child.next;
     }
-    if (!afterList && spans[i - 2] < end && spans[i + 2] === ITEM_QUOTE) {
+    if (previous === ITEM_PARAGRAPH && spans[i - 2] < end && spans[i + 2] === ITEM_QUOTE) {
         const quote = itemQuote(text, spans, i, level, item, end);
         if (!quote)
             return;
@@ -310,8 +367,8 @@ export function isListKind(kind: number) {
     return kind === LIST || kind === LOOSE_LIST;
 }
 
-export function listStates(text: string, spans: Uint32Array, i: number, prefix = ''): IListResult | undefined {
-    return readList(text, spans, i, { prefix, depth: 1, column: 0, parentColumn: 0 });
+export function listStates(text: string, spans: Uint32Array, i: number, prefix = '', trimCode = false): IListResult | undefined {
+    return readList(text, spans, i, { prefix, trimCode, depth: 1, column: 0, parentColumn: 0 });
 }
 
 function readList(text: string, spans: Uint32Array, i: number, level: IListLevel): IListResult | undefined {
@@ -359,7 +416,7 @@ function readList(text: string, spans: Uint32Array, i: number, level: IListLevel
         for (const item of run.items) {
             const child = buildListItemState(item);
             const paragraph = { name: 'paragraph' as const, text: item.text };
-            child.children.push(item.quoted ? { name: 'block-quote', children: [paragraph] } : paragraph);
+            child.children.push(item.firstBlock ?? (item.quoted ? { name: 'block-quote', children: [paragraph] } : paragraph));
             if (item.following)
                 child.children.push(...item.following);
             children.push(child);
