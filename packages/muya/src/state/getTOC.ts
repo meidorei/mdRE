@@ -2,6 +2,7 @@ import type Content from '../block/base/content';
 import type Parent from '../block/base/parent';
 import type { Labels } from '../inline/model/types';
 import type { Muya } from '../muya';
+import { INLINE_FEATURE_KEYS } from '../inline/parser/features';
 import { parseInline } from '../inline/parser/lexer';
 import { tokensToInlineHtml, tokensToPlainText } from '../inline/projection';
 import { getUniqueId } from '../utils';
@@ -19,7 +20,17 @@ interface IHeadingBlock extends Parent {
     meta: { level: number };
 }
 
+interface IHeadingText {
+    source: string;
+    profile: 'atx-heading' | 'setext-heading';
+    syntax: string;
+    content: string;
+    contentHtml: string;
+    githubSlug: string;
+}
+
 const slugCache = new WeakMap<Parent, string>();
+const headingText = new WeakMap<Parent, IHeadingText>();
 
 export function stableSlug(block: Parent): string {
     let slug = slugCache.get(block);
@@ -35,8 +46,7 @@ export function getTOC(muya: Muya): ITocItem[] {
     if (!scrollPage)
         return [];
 
-    // Headings are tokenized outside a rendered block. Only a document with
-    // a heading needs a reference scan here, even on the first edit.
+    let syntax: string | undefined;
     let labels: Labels | undefined;
     const items: ITocItem[] = [];
 
@@ -49,25 +59,40 @@ export function getTOC(muya: Muya): ITocItem[] {
         const head = block.children.head as Content | null;
         const text = head?.text ?? '';
 
-        // One token pass feeds both serializations so the outline's shown text
-        // and its slug stay in step; `githubSlug` has to match the anchor id the
-        // HTML export injects from `heading.textContent`.
-        const { cjkEmphasis, superSubScript, footnote, texMathDollars, texMathGfm, texMathSingleBackslash, texMathDoubleBackslash, highlightSyntax, inlineDiff } = muya.options;
-        const tokens = parseInline(text, {
-            profile: blockName === 'atx-heading' ? 'atx-heading' : 'setext-heading',
-            labels: labels ??= muya.editor.inlineEngine.collectReferenceDefinitions(),
-            options: { cjkEmphasis, superSubScript, footnote, texMathDollars, texMathGfm, texMathSingleBackslash, texMathDoubleBackslash, highlightSyntax, inlineDiff },
-        });
+        // Body edits leave most headings intact. Options can change in place,
+        // and an active heading can change before the transaction commits.
+        syntax ??= JSON.stringify(INLINE_FEATURE_KEYS.map(key => muya.options[key]));
+        let title = headingText.get(block);
+        if (!title || title.source !== text || title.profile !== blockName || title.syntax !== syntax) {
+            // A definition outside this heading may change how brackets parse.
+            // Always resolve these against the current transaction candidate.
+            const needsLabels = text.includes('[');
+            if (needsLabels)
+                labels ??= muya.editor.inlineEngine.collectReferenceDefinitions();
+            const tokens = parseInline(text, { profile: blockName, labels, options: muya.options });
+            const content = tokensToPlainText(tokens).trim();
+            title = {
+                source: text,
+                profile: blockName,
+                syntax,
+                content,
+                contentHtml: tokensToInlineHtml(tokens).trim(),
+                githubSlug: generateGithubSlug(content),
+            };
+            if (needsLabels)
+                headingText.delete(block);
+            else
+                headingText.set(block, title);
+        }
 
-        const content = tokensToPlainText(tokens).trim();
-        const contentHtml = tokensToInlineHtml(tokens).trim();
-
+        // Callers own each result. The outline key belongs to the block,
+        // while the export anchor follows the rendered heading text.
         items.push({
-            content,
-            contentHtml,
+            content: title.content,
+            contentHtml: title.contentHtml,
             lvl: block.meta.level,
             slug: stableSlug(block),
-            githubSlug: generateGithubSlug(content),
+            githubSlug: title.githubSlug,
         });
     }
 

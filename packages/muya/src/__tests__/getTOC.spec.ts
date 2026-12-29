@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as projection from '../inline/projection';
 import { Muya } from '../muya';
 
 // Regression coverage for PR-15: re-introduces marktext's TOC API as a
@@ -33,6 +34,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    vi.restoreAllMocks();
     while (bootedHosts.length) {
         const host = bootedHosts.pop()!;
         host.remove();
@@ -68,6 +70,80 @@ describe('muya.getTOC()', () => {
         collect.mockClear();
         expect(muya.getTOC().map(item => item.content)).toEqual(['label', 'other']);
         expect(collect).toHaveBeenCalledTimes(1);
+    });
+
+    it('reuses unchanged headings across body edits but returns independent outline entries', () => {
+        const muya = bootMuya('# **甲📝**\n\n第二节\n---\n\n正文');
+        const original = muya.getTOC();
+        const expected = original.map(item => ({ ...item }));
+        original[0].content = 'external';
+        original[1].githubSlug = 'wrong';
+        original.reverse();
+
+        const page = muya.editor.scrollPage!;
+        muya.transact(() => {
+            page.lastContentInDescendant()!.text = '改写正文';
+        });
+        const render = vi.spyOn(projection, 'tokensToInlineHtml');
+        const references = vi.spyOn(muya.editor.inlineEngine, 'collectReferenceDefinitions');
+        const current = muya.getTOC();
+        expect(current).toEqual(expected);
+        expect(current[0]).not.toBe(original[1]);
+        expect(render).not.toHaveBeenCalled();
+        expect(references).not.toHaveBeenCalled();
+
+        muya.transact(() => {
+            page.firstContentInDescendant()!.text = '# **新标题**';
+        });
+        render.mockClear();
+        const updated = muya.getTOC();
+        expect(updated[0]).toMatchObject({
+            content: '新标题',
+            contentHtml: '<strong>新标题</strong>',
+            githubSlug: '新标题',
+            slug: expected[0].slug,
+        });
+        expect(updated[1]).toEqual(expected[1]);
+        expect(render).toHaveBeenCalledTimes(1);
+        muya.undo();
+        expect(muya.getTOC()).toEqual(expected);
+        muya.redo();
+        expect(muya.getTOC()).toEqual(updated);
+    });
+
+    it('refreshes the same heading when inline options change without a rebuild', () => {
+        const muya = bootMuya('## ==重点==');
+        const [plain] = muya.getTOC();
+        expect(plain.contentHtml).toBe('==重点==');
+        muya.setOptions({ highlightSyntax: true });
+        expect(muya.getTOC()[0]).toMatchObject({
+            content: '重点',
+            contentHtml: '<mark>重点</mark>',
+            githubSlug: '重点',
+            slug: plain.slug,
+        });
+        muya.setOptions({ highlightSyntax: false });
+        expect(muya.getTOC()).toEqual([plain]);
+    });
+
+    it('reads reference titles against pending, rolled back and committed definitions', () => {
+        const muya = bootMuya('# [说明][ref]\n\n## ![图示][ref]\n\n[ref]: /guide');
+        const original = muya.getTOC();
+        expect(original.map(item => item.content)).toEqual(['说明', '图示']);
+        const removeDefinition = () => {
+            muya.editor.scrollPage!.lastContentInDescendant()!.text = '无定义';
+        };
+        const unresolved = ['[说明][ref]', '![图示][ref]'];
+        expect(() => muya.transact(() => {
+            removeDefinition();
+            expect(muya.getTOC().map(item => item.content)).toEqual(unresolved);
+            throw new Error('cancel edit');
+        })).toThrow('cancel edit');
+        expect(muya.getTOC().map(item => item.content)).toEqual(['说明', '图示']);
+        muya.transact(removeDefinition);
+        expect(muya.getTOC().map(item => item.content)).toEqual(unresolved);
+        muya.undo();
+        expect(muya.getTOC().map(item => item.content)).toEqual(['说明', '图示']);
     });
 
     it('extracts a single atx h1', () => {

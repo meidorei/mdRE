@@ -183,7 +183,7 @@ Muya
 
 Runtime selections contain live blocks and DOM nodes. Store `getSelectionState()` snapshots and restore them through `setSelection()`. Text offsets count UTF-16 code units. Image ranges are half-open source ranges. Table coordinates are zero-based and include the header. See [selection types](src/selection/types.ts).
 
-[TOC items](src/state/getTOC.ts) carry a stable `slug` for navigation while the heading block lives and a text-derived `githubSlug` for links and export. Preserve both when changing heading rendering.
+[TOC items](src/state/getTOC.ts) carry a stable `slug` for navigation while the heading block lives and a text-derived `githubSlug` for links and export. Preserve both when changing heading rendering. The outline reuses the plain text, inline HTML and export slug of an unchanged heading when the inline syntax options match. A heading containing `[` may depend on a definition elsewhere in the document, so it resolves references against the current transaction. Each call returns independent [outline entries](src/__tests__/getTOC.spec.ts).
 
 ### Parsing and rendering
 

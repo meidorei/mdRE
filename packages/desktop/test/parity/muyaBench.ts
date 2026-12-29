@@ -26,6 +26,7 @@ type Example = {
   fences?: number
   headings?: number
   replies?: string[]
+  sectionSize?: 10 | 100
 }
 
 const original: Example[] = ([1000, 10000] as const).map(size => ({ size, label: '正文', items: 0 }))
@@ -181,8 +182,15 @@ const afterQuote: Example[] = [
   }
 ]
 
+const outline: Example[] = [
+  { size: 1000, label: '10个标题', items: 0, sectionSize: 100 },
+  { size: 10000, label: '100个标题', items: 0, sectionSize: 100 },
+  { size: 1000, label: '100个标题', items: 0, sectionSize: 10 },
+  { size: 10000, label: '1000个标题', items: 0, sectionSize: 10 }
+]
+
 const groups = {
-  standard, lists, indent, quotes, loose,
+  standard, lists, indent, quotes, loose, outline,
   'item-quotes': itemQuotes, 'item-fences': itemFences, 'item-headings': itemHeadings, 'after-quote': afterQuote
 }
 const isGroup = (name: string): name is keyof typeof groups => Object.hasOwn(groups, name)
@@ -210,10 +218,16 @@ const processMemory = async(pid: number) => {
 const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
 // Preserve the plain fixtures and input order used by bench.ts. In the
 // second pair exactly one paragraph becomes a list item with a soft wrap.
-export const fixture = ({ size, replacement }: Example) => {
+export const fixture = ({ size, replacement, sectionSize }: Example) => {
   const paragraph = (i: number) => size === 1000 ? 'Small document' : 'paragraph ' + i
   const lines = Array.from({ length: size }, (_, i) => paragraph(i))
   if (replacement) lines[Math.floor(size / 2)] = replacement
+  if (sectionSize) {
+    // Keep the first paragraph available for the same input as the plain fixtures.
+    for (let i = 1; i < size; i += sectionSize) {
+      lines[i] = `## 第${i}节 **记录** 📝 详情\n\n${lines[i]}`
+    }
+  }
   const content = lines.join('\n\n') + (size === 1000 ? '\n\n' : '')
   const text = size === 1000 ? '测试输入中文内容以及表情📝共三十次连续输入操作用于计时' : '中文测试文档内容与输入📝'
   return { first: paragraph(0), content, text }
@@ -418,6 +432,22 @@ export const exercise = async(page: Page, directory: string, example: Example, o
   const save = await measureSave(page, expected, option === '--save')
   assert.equal((await state(page)).dirty, false)
   assert.equal(readFileSync(file, 'utf8'), expected)
+  if (example.sectionSize) {
+    // Inspect the outline only after all timed operations, including the first edit.
+    const headings = await top.evaluate(node => {
+      const { muya } = Reflect.get(node, '__MUYA_BLOCK__') as { muya: Muya }
+      return muya.getTOC()
+    })
+    assert.equal(headings.length, size / example.sectionSize)
+    assert.equal(new Set(headings.map(h => h.slug)).size, headings.length)
+    for (const [index, heading] of headings.entries()) {
+      const prefix: string = `第${1 + index * example.sectionSize}节`
+      assert.equal(heading.lvl, 2)
+      assert.equal(heading.content, prefix + ' 记录 📝 详情')
+      assert.equal(heading.contentHtml, prefix + ' <strong>记录</strong> 📝 详情')
+      assert.equal(heading.githubSlug, prefix + '-记录-详情')
+    }
+  }
   return { name, size, wrapped, openMs, opening, events, phases, ...save, sha256: sha256(file) }
 }
 
