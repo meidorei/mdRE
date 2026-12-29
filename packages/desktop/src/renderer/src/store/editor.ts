@@ -124,6 +124,7 @@ interface AutoSavePayload {
 interface ContentChangePayload {
   id: string
   markdown: string
+  origin?: 'source' | 'rendered' | 'history'
   wordCount?: IFileState['wordCount']
   cursor?: unknown
   muyaIndexCursor?: unknown
@@ -1160,6 +1161,7 @@ export const useEditorStore = defineStore('editor', {
     LISTEN_FOR_CONTENT_CHANGE({
       id,
       markdown,
+      origin = 'source',
       wordCount,
       cursor,
       muyaIndexCursor,
@@ -1184,7 +1186,11 @@ export const useEditorStore = defineStore('editor', {
 
       const { pathname, markdown: oldMarkdown, trimTrailingNewline } = tab
 
-      markdown = adjustTrailingNewlines(markdown, trimTrailingNewline)
+      // Replaying an imported position restores the tab's exact previous
+      // spelling. Reapplying the policy could discard a literal newline.
+      if (origin === 'rendered' || (origin === 'source' && markdown !== oldMarkdown)) {
+        markdown = adjustTrailingNewlines(markdown, trimTrailingNewline, origin)
+      }
       tab.markdown = markdown
 
       if (wordCount) tab.wordCount = wordCount

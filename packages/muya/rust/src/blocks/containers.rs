@@ -712,7 +712,7 @@ mod tests {
             "> [!NOTE]\n> abc",
             "> > nested\n> lazy",
             "> outer\n> > nested",
-            "> # title",
+            "> # title\n> > nested\n> outside",
             "| a | b |\n| --- |",
             "| a | b |\n| --- | --- |\n| c |",
             "| a | b |\n| ::--- | --- |",

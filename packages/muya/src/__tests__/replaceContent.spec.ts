@@ -381,6 +381,22 @@ describe('muya replaceContent — single undo boundary', () => {
         expect(muya.getMarkdown().trim()).toBe('same');
     });
 
+    it('can record a source-only change between two representations of one empty paragraph', () => {
+        const muya = bootMuya('\n');
+        const before = muya.getHistoryPosition();
+        const state = muya.getState();
+        expect(muya.replaceContent('', undefined, { recordEquivalent: true })).toBe(true);
+        const after = muya.getHistoryPosition();
+        expect(after).not.toBe(before);
+        expect(undoDepth(muya)).toBe(1);
+        muya.undo();
+        expect(muya.getHistoryPosition()).toBe(before);
+        expect(muya.getState()).toEqual(state);
+        muya.redo();
+        expect(muya.getHistoryPosition()).toBe(after);
+        expect(muya.getState()).toEqual(state);
+    });
+
     it('remains lossless across repeated undo/redo toggles (remove-heavy op)', async () => {
         // A replacement that DELETES blocks exercises the `invert`-without-doc
         // path `_change` uses to repopulate the redo stack: the recorded undo op

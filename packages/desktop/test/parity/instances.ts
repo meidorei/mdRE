@@ -56,6 +56,28 @@ const run = async() => {
     await page.keyboard.press('Control+s')
     await until(page, 'forwarding left the draft saveable', s => !s.dirty)
     assert(readFileSync(a, 'utf8').includes('pending'))
+
+    // A second launch during renderer reload must wait for the new context.
+    // The previous tab switch commits the draft through the native checkpoint.
+    await page.locator('.mu-paragraph-content').last().click()
+    await page.keyboard.press('End')
+    await page.keyboard.insertText(' 重载')
+    const draft = await until(page, 'edit before reload', s => s.dirty && s.text.endsWith(' 重载\n'))
+    await launch(b)
+    await until(page, 'checkpoint before reload', s => s.name === b && s.readOnly)
+    await page.reload({ waitUntil: 'commit' })
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some(r => r.name.endsWith('/desktop_invoke')))
+    await launch(a)
+    await page.locator('.mu-editor .mu-content').first().waitFor()
+    await until(page, 'forwarding after reload preserves the original draft', s =>
+      s.name === a && s.tabs.length === 2 && s.dirty && s.text === draft.text)
+    assert(!readFileSync(a, 'utf8').includes('重载'))
+    await page.locator('.mu-paragraph-content').last().click()
+    await page.keyboard.press('Control+s')
+    await until(page, 'new context can save the recovered draft', s => s.name === a && !s.dirty)
+    assert.equal(readFileSync(a, 'utf8'), draft.text)
+    assert.equal(readFileSync(b, 'utf8'), '# Local\n\nDraft\n')
+
     await launch('--new-window', other, project, c, e)
     const second = (await windows(2)).find(p => p !== page)
     assert(second)

@@ -70,6 +70,41 @@ function table(): TSelectionState {
 }
 
 describe('unified selection state', () => {
+    it('keeps an identical focused caret but repairs a lost or moved DOM selection', () => {
+        muya.domNode.focus();
+        expect(document.activeElement).toBe(muya.domNode);
+        const caret = text(2, 2);
+        expect(muya.setSelection(caret)).toBe(true);
+        const native = document.getSelection()!;
+        const original = native.getRangeAt(0);
+        expect(muya.setSelection(caret)).toBe(true);
+        expect(native.getRangeAt(0)).toBe(original);
+        expect(muya.getSelectionState()).toEqual(caret);
+        native.removeAllRanges();
+        expect(muya.setSelection(caret)).toBe(true);
+        expect(native.rangeCount).toBe(1);
+        expect(native.anchorOffset).toBe(2);
+        native.extend(native.anchorNode!, 0);
+        expect(native.isCollapsed).toBe(false);
+        expect(muya.setSelection(caret)).toBe(true);
+        expect(native.isCollapsed).toBe(true);
+        expect(native.focusOffset).toBe(2);
+        expect(muya.setSelection(text(4, 1))).toBe(true);
+        expect(native.anchorOffset).toBe(4);
+        expect(native.focusOffset).toBe(1);
+    });
+
+    it('reinstalls the native range if the editor lost focus', () => {
+        muya.domNode.focus();
+        expect(muya.setSelection(text(1, 1))).toBe(true);
+        const native = document.getSelection()!;
+        const original = native.getRangeAt(0);
+        muya.domNode.blur();
+        expect(document.activeElement).not.toBe(muya.domNode);
+        expect(muya.setSelection(text(1, 1))).toBe(true);
+        expect(native.getRangeAt(0)).not.toBe(original);
+    });
+
     it('round-trips every kind without runtime references or shared arrays', () => {
         for (const state of [text(4, 1), image(), table()]) {
             expect(muya.setSelection(state)).toBe(true);

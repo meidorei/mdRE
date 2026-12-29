@@ -9,6 +9,7 @@ import {
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
+import { releaseKey, signedFeed, validateReleaseVersion } from './release.mjs'
 
 const native = fileURLToPath(new URL('..', import.meta.url))
 const desktop = dirname(native)
@@ -20,7 +21,8 @@ const temp = resolve(process.env.MDRE_TAURI_TEMP || join(tools, 'tmp'))
 const args = process.argv.slice(2)
 const arch = 'x64'
 const triple = 'x86_64-pc-windows-gnu'
-const output = join(root, 'dist', 'mdRE-Tauri-win-' + arch)
+const dist = resolve(process.env.MDRE_TAURI_DIST || join(root, 'dist'))
+const output = join(dist, 'mdRE-Tauri-win-' + arch)
 const extract = file => JSON.parse(readFileSync(file, 'utf8'))
 const { version } = extract(join(desktop, 'package.json'))
 const cargo = join(tools, 'rust/bin/cargo.exe')
@@ -44,7 +46,11 @@ const ensure = (condition, message) => {
 }
 ensure(process.platform === 'win32', 'Run this build on Windows')
 ensure(!env.TAURI_CONFIG, 'Unset TAURI_CONFIG before building a release')
-ensure(args.every(arg => ['--no-installer', '--stage-only', '--no-zip', '--no-ui'].includes(arg)), 'Unknown build option')
+ensure(args.every(arg => ['--no-installer', '--stage-only', '--no-zip', '--no-ui', '--signed'].includes(arg)), 'Unknown build option')
+const signing = args.includes('--signed')
+ensure(!signing || args.length === 1, 'Signing requires a full rebuild')
+if (signing) validateReleaseVersion(version)
+const key = signing && releaseKey()
 ensure(existsSync(cargo) && existsSync(temp), 'Set MDRE_TAURI_TOOLS to a prepared toolchain')
 const dictionaries = resolve(process.env.MDRE_DICTIONARIES || join(tools, 'downloads/hunspell/dictionaries'))
 const source = extract(join(dictionaries, 'sources.json'))
@@ -67,7 +73,12 @@ const packages = JSON.parse(run(cargo, [
   'metadata', '--format-version', '1', '--locked', '--offline', '--filter-platform', triple
 ], native, true)).packages
 const loader = packages.find(pkg => pkg.name === 'webview2-com-sys')
+ensure(packages.find(pkg => pkg.name === 'mdre')?.version === version, 'Cargo and desktop version mismatch')
 const executable = join(target, 'release/mdre.exe')
+if (signing) {
+  const publicKey = readFileSync(join(native, 'update-public.key'), 'utf8').trim()
+  ensure(publicKey && readFileSync(executable).includes(publicKey), 'Built executable lacks the release public key')
+}
 const machine = file => {
   const pe = readFileSync(file)
   ensure(pe.readUInt16LE(0) === 0x5a4d, 'Invalid executable ' + file)
@@ -167,7 +178,7 @@ if (!args.includes('--no-zip')) {
   ensure(!existsSync(archive), 'Use a fresh archive path')
   run(zip, ['a', '-tzip', '-mx=7', '-bso0', '-bsp0', archive, '.\\*'], stage)
   run(zip, ['t', '-bso0', '-bsp0', archive])
-  const path = join(root, 'dist', name)
+  const path = join(dist, name)
   renameSync(archive, path)
   console.log(path, statSync(path).size, 'bytes', pathHash(path))
 }
@@ -202,9 +213,15 @@ if (!args.includes('--no-installer')) {
     ensure(![...packaged].some(path => /(^|\/)pandoc(?:\.exe|\/|$)/i.test(path)), 'Unexpected external converter')
     for (const filename of paths) ensure(packaged.has(filename), 'Missing installer entry ' + filename)
     run(zip, ['t', '-bso0', '-bsp0', archive])
-    const path = join(root, 'dist', name)
+    const path = join(dist, name)
     renameSync(archive, path)
     console.log(path, statSync(path).size, 'bytes', pathHash(path))
+    if (key) {
+      const feed = signedFeed(key, version, readFileSync(path), readFileSync(join(stage, manifest)))
+      const latest = join(dist, 'latest.json')
+      writeFileSync(latest, JSON.stringify(feed, null, 2) + '\n')
+      console.log('Upload setup.exe, portable.zip and', latest, 'to GitHub Release v' + version)
+    }
   } finally {
     unlinkSync(list)
   }

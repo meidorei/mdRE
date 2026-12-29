@@ -1,5 +1,5 @@
 // Compare the frozen portable builds. Run serially on an idle desktop.
-// tsx test/parity/bench.ts <external dir> <baseline.exe> <mdre.exe> [rounds] [refresh Hz] [--tauri-baseline]
+// tsx test/parity/bench.ts <external dir> <baseline.exe> <mdre.exe> [rounds] [refresh Hz] [--tauri-baseline] [--startup-only]
 import { strict as assert } from 'node:assert'
 import { execFile } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -20,6 +20,35 @@ export interface Measurement {
   events: Record<string, number[]>
 }
 type Sample = Measurement['values']
+
+// Read navigation entries only after the regular editable-area timer stops.
+// Each page timestamp has to fall between its request and reply in Node.
+const startupPhases = async(page: Page, ready: number): Promise<Sample> => {
+  let low = -Infinity
+  let high = Infinity
+  for (let i = 0; i < 16; i++) {
+    const start = performance.now()
+    const now = await page.evaluate(() => performance.now())
+    high = Math.min(high, performance.now() - now)
+    low = Math.max(low, start - now)
+  }
+  assert(low <= high, 'Inconsistent clock samples')
+  const navigation = await page.evaluate(() => {
+    const [nav] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
+    const resources = performance.getEntriesByType('resource')
+    const boot = resources.find(item => item.name.endsWith('/desktop_boot'))
+    return {
+      responseStart: nav.responseStart,
+      responseEnd: nav.responseEnd,
+      domReady: nav.domContentLoadedEventEnd,
+      bootStart: boot?.startTime ?? 0,
+      bootEnd: boot ? boot.startTime + boot.duration : 0,
+      visible: Number(document.visibilityState === 'visible'),
+      focused: Number(document.hasFocus())
+    }
+  })
+  return { ...navigation, navigationToEditable: ready - (low + high) / 2, clockInterval: high - low }
+}
 
 const memory = async(pid: number): Promise<Sample> => {
   const { stdout } = await promisify(execFile)('pwsh.exe', [
@@ -212,6 +241,8 @@ const runWorkload = async(
 
 const main = async() => {
   const args = process.argv.slice(2)
+  const startupOnly = args.at(-1) === '--startup-only'
+  if (startupOnly) args.pop()
   const baseline = args.at(-1) === '--tauri-baseline' ? 'baseline' : 'electron'
   if (baseline === 'baseline') args.pop()
   assert(args.length >= 3 && args.length <= 5)
@@ -226,9 +257,9 @@ const main = async() => {
   const root = mkdtempSync(join(dir, 'bench-'))
   const samples: Measurement[] = []
   console.log(root)
-  if (baseline === 'baseline') {
+  if (baseline === 'baseline' || startupOnly || (before !== '-' && tauri !== '-')) {
     assert(isAbsolute(before) && isAbsolute(tauri))
-    const programs = { baseline: sha256(before), tauri: sha256(tauri) }
+    const programs = { [baseline]: sha256(before), tauri: sha256(tauri) }
     writeFileSync(join(root, 'programs.json'), JSON.stringify(programs, null, 2))
   }
   for (let round = 0; round < count; round++) {
@@ -248,16 +279,21 @@ const main = async() => {
       const data = fixture(folder)
       for (const launch of ['fresh', 'repeat'] as const) {
         const host = await startPortable(exe, runtime, profile)
+        const ready = performance.now()
         const values: Sample = { startupMs: host.startup, refreshHz }
         const events: Measurement['events'] = {}
         console.log(edition, round, launch, 'ready', host.startup)
         try {
           await delay(1400)
           assert(host.child.pid)
-          Object.assign(values, await memory(host.child.pid))
-          if (launch === 'repeat') await runWorkload(host.page, host.child.pid, data, values, events)
+          if (startupOnly) {
+            Object.assign(values, await startupPhases(host.page, ready))
+          } else {
+            Object.assign(values, await memory(host.child.pid))
+            if (launch === 'repeat') await runWorkload(host.page, host.child.pid, data, values, events)
+          }
           samples.push({ edition, round, launch, values, events })
-          writeFileSync(join(root, 'measurements.json'), JSON.stringify(samples, null, 2))
+          writeFileSync(join(root, startupOnly ? 'startup.json' : 'measurements.json'), JSON.stringify(samples, null, 2))
           console.log(JSON.stringify({ edition, round, launch, values }))
         } finally {
           await host.close()

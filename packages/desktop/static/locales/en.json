@@ -1,4 +1,26 @@
 {
+  "updates": {
+    "check": "Check for updates",
+    "whatsNew": "What’s new",
+    "highlights": "Check GitHub for new releases from the Help menu in both installed and portable editions.\n\nBefore updating, mdRE verifies the signature and asks about unsaved work. Manage updates in About mdRE.",
+    "automatic": "Download updates automatically and install on exit",
+    "notify": "Check GitHub for updates automatically",
+    "checking": "Checking GitHub releases…",
+    "current": "No updates available.",
+    "available": "v{version} is available to download.",
+    "manual": "Download v{version} from GitHub.",
+    "downloading": "Downloading v{version} · {progress}%",
+    "ready": "Restart to install v{version}.",
+    "onExit": "v{version} will install when you quit mdRE.",
+    "invalid": "Verification failed. Installation blocked.",
+    "error": "Update failed. Check your network and folder permissions.",
+    "failed": "The last update did not finish. Check for locked files and write permissions.",
+    "busy": "Wait for exports and uploads to finish before restarting.",
+    "restart": "Restart and update",
+    "later": "Later",
+    "download": "Download update",
+    "releases": "Open releases"
+  },
   "menu": {
     "counter": {
       "words": "Words",

@@ -1,4 +1,26 @@
 {
+  "updates": {
+    "check": "Güncellemeleri denetle",
+    "whatsNew": "Yenilikler",
+    "highlights": "Kurulu ve taşınabilir sürümler için Yardım menüsünden GitHub sürümlerini denetleyin.\n\nmdRE imzayı doğrular ve kaydedilmemiş belgeleri sorar. Ayarlar için mdRE Hakkında bölümüne bakın.",
+    "automatic": "Otomatik indir ve çıkışta yükle",
+    "notify": "GitHub güncellemelerini otomatik denetle",
+    "checking": "GitHub denetleniyor…",
+    "current": "Güncelleme yok.",
+    "available": "v{version} indirilebilir.",
+    "manual": "v{version} sürümünü GitHub üzerinden indirin.",
+    "downloading": "v{version} indiriliyor · %{progress}",
+    "ready": "v{version} için yeniden başlatın.",
+    "onExit": "v{version} çıkışta yüklenecek.",
+    "invalid": "Doğrulama başarısız. Yükleme engellendi.",
+    "error": "Güncelleme başarısız. Ağı ve izinleri denetleyin.",
+    "failed": "Önceki güncelleme tamamlanmadı. Kilitli dosyaları ve yazma izinlerini denetleyin.",
+    "busy": "Dışa aktarma ve yükleme bitene kadar bekleyin.",
+    "restart": "Yeniden başlat ve güncelle",
+    "later": "Daha sonra",
+    "download": "İndir",
+    "releases": "Sürümleri aç"
+  },
   "menu": {
     "counter": {
       "words": "Sözcükler",

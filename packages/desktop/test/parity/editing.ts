@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { CDPSession, Page } from 'playwright'
 import type CodeMirror from 'codemirror'
 import { emulatedRatio, launchWindows, markWindowsProfile } from './webview'
-import { openBenchmarkFile, settle, state, until } from './editor'
+import { isolatePasteFiles, openBenchmarkFile, settle, state, until } from './editor'
 
 // A remote connection can resize the desktop and change the pixel ratio
 // independently. Change only the test page, leaving Windows settings alone.
@@ -74,6 +74,116 @@ const resizeWhileEditing = async(page: Page, cdp: CDPSession, file: string): Pro
   await until(page, 'reopen scale sample', s => s.name === file && !s.dirty && s.text === both)
 }
 
+// Distinct source documents can have the same empty paragraph in Muya.
+// Force a real write by saving an edit before undoing to the imported text.
+const undoToOriginal = async(page: Page, root: string, alternate: string): Promise<void> => {
+  const source = page.locator('.source-code .CodeMirror')
+  const cases = ['', '\ufeff', '\n', '\r\n', '\n\n\n', ' \n\n \n', '\n正文\n\n\n', '正文', '正文\r\n']
+  for (const [index, bytes] of cases.entries()) {
+    const file = join(root, '原文-' + index + '.md')
+    const original = bytes.replace(/^\ufeff/, '').replaceAll('\r\n', '\n')
+    const clean = () => until(page, 'original text ' + index, s => s.name === file && !s.dirty && s.text === original)
+    writeFileSync(file, bytes, { flag: 'wx' })
+    await openBenchmarkFile(page, file)
+    await clean()
+    const first = page.locator('.mu-editor .mu-paragraph-content').first()
+    await first.click()
+    await page.keyboard.press('x')
+    const edited = await until(page, 'type before undo ' + index, s => s.dirty && !!s.text?.includes('x'))
+    if (index === 3 || index === 6) {
+      await openBenchmarkFile(page, alternate)
+      await until(page, 'leave edited tab', s => s.name === alternate)
+      await openBenchmarkFile(page, file)
+      await until(page, 'return to edited tab', s => s.name === file && s.dirty && s.text === edited.text)
+      await first.click()
+    }
+    await page.keyboard.press('Control+z')
+    await clean()
+    assert.equal(readFileSync(file, 'utf8'), bytes)
+    await page.keyboard.press('Control+y')
+    await until(page, 'redo edit ' + index, s => s.dirty && s.text === edited.text)
+    await page.keyboard.press('Control+s')
+    await until(page, 'save edit ' + index, s => !s.dirty && s.text === edited.text)
+    assert(readFileSync(file, 'utf8').includes('x'))
+    await page.keyboard.press('Control+z')
+    await until(page, 'restore earlier bytes ' + index, s => s.dirty && s.text === original)
+    await page.keyboard.press('Control+s')
+    await clean()
+    assert.equal(readFileSync(file, 'utf8'), bytes)
+    await page.keyboard.press('Control+e')
+    await source.waitFor()
+    const literal = await source.evaluate((el: HTMLElement & { CodeMirror: CodeMirror.Editor }) => el.CodeMirror.getValue())
+    assert.equal(literal, original)
+    await page.keyboard.press('Control+e')
+    await source.waitFor({ state: 'detached' })
+    await clean()
+    await page.keyboard.press('Control+w')
+    await until(page, 'close original ' + index, s => !s.tabs.includes(file))
+  }
+}
+
+// Removing the only newline changes the literal document without changing
+// its block tree. Source undo and the WYSIWYG handoff both need to see it.
+const editOnlyNewline = async(page: Page, root: string): Promise<void> => {
+  const file = join(root, '仅换行.md')
+  writeFileSync(file, '\r\n', { flag: 'wx' })
+  await openBenchmarkFile(page, file)
+  const clean = () => until(page, 'original CRLF', s => s.name === file && !s.dirty && s.text === '\n')
+  const empty = () => until(page, 'explicitly deleted CRLF', s => s.name === file && s.dirty && s.text === '')
+  await clean()
+  const source = page.locator('.source-code .CodeMirror')
+  await page.keyboard.press('Control+e')
+  await source.waitFor()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Backspace')
+  await empty()
+  await page.keyboard.press('Control+z')
+  await clean()
+  await page.keyboard.press('Control+y')
+  await empty()
+  await page.keyboard.press('Control+e')
+  await source.waitFor({ state: 'detached' })
+  await empty()
+  await page.locator('.mu-editor .mu-paragraph-content').first().click()
+  await page.keyboard.press('Control+z')
+  await clean()
+  await page.keyboard.press('Control+y')
+  await empty()
+  await page.keyboard.press('Control+z')
+  await clean()
+  assert.equal(readFileSync(file, 'utf8'), '\r\n')
+}
+
+const undoExternalSpelling = async(page: Page, root: string): Promise<void> => {
+  const pairs = [['Body', 'Body\n'], ['Body\n', 'Body'], ['\n\n', ''], [' \n', '\n\n'], ['Body', 'Changed\n']]
+  for (const [index, [before, after]] of pairs.entries()) {
+    const file = join(root, '外部换行-' + index + '.md')
+    writeFileSync(file, before, { flag: 'wx' })
+    await openBenchmarkFile(page, file)
+    await until(page, 'open before external change ' + index, s => s.name === file && !s.dirty && s.text === before)
+    await settle(page)
+    writeFileSync(file, after)
+    const reloaded = () => until(page, 'reloaded spelling ' + index, s => s.name === file && !s.dirty && s.text === after)
+    await reloaded()
+    await page.locator('.mu-editor .mu-paragraph-content').first().click()
+    await page.keyboard.press('Control+z')
+    const undone = () => until(page, 'before reload ' + index, s => s.name === file && s.dirty && s.text === before)
+    await undone()
+    const source = page.locator('.source-code .CodeMirror')
+    await page.keyboard.press('Control+e')
+    await source.waitFor()
+    assert.equal(await source.evaluate((el: HTMLElement & { CodeMirror: CodeMirror.Editor }) => el.CodeMirror.getValue()), before)
+    await page.keyboard.press('Control+e')
+    await source.waitFor({ state: 'detached' })
+    await undone()
+    await page.keyboard.press('Control+y')
+    await reloaded()
+    assert.equal(readFileSync(file, 'utf8'), after)
+    await page.keyboard.press('Control+w')
+    await until(page, 'close externally changed file ' + index, s => !s.tabs.includes(file))
+  }
+}
+
 const main = async() => {
   const [output, exe] = process.argv.slice(2)
   const local = relative(resolve('../..'), output)
@@ -105,6 +215,7 @@ const main = async() => {
     const commit = async(text: string) => { await cdp.send('Input.insertText', { text }) }
     const first = page.locator('.mu-editor .mu-paragraph-content').first()
     await first.waitFor()
+    await isolatePasteFiles(page)
     await first.click()
     await page.keyboard.press('End')
     await compose('nihao')
@@ -190,6 +301,9 @@ const main = async() => {
       assert.equal(await first.innerText(), 'external')
     }
     await resizeWhileEditing(page, cdp, join(root, '缩放.md'))
+    await undoToOriginal(page, root, file)
+    await editOnlyNewline(page, root)
+    await undoExternalSpelling(page, root)
     assert.deepEqual(errors, [])
     await cdp.detach()
   } finally {

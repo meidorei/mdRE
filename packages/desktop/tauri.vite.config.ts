@@ -178,7 +178,16 @@ export default defineConfig({
             { name: 'controls', includeDependenciesRecursively: true, test: /\/node_modules\/element-plus\/es\/.*\.mjs$/ },
             { name: 'math-typesetting', test: id => id.endsWith('.mjs') && normalizePath(id).startsWith(editorMath) },
             { name: 'file-icons', test: /\/node_modules\/@marktext\/file-icons\/build\/index\.mjs$/ },
-            { name: 'emoji-list', test: /\/muya\/src\/config\/emojis\.ts$/ }
+            { name: 'emoji-list', test: /\/muya\/src\/config\/emojis\.ts$/ },
+            // The theme strings have no side effects. The engine remains
+            // synchronous, but can compile alongside Vue and the desktop host.
+            { name: 'style-text', test: /\.css\?inline$/ },
+            { name: 'muya-text', test: /\/muya\/src\/utils\/(?:rustText|logger)\.ts$/ },
+            {
+              name: 'markdown-tools',
+              includeDependenciesRecursively: true,
+              test: /\/node_modules\/(?:dompurify|marked|entities|fast-diff|ot-json1|ot-text-unicode|turndown)\//
+            }
           ]
         }
       }

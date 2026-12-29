@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   const outside = relative(resolve('../..'), output)
   assert(isAbsolute(output) && (outside.startsWith('..') || isAbsolute(outside)))
   assert(isAbsolute(zip), 'Supply the absolute path to 7z.exe')
-  const dist = resolve('../../dist')
+  const dist = resolve(process.env.MDRE_TAURI_DIST || '../../dist')
   const stage = join(dist, 'mdRE-Tauri-win-x64')
   const manifest = 'resources/mdre-package.json'
   const { version, arch, files } = JSON.parse(readFileSync(join(stage, manifest), 'utf8'))

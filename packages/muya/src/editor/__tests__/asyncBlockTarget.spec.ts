@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { IMuyaOptions } from '../../types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import TaskListItem from '../../block/gfm/taskListItem';
 import { pastePlainText } from '../../clipboard/paste';
 import { Muya } from '../../muya';
 import { createTextSelectionState } from '../../selection/state';
@@ -304,6 +305,121 @@ describe('asynchronous block targets', () => {
             expect(muya.getSelectionState()).toEqual(selection);
             expect(normalize).not.toHaveBeenCalled();
         }
+    });
+
+    it.each(['forward', 'backward', 'plain', 'image'])('commits a cross-block paste as one undoable replacement (%s)', async (mode) => {
+        const pending = deferred<string>();
+        const imageAction = vi.fn(() => pending.promise);
+        const initial = 'ABCDE\n\nmiddle\n\ntail\n';
+        const { muya, target } = boot({
+            clipboardFilePath: async () => mode === 'image' ? '/pending.png' : '',
+            imageAction,
+        }, initial);
+        const last = muya.editor.scrollPage!.lastContentInDescendant()!;
+        const start = { block: target, path: target.path, offset: 1 };
+        const end = { block: last, path: last.path, offset: 2 };
+        muya.setSelection(mode === 'backward' ? createTextSelectionState(end, start) : createTextSelectionState(start, end));
+        const selection = muya.getSelectionState();
+        const change = vi.fn();
+        muya.on('json-change', change);
+        normalize.mockReturnValue(pending.promise);
+        const done = mode === 'plain'
+            ? pastePlainText(muya.editor.clipboard, 'x')
+            : muya.editor.clipboard.pasteHandler(pasteEvent(), 'x', '<b>x</b>');
+        await vi.waitFor(() => expect(mode === 'image' ? imageAction : normalize).toHaveBeenCalledOnce());
+        muya.flush();
+        expect(muya.getMarkdown()).toBe(initial);
+        expect(muya.getSelectionState()).toEqual(selection);
+        expect(change).not.toHaveBeenCalled();
+        pending.resolve(mode === 'image' ? 'assets/test.png' : mode === 'plain' ? '' : '<b>x</b>');
+        await done;
+        muya.flush();
+        const result = mode === 'image' ? 'A![](assets/test.png)il\n' : mode === 'plain' ? 'Axil\n' : 'A**x**il\n';
+        expect(muya.getMarkdown()).toBe(result);
+        expect(change).toHaveBeenCalledOnce();
+        muya.undo();
+        expect(muya.getMarkdown()).toBe(initial);
+        expect(muya.getSelectionState()).toEqual(selection);
+        muya.redo();
+        expect(muya.getMarkdown()).toBe(result);
+    });
+
+    it.each(['focus', 'middle', 'document', 'lookup', 'empty', 'error'])('leaves no partial cut on a cancelled cross-block paste (%s)', async (action) => {
+        const pending = deferred<string>();
+        const lookup = vi.fn(() => action === 'lookup' ? pending.promise : Promise.resolve(''));
+        const initial = 'ABCDE\n\nmiddle\n\ntail\n';
+        const { muya, target } = boot({ clipboardFilePath: lookup }, initial);
+        const last = muya.editor.scrollPage!.lastContentInDescendant()!;
+        const select = () => muya.setSelection(createTextSelectionState(
+            { block: target, path: target.path, offset: 1 },
+            { block: last, path: last.path, offset: 2 },
+        ));
+        select();
+        normalize.mockImplementation(async () => {
+            const html = await pending.promise;
+            if (action === 'error')
+                throw new Error('conversion failed');
+            return html;
+        });
+        const done = muya.editor.clipboard.pasteHandler(pasteEvent(), 'x', '<b>x</b>');
+        await vi.waitFor(() => expect(action === 'lookup' ? lookup : normalize).toHaveBeenCalledOnce());
+        expect(muya.getMarkdown()).toBe(initial);
+        if (action === 'focus' || action === 'lookup')
+            target.setCursor(1, 1, true);
+        if (action === 'document')
+            muya.setContent('new document');
+        if (action === 'middle') {
+            muya.transact(() => {
+                const middle = target.nextContentInContext()!;
+                middle.text = 'changed';
+                middle.update();
+            });
+            select();
+        }
+        const selection = muya.getSelectionState();
+        const before = muya.getMarkdown();
+        const history = muya.getHistory();
+        const change = vi.fn();
+        muya.on('json-change', change);
+        pending.resolve(action === 'lookup' ? '/stale.png' : action === 'empty' ? '<span></span>' : '<b>x</b>');
+        if (action === 'error')
+            await expect(done).rejects.toThrow('conversion failed');
+        else
+            await done;
+        muya.flush();
+        expect(muya.getMarkdown()).toBe(before);
+        expect(muya.getSelectionState()).toEqual(selection);
+        expect(muya.getHistory()).toEqual(history);
+        expect(change).not.toHaveBeenCalled();
+    });
+
+    it.each(['inside', 'outside'])('checks task state %s a pending paste even if the selected text is unchanged', async (where) => {
+        const read = deferred<string>();
+        const { muya, target } = boot({ clipboardText: () => read.promise }, 'first\n\n- [ ] item\n\nlast\n\n- [ ] after\n');
+        const middle = target.nextContentInContext()!;
+        const last = middle.nextContentInContext()!;
+        const changed = where === 'inside' ? middle : last.nextContentInContext()!;
+        const item = changed.closestBlock('task-list-item');
+        if (!(item instanceof TaskListItem))
+            throw new Error('Missing task');
+        const select = () => muya.setSelection(createTextSelectionState(
+            { block: target, path: target.path, offset: 2 },
+            { block: last, path: last.path, offset: 2 },
+        ));
+        select();
+        const selected = muya.getSelectedText();
+        const done = muya.pasteAsPlainText();
+        muya.transact(() => {
+            item.checked = true;
+        });
+        select();
+        expect(muya.getSelectedText()).toBe(selected);
+        const updated = muya.getMarkdown();
+        expect(updated).toContain(where === 'inside' ? '[x] item' : '[x] after');
+        normalize.mockResolvedValue('');
+        read.resolve('x');
+        await done;
+        expect(muya.getMarkdown()).toBe(where === 'inside' ? updated : 'fixst\n\n- [x] after\n');
     });
 
     it.each(['target', 'sibling', 'undo', 'redo'])('discards a clipboard read after %s replacement reuses the block', async (action) => {

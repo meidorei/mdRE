@@ -135,6 +135,7 @@ import { isMac, animatedScrollTo } from '@/util'
 import { moveImageToFolder, uploadImage } from '@/util/fileSystem'
 import { guessClipboardFilePath, copyImageToClipboard, readImagePng, clipboardImagePath } from '@/util/clipboard'
 import { dataURLToFile } from '@/util/dataURLToFile'
+import { adjustTrailingNewlines } from '@/util/markdown'
 import { getCssForOptions, type PdfCssOptions } from '@/util/pdf'
 import {
   getTocHeadingScrollTop,
@@ -237,6 +238,9 @@ const { currentFile, tabs } = storeToRefs(editorStore)
 const sourceCode = computed(() => sourceCodePreference.value && !currentFile.value?.readOnly)
 const typewriter = computed(() => typewriterPreference.value && !currentFile.value?.readOnly)
 const focus = computed(() => focusPreference.value && !currentFile.value?.readOnly)
+const groupParagraphs = computed(() =>
+  document.documentElement.hasAttribute('data-webview2') && !preferencesStore.customCss
+)
 let loadingContent = false
 let releaseViewState: (() => void) | undefined
 let scrollLayer: ReturnType<typeof observeScrollLayer> | undefined
@@ -287,6 +291,28 @@ let scrollHandler: ((e: Event) => void) | null = null
 
 // Keep engine undo history per tab; the store uses a separate save-tracking history shape.
 const engineHistoryByTab = new Map<string, ISerializedHistory>()
+
+// Several source spellings can parse to the same blocks. Only attach the
+// exceptional ones to their actual undo position, never to a text hash or
+// stack depth shared by a later edit. Dropped branches release their text.
+const importedMarkdown = new WeakMap<object, {
+  id: string
+  markdown: string
+  serialized: string
+  policy: number
+}>()
+const rememberImportedMarkdown = (muya: Muya, id: string, serialized: string, previous?: string): void => {
+  const file = currentFile.value
+  if (file?.id !== id) return
+  const markdown = previous ?? file.markdown
+  const policy = file.trimTrailingNewline
+  const position = muya.getHistoryPosition()
+  if (markdown === adjustTrailingNewlines(serialized, policy)) {
+    importedMarkdown.delete(position)
+  } else {
+    importedMarkdown.set(position, { id, markdown, serialized, policy })
+  }
+}
 
 // Muya owns the live tab's history. Only take a deep snapshot before
 // setContent clears it. A single source-mode edit can put the entire
@@ -432,6 +458,10 @@ watch(focus, (value) => {
   if (editor.value) {
     editor.value.setFocusMode(value)
   }
+})
+
+watch(groupParagraphs, (value) => {
+  editor.value?.setOptions({ groupParagraphs: value })
 })
 
 // In source-code mode the Paragraph and Format menus operate on the hidden
@@ -1500,7 +1530,9 @@ const setMarkdownToEditor = (payload: unknown) => {
     renderedMarkdown = newMarkdown ?? ''
     // Seed baseline ID 0 from engine serialization so undoing the first edit marks the tab clean.
     if (id) {
-      resetSyntheticHistory(id, editor.value.getMarkdown())
+      const baseline = muya.getMarkdown()
+      rememberImportedMarkdown(muya, id, baseline)
+      resetSyntheticHistory(id, baseline)
     }
     if (newCursor) {
       applyCursor(editor.value, newCursor)
@@ -1551,6 +1583,8 @@ const handleFileChange = (payload: unknown) => {
 
   if (typeof newMarkdown === 'string') {
     const muya = editor.value
+    const file = currentFile.value
+    const recordEquivalent = !!file && id === renderedDocumentId && file.id === id && file.markdown !== renderedMarkdown
     captureHeadingFolds()
     // Returning from source-code mode: the WYSIWYG engine is never unmounted
     // while source mode is up (index.vue overlays it via `v-if`), so it still
@@ -1577,7 +1611,8 @@ const handleFileChange = (payload: unknown) => {
       // Record source edits as one undo boundary; remap the caret even when content is unchanged.
       loadingContent = true
       try {
-        rebuildDocument(() => muya.replaceContent(newMarkdown, preSourceModeSelection))
+        rebuildDocument(() => muya.replaceContent(newMarkdown, preSourceModeSelection, { recordEquivalent }))
+        if (id) rememberImportedMarkdown(muya, id, muya.getMarkdown())
         if (id && currentFile.value?.id === id)
           currentFile.value.history = makeSyntheticHistory(id, newMarkdown)
       } finally {
@@ -1591,11 +1626,15 @@ const handleFileChange = (payload: unknown) => {
     } else if (isReload) {
       // Keep external disk reloads undoable, restoring the pre-reload document on the first undo.
       if (id) {
+        // The tab already has the newly detected newline policy. The same
+        // blocks can now serialize differently even for ordinary text.
+        if (recordEquivalent) rememberImportedMarkdown(muya, id, muya.getMarkdown(), renderedMarkdown)
         resetSyntheticHistory(id, newMarkdown)
       }
       loadingContent = true
       try {
-        rebuildDocument(() => muya.replaceContent(newMarkdown))
+        rebuildDocument(() => muya.replaceContent(newMarkdown, undefined, { recordEquivalent }))
+        if (id) rememberImportedMarkdown(muya, id, muya.getMarkdown())
       } finally {
         loadingContent = false
       }
@@ -1625,8 +1664,9 @@ const handleFileChange = (payload: unknown) => {
       // Seed new trackers before edits; retain existing content IDs when switching back to a tab.
       if (id) {
         const savedFolds = headingFoldsByTab.get(id)
-        if (savedFolds || !syntheticHistoryByTab.has(id)) {
+        if (savedFolds || !savedEngineHistory || !syntheticHistoryByTab.has(id)) {
           const baseline = editor.value.getMarkdown()
+          rememberImportedMarkdown(muya, id, baseline)
           getSyntheticHistory(id, baseline)
           // Paths are valid only for the captured document, including after source edits or disk reloads.
           if (savedFolds?.markdown === baseline) editor.value.setHeadingFoldState(savedFolds.folds)
@@ -1639,7 +1679,8 @@ const handleFileChange = (payload: unknown) => {
 
   if (typeof newMarkdown === 'string') {
     renderedDocumentId = id ?? currentFile.value?.id ?? null
-    renderedMarkdown = newMarkdown
+    const file = currentFile.value
+    renderedMarkdown = reason === 'source-handoff' && file?.id === renderedDocumentId ? file.markdown : newMarkdown
     documentViewChanged()
   }
 
@@ -1771,6 +1812,7 @@ onMounted(() => {
 
   const options: Partial<IMuyaOptions> = {
     focusMode: focus.value,
+    groupParagraphs: groupParagraphs.value,
     markdown: props.markdown,
     readOnly: !!currentFile.value?.readOnly,
     locale: getMuyaLocale(language.value),
@@ -1896,7 +1938,9 @@ onMounted(() => {
 
   // Seed the mount-loaded document before its first edit so pristine content maps to ID 0.
   if (currentFile.value?.id) {
-    getSyntheticHistory(currentFile.value.id, muya.getMarkdown())
+    const baseline = muya.getMarkdown()
+    rememberImportedMarkdown(muya, currentFile.value.id, baseline)
+    getSyntheticHistory(currentFile.value.id, baseline)
   }
 
   const container = getScrollContainer()!
@@ -1969,13 +2013,17 @@ onMounted(() => {
     if (!currentFile.value || !editor.value) return
     const { id } = currentFile.value
     if (!id) return
-    const markdown = editor.value.getMarkdown()
+    const serialized = editor.value.getMarkdown()
+    const saved = importedMarkdown.get(editor.value.getHistoryPosition())
+    const restore = saved?.id === id && saved.policy === currentFile.value.trimTrailingNewline &&
+      saved.serialized === serialized
+    const markdown = restore ? saved.markdown : serialized
     const { wordCount, contentKey } = analyzeText(markdown)
     renderedDocumentId = id
-    renderedMarkdown = markdown
     editorStore.LISTEN_FOR_CONTENT_CHANGE({
       id,
       markdown,
+      origin: restore ? 'history' : 'rendered',
       wordCount,
       cursor: editor.value.getSelectionState(),
       // Synthetic, desktop-shaped history so the store's save/dirty tracking
@@ -1983,6 +2031,7 @@ onMounted(() => {
       history: getSyntheticHistory(id, markdown).buildFromKey(contentKey),
       toc: editor.value.getTOC()
     })
+    if (currentFile.value?.id === id) renderedMarkdown = currentFile.value.markdown
   })
 
   // The engine does not emit `scroll`; listen on the scroll container directly

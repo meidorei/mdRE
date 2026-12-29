@@ -9,6 +9,7 @@ import { ChangeSource } from '../../types';
 import { isHTMLElement, isMouseEvent } from '../../utils';
 import logger from '../../utils/logger';
 import Parent from '../base/parent';
+import { insertTopLevelBlock, mountGroupedBlocks, removeTopLevelBlock, ungroupParagraphs } from './paragraphGroups';
 
 const debug = logger('scrollpage:');
 
@@ -19,6 +20,7 @@ interface IBlurFocus {
 
 export class ScrollPage extends Parent {
     private _blurFocus: IBlurFocus = { blur: null, focus: null };
+    private _grouped = false;
 
     static override blockName = 'scrollpage';
 
@@ -84,7 +86,38 @@ export class ScrollPage extends Parent {
         const { muya } = this;
         muya.ui.hideAllFloatTools();
         this.empty();
+        // Also discard any stray DOM left by native edits.
+        if (this.domNode!.firstChild)
+            this.domNode!.replaceChildren();
+        this._grouped = false;
         this._build(state);
+    }
+
+    protected override mountChildren(children: readonly Parent[]) {
+        if (this.muya.options.groupParagraphs && children.length >= 1024) {
+            mountGroupedBlocks(this.domNode!, children);
+            this._grouped = true;
+        }
+        else {
+            super.mountChildren(children);
+        }
+    }
+
+    // Reparenting the composing leaf can make Chromium drop compositionend.
+    // Keep the current DOM until commit/cancel and check the latest setting.
+    ungroupIfDisabled() {
+        if (!this._grouped || this.muya.options.groupParagraphs || this.muya.editor.isComposing)
+            return;
+        ungroupParagraphs(this.domNode!);
+        this._grouped = false;
+    }
+
+    protected override insertElement(node: Parent, ref: HTMLElement | null) {
+        insertTopLevelBlock(this.domNode!, node, ref);
+    }
+
+    override removeElement(node: HTMLElement) {
+        removeTopLevelBlock(node);
     }
 
     private _build(state: TState[]) {

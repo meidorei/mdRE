@@ -1,7 +1,8 @@
 /** Applies the tab newline policy before storing or comparing editor output. */
 export const adjustTrailingNewlines = (
   markdown: string,
-  trimTrailingNewlineOption: number
+  trimTrailingNewlineOption: number,
+  origin: 'source' | 'rendered' = 'rendered'
 ): string => {
   if (!markdown) {
     return ''
@@ -12,18 +13,19 @@ export const adjustTrailingNewlines = (
       return trimTrailingNewlines(markdown)
     }
     case 1: {
-      // Muya appends a newline even for an otherwise empty document.
+      // Muya appends a newline even for an empty paragraph. CodeMirror's
+      // newline is literal, including when the file consists of one LF.
       const lastIndex = markdown.length - 1
       if (markdown[lastIndex] === '\n') {
         if (markdown.length === 1) {
-          return ''
+          return origin === 'source' ? '\n' : ''
         } else if (markdown[lastIndex - 1] !== '\n') {
           return markdown
         }
       }
 
       markdown = trimTrailingNewlines(markdown)
-      if (markdown.length === 0) {
+      if (markdown.length === 0 && origin === 'rendered') {
         return ''
       }
       return markdown + '\n'

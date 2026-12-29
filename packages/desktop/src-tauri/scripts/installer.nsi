@@ -12,7 +12,7 @@ SetDatablockOptimize on
 !include "Win\COM.nsh"
 
 !define APP_ID "app.mdre.editor.windows"
-!define PROGRAM "mdRE-Tauri"
+!define PROGRAM "mdRE"
 !define PROG_ID "mdRE.Tauri.Document"
 !define INSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\mdRE-Tauri"
 !define DOCUMENT_KEY "Software\Classes\${PROG_ID}"
@@ -33,6 +33,7 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "mdRE contributors"
 
 Var linkName
+Var updateOnly
 
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_DIRECTORY
@@ -80,6 +81,19 @@ Function .onInit
     ${EndIf}
   ${EndIf}
   SetShellVarContext current
+  ; The verified installer runs from a unique staging directory below mdRE.
+  ; Never fall back to a normal installation if its update plan is missing.
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/MDREUPDATE" $1
+  ${IfNot} ${Errors}
+    IfSilent +2
+    Abort
+    IfFileExists "$EXEDIR\plan.json" +2
+    Abort
+    StrCpy $updateOnly "1"
+    InitPluginsDir
+  ${EndIf}
   ReadRegStr $0 HKCU "${INSTALL_KEY}" "InstallLocation"
   ${If} $0 != ""
     StrCpy $INSTDIR "$0"
@@ -159,6 +173,10 @@ FunctionEnd
 !macroend
 
 Section "mdRE"
+  ${If} $updateOnly == "1"
+    SetOutPath "$PLUGINSDIR\payload"
+    Goto extract
+  ${EndIf}
   ; Permit an update only in this edition's own registered directory.
   ; An unrelated directory must be empty, including any legacy installation.
   ReadRegStr $1 HKCU "${INSTALL_KEY}" "InstallLocation"
@@ -183,7 +201,28 @@ Section "mdRE"
   update:
   !insertmacro requireClosed
   SetOutPath "$INSTDIR"
+  extract:
+  ClearErrors
   File /r "${STAGE}\*"
+  ${If} $updateOnly == "1"
+    IfErrors failed
+    ExecWait '"$PLUGINSDIR\payload\mdre.exe" --mdre-apply-update "$EXEDIR"' $0
+    IfErrors failed
+    StrCmp $0 "0" +2
+    failed:
+    Abort
+    ; Portable updates never register an installation or create shortcuts.
+    ${GetParent} "$EXEDIR" $INSTDIR
+    ReadRegStr $1 HKCU "${INSTALL_KEY}" "InstallLocation"
+    ReadINIStr $2 "$INSTDIR\mdre-install.ini" "mdRE" "Application"
+    ${If} $1 == $INSTDIR
+    ${AndIf} $2 == "${APP_ID}"
+      WriteUninstaller "$INSTDIR\${UNINSTALLER}"
+      WriteRegStr HKCU "${INSTALL_KEY}" "DisplayVersion" "${VERSION}"
+      WriteRegDWORD HKCU "${INSTALL_KEY}" "EstimatedSize" ${SIZE_KIB}
+    ${EndIf}
+    Goto doneUpdate
+  ${EndIf}
   WriteINIStr "$INSTDIR\mdre-install.ini" "mdRE" "Application" "${APP_ID}"
   WriteUninstaller "$INSTDIR\${UNINSTALLER}"
 
@@ -216,6 +255,7 @@ Section "mdRE"
   WriteRegStr HKCU "${DOCUMENT_KEY}\Application" "AppUserModelID" "${APP_ID}"
   !insertmacro extensions association
   System::Call 'shell32::SHChangeNotify(i, i, p, p) v (0x08000000, 0, 0, 0)'
+  doneUpdate:
 SectionEnd
 
 Function un.onInit

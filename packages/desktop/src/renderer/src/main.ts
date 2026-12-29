@@ -28,7 +28,7 @@ app.use(controls)
 
 const envType = window.marktext?.env?.type as string | undefined
 
-const router = createRouter({
+export const router = createRouter({
   history: createWebHashHistory(),
   // Use hash routing for Electron file URLs.
   routes: routes(envType)

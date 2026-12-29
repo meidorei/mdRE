@@ -4,7 +4,7 @@
 
 ## 需求与测试对照
 
-编号对应[功能需求](REQUIREMENTS.md#功能需求)和[质量要求](REQUIREMENTS.md#质量要求)。每行给出实现或测量入口、可复用用例和需要核对的结果。用例只覆盖其中一部分，手工操作与脚本结果应分别记录。本轮见[列表缩进与中断](#列表缩进与中断)，历史记录保留[第二阶段修复](#第二阶段修复复核)、[第二阶段](#muya-第二阶段验收)和[首次验收](#windows-验收快照)。
+编号对应[功能需求](REQUIREMENTS.md#功能需求)和[质量要求](REQUIREMENTS.md#质量要求)。每行给出实现或测量入口、可复用用例和需要核对的结果。用例只覆盖其中一部分，手工操作与脚本结果应分别记录。本轮见[长文档输入与引用解析](#长文档输入与引用解析)。以前的结果见[编辑延迟与长文档](#编辑延迟与长文档)、[列表缩进与中断](#列表缩进与中断)、[第二阶段修复](#第二阶段修复复核)、[第二阶段](#muya-第二阶段验收)和[首次验收](#windows-验收快照)。
 
 | 编号 | 实现或入口                                                                | 可复用用例                                                                                                                                            | 重点核对                                                                                |
 | ---- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -22,6 +22,7 @@
 | F12  | [导出](../packages/desktop/src-tauri/src/export.rs)                       | [菜单和文件](../packages/desktop/test/parity/commands.ts) · [转换库与宿主](../packages/convert/README.md#验证) · [跨格式对照](../packages/desktop/src-tauri/tests/conversion/quality.rs) · [桌面转换](../packages/desktop/test/parity/nativeConversion.ts)                                 | 核对最新正文、表格合并、公式、脚注、相对图片、原件及取消结果。实物打印另验                                  |
 | F13  | [迁移](../packages/desktop/src-tauri/src/profile.rs)                      | [真实旧版样本](../packages/desktop/test/parity/migration.ts) · [迁移竞态](../packages/desktop/test/parity/instances.ts)                               | 比较旧目录前后摘要，新版偏好修改后重启不得被旧设置覆盖                                  |
 | F14  | [交付](../packages/desktop/src-tauri/scripts/windows.mjs)                 | [包清单](../packages/desktop/test/parity/package.ts) · [解压版运行](../packages/desktop/test/parity/editing.ts)                                       | 同时核对两个包的摘要，再运行解压副本。安装行为单独记录                                  |
+| F15  | [更新](../packages/desktop/src-tauri/src/updates/mod.rs)                  | [界面](../packages/desktop/test/unit/specs/updates.spec.ts) · [验收步骤](#github-releases-更新)                                                       | 检查签名、取消关闭、失败回滚与新版介绍                                                  |
 | Q01  | [文档完整性](../packages/desktop/src-tauri/src/documents.rs)              | [文档写入](../packages/desktop/test/unit/specs/document-writes.spec.ts) · [窗口检查点](../packages/desktop/test/unit/specs/window-checkpoint.spec.ts) | 重复或迟到的回执不能清除较新的未保存内容                                                |
 | Q02  | [视觉与焦点](../packages/desktop/src-tauri/src/chrome.rs)                 | [界面采集](../packages/desktop/test/parity/capture.ts) · [窗口边框](../packages/desktop/test/parity/frames.ts)                                        | 搭配[主题检查](../packages/desktop/test/parity/appearance.ts)，按同一配置对照截图及焦点 |
 | Q03  | [响应与内存](../packages/desktop/test/parity/bench.ts)                    | [可见搜索](../packages/desktop/test/parity/search.ts) · [长帧](../packages/desktop/test/parity/scroll.ts)                                             | 逐项对照[性能目标](#性能验收方法)，核对输入、保存、搜索命中和滚动位置                   |
@@ -84,7 +85,7 @@
 - **复核样本**。[汇总脚本](../packages/desktop/test/parity/results.ts)核对轮次、顺序与样本数。保留千段输入、快速打开 P95、保存及长停顿等补充指标。中位数改善时仍要检查慢样本。逐字注入不能证明候选输入法的体验。
 - **排查输入延迟**。在 [bench.ts](../packages/desktop/test/parity/bench.ts) 生成的 `measurements.json` 中选 `launch` 为 `repeat` 的记录。对齐同一轮的 `events.inputDispatch` 与 `events.input`，区分首字、表情、表情后一个字和其余字符。万段对应 `input10kDispatch` 与 `input10k`。先按样本配对再统计，不能直接用两个 P95 相减推算绘制耗时。
 - **同宿主比较**　用 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 交替测量旧版和候选 Tauri。按组别、轮次和样本名称配对，核对 `size` 和 `wrapped`。每轮每版 4 份文档，分别统计打开和保存中位数。按样本名称分别汇总逐字 `insertMs` 与 `totalMs`，后者含字体就绪及两帧等待。`events.kind` 区分首字、表情、表情后首字和普通输入。万段短语以表情结束，缺少表情后首字样本。仅接受轮次完整、视口一致、同类文档保存摘要相同的结果。
-- **打开和输入分段**　`muyaBench.ts` 的组名后可单独加 `--open` 或 `--events`。前者记录同步解析、清理旧块、创建新块和挂载收尾。后者记录 `beforeinput` 捕获到冒泡、冒泡到 `input`、处理、字体就绪和两次帧回调。分别与同模式的结果配对，避免把探针开销计入正常输入。
+- **打开和输入分段**　`muyaBench.ts` 可用 `10 standard`、`8 lists`、`8 indent`、`8 quotes`。组名后可单独加 `--open` 或 `--events`。前者记录同步解析、清理旧块、创建新块和挂载收尾。后者记录 `beforeinput` 捕获到冒泡、冒泡到 `input`、处理、字体就绪和两次帧回调。分别与同模式的结果配对，避免把探针开销计入正常输入。
 - **按键与模式**　[muyaKeys.ts](../packages/desktop/test/parity/muyaKeys.ts) 和 [muyaViews.ts](../packages/desktop/test/parity/muyaViews.ts) 依次接收仓库外目录、旧版 Tauri、新版 Tauri 和轮数。默认 6 轮，统一使用 1,200 × 800 视口，每轮交换运行顺序。核验首段、中段的光标位置和分段结果，另测源码编辑后立即返回、撤销、重做及实际保存。每次先完成计时，再核对内容。在轮数后给 `muyaKeys.ts` 加 `--arrows`，可单独测每个位置连续左右移动各 12 次。给 `muyaViews.ts` 加 `--sections`，可每百段插入一个二级标题，另核对标题数和源码光标行。
 - **复算统计**　在 `packages/desktop/` 中对每组记录分别运行 `node node_modules/tsx/dist/cli.mjs test/parity/muyaResults.ts <measurements.json>`。[统计脚本](../packages/desktop/test/parity/muyaResults.ts)校验版本摘要、轮次、文档顺序、视口及保存摘要，按同轮、同样本和同一操作序号配对。中位数在偶数个样本时取中间两项的平均值。P95 取升序第 `ceil(0.95 × n)` 项。仅当本轮严格小于上一版时计为更快。
 - **综合与搜索**　[bench.ts](../packages/desktop/test/parity/bench.ts) 和 [search.ts](../packages/desktop/test/parity/search.ts) 默认对照 Electron。两边均为 Tauri 时，两个命令都在末尾加 `--tauri-baseline`。保留各自 `measurements.json` 同目录下的 `programs.json`，[汇总脚本](../packages/desktop/test/parity/results.ts)会拒绝程序摘要不一致、混用两种模式或缺少配对的记录。
@@ -103,6 +104,45 @@
 | 处置       | 对文档和用户的影响、下一步复现或修复方式、是否保留原路径、回退后如何确认数据完整 |
 
 回退时先退出新版，保留其未保存内容和资料副本。具体路径见[资料与回退](user/APPLICATION_DATA_DIRECTORY.md)。应用资料分离无法撤回两版写入同一 Markdown 文件的修改。
+
+## 长文档输入与引用解析
+
+本轮在 `ab09602` 上继续开发，保留工作区原有的 GitHub 更新功能。Windows x64 的同宿主对照用 `dist/update-validation/mdRE-Tauri-win-x64/mdre.exe`，SHA-256 前缀为 `f2591382`。所有测试使用仓库外的新资料目录和文档副本。[构建与对照命令](../packages/desktop/src-tauri/README.md#重复性能对照)沿用已有工具及离线缓存。普通对照关闭自动检查更新。
+
+### 跨段编辑与撤销
+
+旧版在跨段选区上输入或粘贴时，会先删除选区，按一次撤销只能去掉刚插入的字符。用 Chromium 的合成输入接口先输入 `nihao` 再提交“你好”，还复现了“你好ao”。[浏览器回归](../packages/muya/e2e/tests/typing/cross-block-input.spec.ts)检查两个选区方向、临时文本、取消、提交、撤销和重做，以及切换文档、强制重绘和只读切换时丢失结束事件的情形。全文、列表、引用、表格和粗体正文均核对导出结果和文档树，撤销后核对原选区。表格内的两个汉字占四个显示列。
+
+[异步编辑回归](../packages/muya/src/editor/__tests__/asyncBlockTarget.spec.ts)在图片查找、剪贴板读取和 HTML 转换期间移动光标、修改选区内文字、勾选任务或更换文档。勾选操作只改任务状态，旧的选中文字检查会漏掉这次修改。现在选区覆盖的顶层块有改动就丢弃过期结果，其他顶层段落的编辑仍允许粘贴。空转换和转换失败都不留下半次剪切。
+
+[段落分组对照](../packages/desktop/test/parity/muyaGroups.ts)在旧版、新版和加自定义样式的新版中打开 1,200 段正文，核对 1,200 × 800、100% 及 720 × 550、150% 的所有段落位置、尺寸与滚动高度。用真实浏览器键鼠事件跨越第 96、97 段，检查双向选区、行间移动、文首文末跳转、专注模式、两次全选、复制、合并、分段、保存及重开。新版另检查跨段替换、标题与列表转换。复制与粘贴使用内存中的 `DataTransfer`，测试替换图片文件路径查询。合成输入由 CDP 驱动，未验证系统输入法候选窗。
+
+另用 8 节共 1,088 个顶层块的混合文档核对标题、列表、折叠和切回标签后的布局。组合输入到一半时启用自定义样式，分别验证单段与跨段的提交和取消。旧实现立即拆组会丢失合成结束事件，临时拼音留在页面上且未写入文档。
+
+### 空文件和源码换行
+
+[真实编辑入口](../packages/desktop/test/parity/editing.ts)覆盖零字节、仅 UTF-8 BOM、单个 LF、单个 CRLF、连续换行、空格与空行、带首尾空行的正文，以及带或不带末尾 CRLF 的普通正文。每例输入后撤销，先核对未保存标记消失和磁盘未变。重做并保存编辑，再撤销和保存，回读文件与原始字节逐一比较。另在源码中删除唯一的 CRLF，先做源码撤销和重做，再切回正文撤销和重做。
+
+旧版会把零字节文件还原为一个换行，把仅有一个换行的文件还原为空串。连续空行和纯空白也可能丢失。[历史位置测试](../packages/muya/src/history/__tests__/preEditSelection.spec.ts)覆盖输入合并、从同一位置另起编辑、重建和标签历史移交。[桌面单元测试](../packages/desktop/test/unit/specs/source-mode-dirty.spec.ts)区分源码中的实际换行、正文序列化补出的换行和撤销要恢复的原文。
+
+外部重载另测五组变化，包括增加或删除文末换行、清空连续空行、替换纯空白，以及同时改动正文和末尾换行。文件监听器重载后先撤销，核对旧内容和未保存状态。切入源码逐字核对，返回正文后重做，核对新内容、已保存状态和磁盘原文。
+
+### 启动与窗口重载
+
+[窗口桥接单元测试](../packages/desktop/test/unit/specs/windows-transport.spec.ts)检查首次会话只读取一次、消息抵达时丢弃结果、失败后重新读取和重挂载。[多进程用例](../packages/desktop/test/parity/instances.ts)用同一资料目录的第二次启动切换到只读标签，保留第一份文档的未保存草稿。重载页面并等候新上下文发出原生请求，再启动一次打开第一份文档。核对两个标签、草稿内容、未保存状态及保存结果，只读文件须保持原样。
+
+### 引用内的相邻块
+
+[边界回归](../packages/muya/test/rust/blockBoundaries.spec.ts)覆盖普通引用、GitHub 提示块、标题、任务、子列表、分隔符切换和缺少空行的有序列表。Rust 返回原文中的 UTF-16 范围。前端检查范围、标记及间隔，任一项不符就交给完整解析器。相邻的非 1 起始序号、含糊的嵌套层次和缺少前缀的复杂续行继续回退。提示标记后的显式空行单独保留。
+
+另在仓库外配对运行旧版和新版 WebAssembly 及各自的块索引解码器。固定 41 种片段两两组合，搭配 2 种间隔、3 种前缀和 2 组扩展开关。再用种子 `21791` 生成长短不同的多段组合，每组开关 50,000 份。两组都开启 GitHub 提示块。每份可直接还原的文档与关闭 WebAssembly 的解析结果逐树比较，再导出、重开复核。
+
+| 合成样本 | 输入及选项组合 | 旧版直接还原 | 新版直接还原 | 新增 | 失去 | 树或重开不一致 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 两个片段 | 20,172 | 4,278 | 11,018 | 6,740 | 0 | 0 |
+| 多个片段 | 100,000 | 3,288 | 24,088 | 20,800 | 0 | 0 |
+
+这组数据用来寻找解析边界，不能据此估计实际文档的命中率。两版模块的 SHA-256 前缀依次为 `9f574edf`、`d112f6d8`。
 
 ## 编辑延迟与长文档
 
@@ -1372,6 +1412,13 @@ Windows x64 同机交替运行原 Electron 与修复版 Tauri，各 10 轮。原
 - **连续输入**。交替 4 轮，千段重复输入串 6 次，万段重复 3 次。每个字符记录 `beforeinput`、`input` 的捕获与冒泡、字体就绪及两次帧回调。共 1,584 次输入、16 次保存。千段超过 150 ms 的输入在基线出现 4 次、候选出现 2 次。这 6 次从 `input` 捕获到冒泡后的微任务只用了 3.4–4.2 ms。事件前后及自动化往返也占用时间，尚无法确认停顿来源。
 - **浏览器跟踪**。另取 1 轮，用 `performance.mark` 与 Chromium 的 `Tracing` 对齐主线程事件。共 132 次输入、4 次保存。候选万段的 12 次 `TypingCommand::InsertText` 中位数为 13.32 ms，同一时间段内 13 次 `Editor::SyncSelection` 中位数为 6.31 ms。部分事件互相嵌套，不能相加。跟踪期间未重现超过 150 ms 的输入。
 - **文件复核**。逐字节比较三组试验保留的 60 份文件，同一试验、相同段落数下的两版文件全部一致。下一轮检查长停顿时应保留逐字时间线，分别核实浏览器原生编辑、Muya 处理、布局与自动化等待。
+
+## GitHub Releases 更新
+
+- 在仓库根目录运行 `node --test packages/desktop/src-tauri/scripts/release.test.mjs`，在宿主目录运行 `cargo test --locked --offline --bin mdre updates::`，在桌面端运行 `test/unit/specs/updates.spec.ts`。核对 Node.js 与 Windows CNG 的签名互通、错误密钥、内容篡改、版本比较、目录边界、文件冲突回滚、自动检查开关、首次升级提示和取消重启。
+- 在桌面目录运行 `node node_modules/tsx/dist/cli.mjs test/parity/updates.ts $results $windows`。使用未内置公钥的程序、仓库外的独立资料和文档，实际点击“帮助 → 检查更新”，在线检查 GitHub 版本信息。该用例不下载或运行安装程序。
+- 用同一 `MDRE_TAURI_DIST` 构建并运行 `test/parity/package.ts`，验证 ZIP 与 NSIS 内每个文件的摘要。此步骤只解包，不验证安装效果。
+- 真实升级需另行验证。使用专用测试机、独立资料目录、测试文档和两个同密钥签名的正式版本。安装版核对原路径、卸载项版本和快捷方式，便携版核对未新增系统登记。覆盖手动检查、计费网络、断网重试、关闭自动检查、取消未保存提示和多窗口退出。重启后核对文档内容、偏好以及新版亮点只弹一次。无密钥版本只应打开固定发行页。
 
 ## Windows 验收快照
 

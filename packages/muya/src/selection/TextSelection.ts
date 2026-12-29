@@ -365,6 +365,18 @@ class TextSelection {
             selection.extend(focusNode, getLegalOffset(focusNode, focusOffset));
     }
 
+    private _hasActiveCaret(node: Node, offset: number) {
+        if (this._doc.activeElement !== this._muya.domNode || this._muya.editor.isComposing)
+            return false;
+
+        // Even reading Selection.isCollapsed can force synchronous layout
+        // in Chromium. Compare both endpoints of the native range instead.
+        const current = this._doc.getSelection();
+        return current?.rangeCount === 1
+            && current.anchorNode === node && current.anchorOffset === offset
+            && current.focusNode === node && current.focusOffset === offset;
+    }
+
     private _updateSelection() {
         const {
             anchor,
@@ -399,6 +411,10 @@ class TextSelection {
         const end = anchorParagraph === focusParagraph && anchor.offset === focus.offset
             ? start
             : getNodeAndOffset(focusParagraph, focus.offset);
+
+        // Restoring a view often requests the caret that focus already set.
+        if (start === end && this._hasActiveCaret(start.node, start.offset))
+            return;
 
         this._select(start.node, start.offset);
         this._setFocus(end.node, end.offset);

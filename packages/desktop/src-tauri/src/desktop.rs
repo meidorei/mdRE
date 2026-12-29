@@ -19,6 +19,8 @@ use tauri::{
 };
 
 pub struct Host {
+    pub updates: crate::updates::Updates,
+    pub transfers: std::sync::RwLock<()>,
     pub directory: PathBuf,
     pub cli: OptionsCli,
     pub sessions: Mutex<Session>,
@@ -97,6 +99,11 @@ impl Host {
         let spelling =
             crate::spelling::Spelling::new(&directory, cli.disable_spellcheck, settings.prefs());
         Ok(Self {
+            updates: crate::updates::Updates::new(
+                &directory,
+                cfg!(debug_assertions) || cli.debug || cli.safe,
+            ),
+            transfers: Default::default(),
             spelling,
             directory,
             cli,
@@ -344,6 +351,17 @@ impl Host {
             return Err("Editor context required".into());
         }
         match channel {
+            _ if channel.starts_with("mt::updates::") => {
+                self.session().editor(label)?;
+                if channel == "mt::updates::restart" {
+                    return match self.quit(window, true) {
+                        Ok(()) => Ok(json!("closing")),
+                        Err(error) if error == "canceled" || error == "busy" => Ok(json!(error)),
+                        Err(error) => Err(error),
+                    };
+                }
+                self.update_command(channel, arg(&args, 0))
+            }
             _ if channel.starts_with("mt::spellchecker-") => {
                 let result = self.spelling.invoke(channel, &args)?;
                 if matches!(
@@ -379,7 +397,10 @@ impl Host {
                 self.image(&args, channel == "mt::diagram::fetch-plantuml")
             }
             "mt::link::fetch-html" => Ok(json!(crate::media::link_html(string(&args, 0)?))),
-            "mt::uploader::upload" => self.upload_path(arg(&args, 0)),
+            "mt::uploader::upload" => {
+                let _transfer = self.transfers.read().map_err(|_| "busy")?;
+                self.upload_path(arg(&args, 0))
+            }
             "mt::fonts::list" => Ok(json!(crate::fonts::list().unwrap_or_default())),
             _ if channel.starts_with("mt::clipboard::") => self.clipboard(window, channel, &args),
             "mt::boot-info-async" => Ok(self.boot_info()),
@@ -513,6 +534,23 @@ impl Host {
         );
     }
 
+    fn quit(&self, window: &WebviewWindow, restart: bool) -> Result<()> {
+        let mut editors = window
+            .app_handle()
+            .webview_windows()
+            .into_iter()
+            .filter(|(name, _)| name.starts_with("editor-"))
+            .map(|(_, w)| w)
+            .collect::<Vec<_>>();
+        // Prompt in creation order, independent of window focus.
+        editors.sort_by_key(|w| {
+            w.label()
+                .strip_prefix("editor-")
+                .and_then(|id| id.parse::<u32>().ok())
+        });
+        self.close_windows(&editors, true, restart)
+    }
+
     pub fn send(&self, window: &WebviewWindow, channel: &str, args: Vec<Value>) -> Result<()> {
         let label = window.label();
         let value = arg(&args, 0);
@@ -588,6 +626,7 @@ impl Host {
             "mt::make-screenshot" => {}
             "mt::response-print" => crate::webview::show_print_dialog(window)?,
             "mt::response-export" | "mt::response-pandoc-export" => {
+                let _transfer = self.transfers.read().map_err(|_| "busy")?;
                 self.export_request(window, value, channel == "mt::response-pandoc-export");
             }
             "mt::cmd-open-file"
@@ -628,21 +667,7 @@ impl Host {
                 }
             }
             "mt::app-try-quit" => {
-                let mut editors = window
-                    .app_handle()
-                    .webview_windows()
-                    .into_iter()
-                    .filter(|(name, _)| name.starts_with("editor-"))
-                    .map(|(_, w)| w)
-                    .collect::<Vec<_>>();
-                // The application prompts in creation order, independent of
-                // which window currently has focus or the map iteration order.
-                editors.sort_by_key(|w| {
-                    w.label()
-                        .strip_prefix("editor-")
-                        .and_then(|id| id.parse::<u32>().ok())
-                });
-                if let Err(reason) = self.close_windows(&editors, true)
+                if let Err(reason) = self.quit(window, false)
                     && reason != "canceled"
                 {
                     self.report_storage_error(label);

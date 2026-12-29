@@ -1,6 +1,6 @@
 // Compare two Tauri releases on the same WebView2 runtime, without injecting
 // a profiler by default. Run on an idle desktop. All edits target generated files.
-// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [standard|lists|indent] [--events|--open]
+// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [standard|lists|indent|quotes] [--events|--open]
 import { strict as assert } from 'node:assert'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -57,12 +57,32 @@ const indent: Example[] = [
   }
 ]
 
+const quotes: Example[] = [
+  {
+    size: 10000, label: '引用标题', items: 0,
+    replacement: '> ## 计划📝\n> 正文', saved: '> ## 计划📝\n>\n> 正文'
+  },
+  {
+    size: 10000, label: '引用换标记', items: 2,
+    replacement: '> - 甲\n> + 乙\n> # 结束', saved: '> - 甲\n> + 乙\n>\n> # 结束'
+  },
+  {
+    size: 10000, label: '引用有序列表', items: 2, paragraphs: 3,
+    replacement: '> 正文\n> 1. 甲\n> 2. 乙\n> ## 完成', saved: '> 正文\n>\n> 1. 甲\n> 2. 乙\n>\n> ## 完成'
+  },
+  {
+    size: 10000, label: '引用子项', items: 3, paragraphs: 4,
+    replacement: '> ## 检查\n> 正文\n> - 甲\n>   - 子项\n> - 乙',
+    saved: '> ## 检查\n>\n> 正文\n>\n> - 甲\n>   - 子项\n> - 乙'
+  }
+]
+
 // Both releases see the same order. Each pair of rounds swaps which binary
 // runs first, then the next list moves to the front. Eight rounds cover all
 // four positions in both orders. Adjacent documents have distinct block counts.
 const examples = (group: string, round: number) => {
   if (group === 'standard') return standard
-  const cases = group === 'indent' ? indent : lists
+  const cases = group === 'quotes' ? quotes : group === 'indent' ? indent : lists
   const first = Math.floor(round / 2) % cases.length
   return cases.slice(first).concat(cases.slice(0, first))
 }
@@ -271,7 +291,7 @@ const main = async() => {
   const [output, before, after, count = '10', group = 'standard', option, ...extra] = process.argv.slice(2)
   assert(!extra.length && (option === undefined || option === '--events' || option === '--open'))
   const trace = option === '--events'
-  assert(group === 'standard' || group === 'lists' || group === 'indent')
+  assert(group === 'standard' || group === 'lists' || group === 'indent' || group === 'quotes')
   const rounds = Number(count)
   assert(Number.isInteger(rounds) && rounds > 0)
   const local = relative(resolve('../..'), output)

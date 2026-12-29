@@ -191,6 +191,7 @@ export class Muya {
         if (readOnly === this.isReadOnly)
             return;
         this.flush();
+        this.editor.cancelCompositionReplacement();
         this.editor.activeContentBlock = null;
         this.options.readOnly = readOnly;
         this.hideAllFloatTools();
@@ -333,6 +334,11 @@ export class Muya {
         return this.editor.history.getHistory();
     }
 
+    /** Opaque identity of the committed position. Survives live undo/redo and tab transfers, not serialization. */
+    getHistoryPosition(): object {
+        return this.editor.history.getPosition();
+    }
+
     setHistory(history: ReturnType<Muya['getHistory']>) {
         this.editor.history.setHistory(history);
     }
@@ -381,7 +387,8 @@ export class Muya {
 
     /**
      * Replace the document as one undo step, preserving existing history.
-     * No-op when the content is unchanged.
+     * No-op for equal trees unless the host sets `recordEquivalent` for a
+     * source-only change whose literal text it tracks by history position.
      *
      * `recordSelection` is the selection restored by undo. Omit it to use the
      * live selection, or pass the saved WYSIWYG selection when focus has moved
@@ -389,15 +396,20 @@ export class Muya {
      *
      * @returns Whether an undo boundary was recorded.
      */
-    replaceContent(content: TState[] | string, recordSelection?: Nullable<TSelectionState>): boolean {
+    replaceContent(
+        content: TState[] | string,
+        recordSelection?: Nullable<TSelectionState>,
+        options?: { recordEquivalent?: boolean },
+    ): boolean {
         this.editor.transactions.assertStandalone();
         this.flush();
         const { jsonState } = this.editor;
-        const op = jsonState.buildReplaceOp(content);
+        const op = jsonState.buildReplaceOp(content, options?.recordEquivalent);
 
         if (op === null)
             return false;
 
+        this.editor.cancelCompositionReplacement();
         const selection = this.editor.selection.getSelectionState();
         const boundarySelection = recordSelection !== undefined ? recordSelection : selection;
         this.runDocumentUpdate(() => {
@@ -418,6 +430,8 @@ export class Muya {
         if (typeof options.readOnly === 'boolean')
             this.setReadOnly(options.readOnly);
         Object.assign(this.options, options);
+        if (!forceRender && options.groupParagraphs === false)
+            this.editor.scrollPage?.ungroupIfDisabled();
         this.editor.inlineEngine.invalidateChangedFeatures();
 
         if ('spellcheckEnabled' in options)
@@ -452,6 +466,7 @@ export class Muya {
     private _prepareDocumentRebuild() {
         this.editor.transactions.assertStandalone();
         this.flush();
+        this.editor.cancelCompositionReplacement();
     }
 
     private _forceRender() {

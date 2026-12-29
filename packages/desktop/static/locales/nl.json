@@ -1,4 +1,26 @@
 {
+  "updates": {
+    "check": "Zoeken naar updates",
+    "whatsNew": "Wat is er nieuw",
+    "highlights": "Zoek via Help naar GitHub-releases voor de geïnstalleerde en draagbare versie.\n\nmdRE controleert de handtekening en vraagt naar niet-opgeslagen werk. Beheer updates via Over mdRE.",
+    "automatic": "Automatisch downloaden en bij afsluiten installeren",
+    "notify": "Automatisch op GitHub naar updates zoeken",
+    "checking": "GitHub controleren…",
+    "current": "Geen updates beschikbaar.",
+    "available": "v{version} is beschikbaar.",
+    "manual": "Download v{version} van GitHub.",
+    "downloading": "v{version} downloaden · {progress}%",
+    "ready": "Herstart om v{version} te installeren.",
+    "onExit": "v{version} wordt bij afsluiten geïnstalleerd.",
+    "invalid": "Controle mislukt. Installatie geblokkeerd.",
+    "error": "Update mislukt. Controleer netwerk en maprechten.",
+    "failed": "Vorige update onvolledig. Controleer geopende bestanden en schrijfrechten.",
+    "busy": "Wacht tot alle exports en uploads klaar zijn.",
+    "restart": "Herstarten en bijwerken",
+    "later": "Later",
+    "download": "Update downloaden",
+    "releases": "Releases openen"
+  },
   "menu": {
     "counter": {
       "words": "Woorden",

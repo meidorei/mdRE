@@ -1,10 +1,13 @@
 import type { RouteRecordRaw } from 'vue-router'
 import App from '@/pages/app.vue'
-import Preference from '@/pages/preference.vue'
-import CategoryPage from '@/prefComponents/categoryPage.vue'
-import Markdown from '@/prefComponents/markdown/index.vue'
-import Keybindings from '@/prefComponents/keybindings/index.vue'
 import { preferenceCategories } from '@/prefComponents/categories'
+
+// Only settings windows need the preferences views. Vue Router resolves the
+// initial category before it reports that the route is ready.
+const Preference = () => import('@/pages/preference.vue')
+const CategoryPage = () => import('@/prefComponents/categoryPage.vue')
+const Markdown = () => import('@/prefComponents/markdown/index.vue')
+const Keybindings = () => import('@/prefComponents/keybindings/index.vue')
 
 const parseSettingsPage = (type: string | null | undefined): string => {
   const category = type?.split('/')[1]

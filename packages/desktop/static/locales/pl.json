@@ -1,4 +1,26 @@
 {
+  "updates": {
+    "check": "Sprawdź aktualizacje",
+    "whatsNew": "Co nowego",
+    "highlights": "W menu Pomoc sprawdzisz wydania na GitHubie w wersji zainstalowanej i przenośnej.\n\nPrzed aktualizacją mdRE sprawdza podpis i pyta o niezapisane dokumenty. Ustawienia znajdziesz w sekcji O mdRE.",
+    "automatic": "Pobieraj automatycznie i instaluj przy zamykaniu",
+    "notify": "Automatycznie sprawdzaj aktualizacje na GitHubie",
+    "checking": "Sprawdzanie wydań…",
+    "current": "Brak aktualizacji.",
+    "available": "Dostępna wersja v{version}.",
+    "manual": "Pobierz v{version} z GitHuba.",
+    "downloading": "Pobieranie v{version} · {progress}%",
+    "ready": "Uruchom ponownie, aby zainstalować v{version}.",
+    "onExit": "Wersja v{version} zostanie zainstalowana przy zamknięciu.",
+    "invalid": "Błąd weryfikacji. Instalacja zablokowana.",
+    "error": "Błąd aktualizacji. Sprawdź sieć i uprawnienia.",
+    "failed": "Nieukończona aktualizacja. Sprawdź blokady plików i uprawnienia zapisu.",
+    "busy": "Poczekaj na zakończenie eksportu i wysyłania.",
+    "restart": "Uruchom ponownie i zaktualizuj",
+    "later": "Później",
+    "download": "Pobierz",
+    "releases": "Zobacz wydania"
+  },
   "menu": {
     "counter": {
       "words": "Słowa",

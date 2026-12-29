@@ -66,6 +66,37 @@ describe('useEditorStore LISTEN_FOR_CONTENT_CHANGE — source-mode dirty trackin
   })
 
   it.each([
+    ['source', '\n', '\n'],
+    ['source', '\n\n', '\n'],
+    ['source', '', ''],
+    ['rendered', '\n', ''],
+    ['history', '\n', '\n'],
+    ['history', '  \n\n', '  \n\n']
+  ] as const)('distinguishes %s content %j under the single-newline policy', (origin, markdown, expected) => {
+    const store = useEditorStore()
+    const tab = makeSavedTab(store)
+    tab.trimTrailingNewline = 1
+    tab.markdown = '\n'
+    store.LISTEN_FOR_CONTENT_CHANGE({ id: tab.id, markdown, origin })
+    expect(tab.markdown).toBe(expected)
+    expect(tab.isSaved).toBe(expected === '\n')
+  })
+
+  it.each([
+    [0, 'Body\n'],
+    [1, 'Body'],
+    [1, '\n\n']
+  ] as const)('keeps the exact text on a source flush after a reload changed the policy to %i', (policy, markdown) => {
+    const store = useEditorStore()
+    const tab = makeSavedTab(store)
+    tab.trimTrailingNewline = policy
+    tab.markdown = markdown
+    store.LISTEN_FOR_CONTENT_CHANGE({ id: tab.id, markdown, origin: 'source' })
+    expect(tab.markdown).toBe(markdown)
+    expect(tab.isSaved).toBe(true)
+  })
+
+  it.each([
     [0, '\r\n\n\r', ''],
     [1, '\r\n\n\r', '\n'],
     [1, '\r\n', '\r\n'],

@@ -1,8 +1,8 @@
-// Read the two measurement files produced by bench.ts and search.ts.
+// Supply bench and search measurements, or startup.json from bench.ts --startup-only.
 // Refuse partial runs instead of accidentally comparing unlike samples.
 import { strict as assert } from 'node:assert'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import type { Measurement } from './bench'
 import type { Row } from './search'
 
@@ -49,25 +49,25 @@ function checkPairs<T extends { edition: string; round: number }>(rows: T[], lab
   return rounds
 }
 
-const [benchFile, searchFile] = process.argv.slice(2)
-assert(benchFile && searchFile, 'Supply measurements.json from bench and UI search')
+const [benchFile, searchFile, ...extra] = process.argv.slice(2)
+assert(benchFile && !extra.length, 'Supply startup.json or both bench and UI search measurements')
+const startupOnly = basename(benchFile) === 'startup.json'
+assert(startupOnly ? !searchFile : searchFile, 'Do not mix startup probes with desktop measurements')
 const bench: Measurement[] = JSON.parse(readFileSync(benchFile, 'utf8'))
-const searches: Row[] = JSON.parse(readFileSync(searchFile, 'utf8'))
 const baseline = bench[0]?.edition === 'baseline' ? 'baseline' : 'electron'
 const rounds = checkPairs(bench, ['fresh', 'repeat'], row => row.launch)
-const modes = ['quick', 'sidebar']
-const queries = ['some', 'none', 'limited', 'replaced']
-const searchRounds = checkPairs(searches, modes.flatMap(mode => queries.map(q => mode + '-' + q)), row => row.mode + '-' + row.query)
-// Legacy Electron measurements have no companion file. Same-host runs
-// must name the same two releases in both sets of measurements.
+
+// Older Electron pairs have no companion files. For new recordings the
+// program hashes must agree between the UI search and editor workloads.
 const readPrograms = (file: string) => {
-  const hashes = JSON.parse(readFileSync(join(dirname(file), 'programs.json'), 'utf8'))
-  assert.deepEqual(Object.keys(hashes).sort(), ['baseline', 'tauri'])
-  for (const key of ['baseline', 'tauri']) assert.match(hashes[key], /^[a-f0-9]{64}$/)
+  const path = join(dirname(file), 'programs.json')
+  if (!startupOnly && baseline === 'electron' && !existsSync(path)) return
+  const hashes = JSON.parse(readFileSync(path, 'utf8'))
+  assert.deepEqual(Object.keys(hashes).sort(), [baseline, 'tauri'])
+  for (const key of [baseline, 'tauri']) assert.match(hashes[key], /^[a-f0-9]{64}$/)
   return hashes
 }
-const programs = baseline === 'baseline' ? readPrograms(benchFile) : undefined
-if (programs) assert.deepEqual(readPrograms(searchFile), programs, 'Bench and search builds differ')
+const programs = readPrograms(benchFile)
 const metrics: Record<string, ReturnType<typeof compare>> = {}
 const desktop = (name: string, values: (row: Measurement) => number[], statistic: Statistic = 'median') => {
   metrics[name] = compare(bench, values, statistic)
@@ -79,54 +79,87 @@ for (const row of bench) assert.equal(row.values.refreshHz, refreshHz)
 for (const state of ['all', 'fresh', 'repeat']) {
   desktop('startup-' + state, row => state === 'all' || row.launch === state ? [row.values.startupMs] : [])
 }
-for (const key of ['processes', 'workingSet', 'privateWorkingSet', 'privateBytes', 'multiWorkingSet',
-  'multiPrivateWorkingSet', 'longPrivateWorkingSet', 'openPlainMs', 'openTablesMs', 'open10kMs',
-  'saveMs', 'save10kMs']) {
-  const repeatOnly = !['processes', 'workingSet', 'privateWorkingSet', 'privateBytes'].includes(key)
-  const divisor = /WorkingSet|workingSet|Bytes/.test(key) ? 1024 ** 2 : 1
-  desktop(key, row => repeatOnly && row.launch === 'fresh' ? [] : [row.values[key] / divisor])
-}
 
-const repetitions = {
-  switchPlain: 10, switchTables: 10, filesFirst: 5, filesAll: 5, textFirst: 5, textAll: 5,
-  input: 27, inputDispatch: 27, input10k: 12, input10kDispatch: 12, frames: 120
-}
-for (const [key, count] of Object.entries(repetitions)) {
-  desktop(key, row => {
-    if (row.launch === 'fresh') return []
-    assert.equal(row.events[key].length, count, 'Unexpected event count for ' + key)
-    return row.events[key]
-  }, /^(input|frames)/.test(key) ? 'p95' : 'median')
-}
-
-// Each round has the same number of frames. Add integer counts before
-// division so two equal totals cannot differ by a floating-point rounding bit.
-const frameRates = (counts: number[]) => ({
-  ...summarize(counts.map(count => count * 100 / repetitions.frames)),
-  mean: counts.reduce((sum, count) => sum + count, 0) * 100 / (counts.length * repetitions.frames)
-})
-const doubleFrame = 2000 / refreshHz
-for (const [key, threshold] of Object.entries({
-  longFramesPercent: doubleFrame,
-  overTwoRoundedFramesPercent: Math.ceil(doubleFrame * 10) / 10 + 1e-6,
-  over33msPercent: 33.34
-})) {
-  metrics[key] = compare(bench, row => {
-    if (row.launch === 'fresh') return []
-    const count = row.events.frames.filter(ms => ms > threshold).length
-    assert.equal(row.values[key], count * 100 / repetitions.frames, 'Inconsistent frame rate for ' + key)
-    return [count]
-  }, 'mean', frameRates)
-}
-
-for (const row of searches) {
-  const cap = row.mode === 'quick' ? 30 : 100
-  assert.equal(row.count, row.query === 'limited' ? cap : row.query === 'none' ? 0 : 8)
-}
-for (const mode of modes) {
-  for (const query of [...queries, 'all']) {
-    metrics[mode + '-' + query] = compare(searches, row =>
-      row.mode === mode && (query === 'all' || row.query === query) ? [row.elapsed] : [], 'median')
+if (startupOnly) {
+  for (const { edition, values: v, events } of bench) {
+    assert.deepEqual(events, {})
+    assert(v.clockInterval >= 0 && Number.isFinite(v.clockInterval))
+    assert([0, 1].includes(v.visible) && [0, 1].includes(v.focused))
+    assert(v.responseStart >= 0 && v.responseStart <= v.responseEnd && v.responseEnd <= v.domReady)
+    assert(v.domReady <= v.navigationToEditable && v.navigationToEditable <= v.startupMs)
+    if (edition !== 'electron')
+      assert(v.bootStart > 0 && v.bootEnd >= v.bootStart && v.bootEnd <= v.navigationToEditable)
   }
+  for (const state of ['fresh', 'repeat']) {
+    const phase = (name: string, read: (v: Measurement['values']) => number) => {
+      desktop(name + '-' + state, row => row.launch === state ? [read(row.values)] : [])
+    }
+    phase('launchToNavigation', v => v.startupMs - v.navigationToEditable)
+    phase('responseStart', v => v.responseStart)
+    phase('domReady', v => v.domReady)
+    phase('domToEditable', v => v.navigationToEditable - v.domReady)
+    phase('navigationToEditable', v => v.navigationToEditable)
+    if (baseline === 'baseline') phase('desktopBoot', v => v.bootEnd - v.bootStart)
+  }
+  const focused = bench.filter(row => row.values.focused).length
+  const visible = bench.filter(row => row.values.visible).length
+  const clockInterval = summarize(bench.map(row => row.values.clockInterval))
+  console.log(JSON.stringify({ rounds, refreshHz, programs, focused, visible, clockInterval, metrics }, null, 2))
+} else {
+  const searches: Row[] = JSON.parse(readFileSync(searchFile, 'utf8'))
+  const modes = ['quick', 'sidebar']
+  const queries = ['some', 'none', 'limited', 'replaced']
+  const searchRounds = checkPairs(searches, modes.flatMap(mode => queries.map(q => mode + '-' + q)), row => row.mode + '-' + row.query)
+  assert.deepEqual(readPrograms(searchFile), programs, 'Bench and search builds differ')
+  for (const key of ['processes', 'workingSet', 'privateWorkingSet', 'privateBytes', 'multiWorkingSet',
+    'multiPrivateWorkingSet', 'longPrivateWorkingSet', 'openPlainMs', 'openTablesMs', 'open10kMs',
+    'saveMs', 'save10kMs']) {
+    const repeatOnly = !['processes', 'workingSet', 'privateWorkingSet', 'privateBytes'].includes(key)
+    const divisor = /WorkingSet|workingSet|Bytes/.test(key) ? 1024 ** 2 : 1
+    desktop(key, row => repeatOnly && row.launch === 'fresh' ? [] : [row.values[key] / divisor])
+  }
+
+  const repetitions = {
+    switchPlain: 10, switchTables: 10, filesFirst: 5, filesAll: 5, textFirst: 5, textAll: 5,
+    input: 27, inputDispatch: 27, input10k: 12, input10kDispatch: 12, frames: 120
+  }
+  for (const [key, count] of Object.entries(repetitions)) {
+    desktop(key, row => {
+      if (row.launch === 'fresh') return []
+      assert.equal(row.events[key].length, count, 'Unexpected event count for ' + key)
+      return row.events[key]
+    }, /^(input|frames)/.test(key) ? 'p95' : 'median')
+  }
+
+  // Each round has the same number of frames. Add integer counts before
+  // division so two equal totals cannot differ by a floating-point rounding bit.
+  const frameRates = (counts: number[]) => ({
+    ...summarize(counts.map(count => count * 100 / repetitions.frames)),
+    mean: counts.reduce((sum, count) => sum + count, 0) * 100 / (counts.length * repetitions.frames)
+  })
+  const doubleFrame = 2000 / refreshHz
+  for (const [key, threshold] of Object.entries({
+    longFramesPercent: doubleFrame,
+    overTwoRoundedFramesPercent: Math.ceil(doubleFrame * 10) / 10 + 1e-6,
+    over33msPercent: 33.34
+  })) {
+    metrics[key] = compare(bench, row => {
+      if (row.launch === 'fresh') return []
+      const count = row.events.frames.filter(ms => ms > threshold).length
+      assert.equal(row.values[key], count * 100 / repetitions.frames, 'Inconsistent frame rate for ' + key)
+      return [count]
+    }, 'mean', frameRates)
+  }
+
+  for (const row of searches) {
+    const cap = row.mode === 'quick' ? 30 : 100
+    assert.equal(row.count, row.query === 'limited' ? cap : row.query === 'none' ? 0 : 8)
+  }
+  for (const mode of modes) {
+    for (const query of [...queries, 'all']) {
+      metrics[mode + '-' + query] = compare(searches, row =>
+        row.mode === mode && (query === 'all' || row.query === query) ? [row.elapsed] : [], 'median')
+    }
+  }
+  console.log(JSON.stringify({ rounds, searchRounds, refreshHz, programs, metrics }, null, 2))
 }
-console.log(JSON.stringify({ rounds, searchRounds, refreshHz, programs, metrics }, null, 2))

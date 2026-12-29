@@ -1,6 +1,7 @@
 import type Content from '../block/base/content';
 import type Parent from '../block/base/parent';
 import type { Muya } from '../muya';
+import type { IResolvedTextSelection } from '../selection/types';
 import type { Nullable } from '../types';
 import type { IClipboardPayload } from './copyData';
 import Format from '../block/base/format';
@@ -45,6 +46,17 @@ export function crossBlockReplacement(inputType: string, data: Nullable<string>)
         default:
             return null;
     }
+}
+
+// JSONState shares untouched subtrees between revisions. Checking just the
+// covered top-level blocks also catches task and table edits with identical
+// text, without concatenating every paragraph in a large selection.
+function selectedBlocks(muya: Muya, { anchor, focus }: IResolvedTextSelection) {
+    const a = anchor.path[0];
+    const b = focus.path[0];
+    if (typeof a !== 'number' || typeof b !== 'number')
+        return [];
+    return muya.editor.transactions.candidateState.slice(Math.min(a, b), Math.max(a, b) + 1);
 }
 
 class Clipboard {
@@ -128,8 +140,8 @@ class Clipboard {
                 return;
             }
 
-            const { isSelectionInSameBlock } = this.selection.getTextSelection() ?? {};
-            if (isSelectionInSameBlock)
+            const selection = this.selection.getTextSelection();
+            if (selection?.isSelectionInSameBlock)
                 return;
 
             if (!shouldCrossBlockCut(key, metaKey, event.ctrlKey))
@@ -146,10 +158,15 @@ class Clipboard {
                 return;
             }
 
-            if (key === 'Backspace' || key === 'Delete')
+            if (key === 'Backspace' || key === 'Delete') {
                 event.preventDefault();
-
-            this.cutHandler();
+                this.cutHandler();
+            }
+            // A printable key may start an IME session or produce no text.
+            // Wait for beforeinput to cut and insert in a single transaction.
+            else if (!selection || !('onbeforeinput' in this.muya.domNode)) {
+                this.cutHandler();
+            }
         };
 
         const beforeInputHandler = (event: Event) => {
@@ -251,7 +268,7 @@ class Clipboard {
 
     // Read explicitly: Chromium no longer dispatches paste for execCommand('paste').
     async pasteAsPlainText(): Promise<void> {
-        const isCurrent = this._captureReadTarget();
+        const isCurrent = this.captureReadTarget();
         if (!isCurrent)
             return;
         const text = await this._readClipboardText();
@@ -259,8 +276,7 @@ class Clipboard {
             await pastePlainText(this, text);
     }
 
-    private _captureReadTarget() {
-        const selection = this.selection.getTextSelection();
+    captureReadTarget(selection = this.selection.getTextSelection()) {
         if (!selection)
             return;
         const { anchor, focus, isSelectionInSameBlock } = selection;
@@ -270,20 +286,25 @@ class Clipboard {
         if (isSelectionInSameBlock)
             return this.captureTextTarget(anchor.block, documentGeneration);
 
-        // A cross-block paste cuts the range before inserting the clipboard
-        // data. Check the intervening text as well as both endpoints first.
+        // Commit earlier input before capturing the nodes the paste can replace.
+        this.muya.flush();
+        const blocks = selectedBlocks(this.muya, selection);
+        if (!blocks.length)
+            return;
         const anchorText = anchor.block.text;
         const focusText = focus.block.text;
-        const selected = this.selection.getSelectedText();
         return () => {
             if (!this.isCurrentTarget(anchor.block, documentGeneration) || !this.isCurrentTarget(focus.block, documentGeneration)
                 || anchor.block.text !== anchorText || focus.block.text !== focusText) {
                 return false;
             }
             const current = this.selection.getTextSelection();
-            return current?.anchor.block === anchor.block && current.anchor.offset === anchor.offset
-                && current.focus.block === focus.block && current.focus.offset === focus.offset
-                && this.selection.getSelectedText() === selected;
+            if (current?.anchor.block !== anchor.block || current.anchor.offset !== anchor.offset
+                || current.focus.block !== focus.block || current.focus.offset !== focus.offset) {
+                return false;
+            }
+            const next = selectedBlocks(this.muya, current);
+            return next.length === blocks.length && next.every((block, i) => block === blocks[i]);
         };
     }
 

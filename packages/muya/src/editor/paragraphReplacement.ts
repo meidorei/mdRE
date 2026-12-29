@@ -5,6 +5,7 @@ import type { TSelectionState } from '../selection/types';
 import type { IAtxHeadingState, TState } from '../state/types';
 import type { Nullable } from '../types';
 import { isFoldableHeading } from '../block/commonMark/atxHeading/foldSection';
+import { topLevelNodes } from '../block/scrollPage/paragraphGroups';
 import { CLASS_NAMES } from '../config';
 import { isPlainTextSpan } from '../inline/renderer/text';
 
@@ -79,14 +80,13 @@ function selectionTouches(selection: Nullable<TSelectionState>, index: number): 
 export function findParagraphReplacement(page: ScrollPage, state: TState[], selection: Nullable<TSelectionState>) {
     if (state.length < 2 || state.length !== page.children.length)
         return;
-    let node = page.domNode!.firstChild;
+    const nodes = topLevelNodes(page.domNode!);
     let block = page.children.head;
     let replacement: { target: Content; text: string } | undefined;
     for (let i = 0; i < state.length; i++, block = block.next) {
         const next = state[i];
-        if (!block?.isParent() || block.parent !== page || !node || node !== block.domNode)
+        if (!block?.isParent() || block.parent !== page || !block.domNode || nodes.next().value !== block.domNode)
             return;
-        node = node.nextSibling;
         if (next.name === 'atx-heading') {
             if (selectionTouches(selection, i) || !unchangedHeading(block, next))
                 return;
@@ -103,6 +103,6 @@ export function findParagraphReplacement(page: ScrollPage, state: TState[], sele
             replacement = { target: content, text: next.text };
         }
     }
-    if (!block && !node)
+    if (!block && nodes.next().done)
         return replacement;
 }

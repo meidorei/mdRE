@@ -1,4 +1,26 @@
 {
+  "updates": {
+    "check": "Buscar actualizaciones",
+    "whatsNew": "Novedades",
+    "highlights": "Busca versiones en GitHub desde Ayuda, tanto en la edición instalada como en la portátil.\n\nmdRE verifica la firma y pregunta por los cambios sin guardar. Configura las actualizaciones en Acerca de mdRE.",
+    "automatic": "Descargar automáticamente e instalar al salir",
+    "notify": "Buscar actualizaciones en GitHub automáticamente",
+    "checking": "Consultando GitHub…",
+    "current": "No hay actualizaciones disponibles.",
+    "available": "v{version} está disponible para descargar.",
+    "manual": "Descarga v{version} en GitHub.",
+    "downloading": "Descargando v{version} · {progress}%",
+    "ready": "Reinicia para instalar v{version}.",
+    "onExit": "v{version} se instalará al salir.",
+    "invalid": "Falló la verificación. Instalación bloqueada.",
+    "error": "No se pudo actualizar. Revisa la red y los permisos.",
+    "failed": "Actualización incompleta. Revisa los archivos bloqueados y los permisos de escritura.",
+    "busy": "Espera a que terminen las exportaciones y las subidas.",
+    "restart": "Reiniciar y actualizar",
+    "later": "Más tarde",
+    "download": "Descargar",
+    "releases": "Ver versiones"
+  },
   "menu": {
     "counter": {
       "words": "Palabras",

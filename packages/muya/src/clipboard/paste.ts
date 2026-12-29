@@ -2,6 +2,7 @@ import type Content from '../block/base/content';
 import type Parent from '../block/base/parent';
 import type TreeNode from '../block/base/treeNode';
 import type { Muya } from '../muya';
+import type { IResolvedTextSelection } from '../selection/types';
 import type { TState } from '../state/types';
 import type { Nullable } from '../types';
 import type { IClipboardImage } from './image';
@@ -10,6 +11,7 @@ import CodeBlockContent from '../block/content/codeBlockContent';
 import LangInputContent from '../block/content/langInputContent';
 import { ScrollPage } from '../block/scrollPage';
 import { parseInline } from '../inline/parser/lexer';
+import { SelectionDirection } from '../selection/types';
 import { atxHeadingBody, splitAtxHeading } from '../state/headings';
 import HtmlToMarkdown from '../state/htmlToMarkdown';
 import { MarkdownToState } from '../state/markdownToState';
@@ -18,7 +20,7 @@ import { getClipboardImageFile, getCopyTextType, isHttpUrl, isStandaloneTableHtm
 import { pasteClipboardImage, readClipboardImage } from './image';
 import { hasMarkdownSource } from './markdownSource';
 import { mergePasteIntoHeading } from './mergePasteIntoHeading';
-import { insertImageSrc, replaceImageAt, resolveImageSrc } from './pasteImage';
+import { insertImageSrc, insertImageText, replaceImageAt, resolveImageSrc } from './pasteImage';
 import { getUrlPaste, pasteUrl } from './pasteUrl';
 import { PasteType } from './types';
 
@@ -116,11 +118,18 @@ function canPlainUrlFallbackAutoLink(
 
 function shouldPreserveBareUrlLinkForPaste(
     text: string,
-    content: string,
-    start: { offset: number },
-    end: { offset: number },
+    selection: IResolvedTextSelection,
 ): boolean {
-    return isSinglePlainUrl(text) && !canPlainUrlFallbackAutoLink(text, content, start, end);
+    if (!isSinglePlainUrl(text))
+        return false;
+    const { anchor, focus, direction, isSelectionInSameBlock } = selection;
+    if (isSelectionInSameBlock) {
+        const cursor = anchor.block.getCursor();
+        return !!cursor && !canPlainUrlFallbackAutoLink(text, anchor.block.text, cursor.start, cursor.end);
+    }
+    const [start, end] = direction === SelectionDirection.FORWARD ? [anchor, focus] : [focus, anchor];
+    const content = start.block.text.slice(0, start.offset) + end.block.text.slice(end.offset);
+    return !canPlainUrlFallbackAutoLink(text, content, start, start);
 }
 
 function seatCursorAtSeam(last: Nullable<Parent>, offset: number): void {
@@ -340,13 +349,13 @@ function applyParsedPaste(
     clipboard: Clipboard,
     ctx: IPasteContext,
     markdown: string,
-): void {
+): boolean {
     const { muya } = clipboard;
     const { anchorBlock, start, end, content } = ctx;
 
     // Literal plain-text insertion handles whitespace that block parsing would discard.
     if (markdown.trim().length === 0)
-        return;
+        return false;
 
     const states = new MarkdownToState({
         ...muya.options,
@@ -354,7 +363,7 @@ function applyParsedPaste(
     }).generate(markdown);
 
     if (states.length === 0)
-        return;
+        return false;
 
     const head = content.substring(0, start.offset);
     const tail = content.substring(end.offset);
@@ -368,13 +377,13 @@ function applyParsedPaste(
     if (remaining !== states) {
         finishPaste(muya, ctx, remaining, tail);
 
-        return;
+        return true;
     }
 
     const listTarget = getListPasteTarget(ctx, states[0]);
     if (listTarget) {
         mergeListPaste(clipboard, states, head, tail, listTarget);
-        return;
+        return true;
     }
 
     let mergeText = inlineMergeText(states[0], head.length > 0);
@@ -392,6 +401,7 @@ function applyParsedPaste(
         pasteInlineMerge(muya, ctx, states, mergeText, head, tail);
     else
         pasteNewline(muya, ctx, states, head, tail);
+    return true;
 }
 
 function applyLiteralPaste(
@@ -516,7 +526,7 @@ function applyNormalizedPaste(
     text: string,
     html: string,
     pasteType: PasteType,
-): void {
+): boolean {
     const { bulletListMarker } = clipboard.muya.options;
     const copyType = getCopyTextType(html, text, pasteType);
 
@@ -546,10 +556,12 @@ function applyNormalizedPaste(
 
         const isPlainInlineSpaces = /^ +$/.test(text);
 
+        if (!markdown && !isPlainInlineSpaces)
+            return false;
         if (isLiteralAnchor || isPlainInlineSpaces)
             applyLiteralPaste(clipboard, ctx, isPlainInlineSpaces ? text : markdown);
         else
-            applyParsedPaste(clipboard, ctx, markdown);
+            return applyParsedPaste(clipboard, ctx, markdown);
     }
     else if (pasteType === PasteType.PASTE_AS_PLAIN_TEXT) {
         applyPlainTextBlockHtml(clipboard, ctx, text);
@@ -557,13 +569,34 @@ function applyNormalizedPaste(
     else {
         applyHtmlBlockPaste(clipboard, ctx, text);
     }
+    return true;
+}
+
+// Keep the original range intact throughout async work. Cut and insert in the
+// same history entry, including when a cut replaces a language input with a
+// paragraph. An empty conversion must roll the cut back, too.
+function replaceSelectedRange(clipboard: Clipboard, insert: (block: Content) => boolean): void {
+    const emptyPaste = new Error('No paste target or content');
+    try {
+        clipboard.muya.transact(() => {
+            clipboard.cutHandler();
+            const block = clipboard.selection.getTextSelection()?.anchor.block;
+            if (!block?.getCursor() || !insert(block))
+                throw emptyPaste;
+        });
+    }
+    catch (error) {
+        if (error !== emptyPaste)
+            throw error;
+    }
 }
 
 async function applyTextPaste(
     clipboard: Clipboard,
-    anchorBlock: Content,
+    selection: IResolvedTextSelection,
     text: string,
     data: IPasteData,
+    isCurrent: () => boolean,
 ): Promise<void> {
     let { html } = data;
     const { pasteType } = data;
@@ -584,33 +617,32 @@ async function applyTextPaste(
     if (!html && isStandaloneTableHtml(text))
         html = text;
 
-    const cursorBeforeNormalize = anchorBlock.getCursor();
-    if (!cursorBeforeNormalize)
-        return;
-    const isCurrent = clipboard.captureTextTarget(anchorBlock, data.documentGeneration, cursorBeforeNormalize);
-
     html = await normalizePastedHTML(html, {
         fetchLinkHtml: clipboard.muya.options.fetchLinkHtml,
         resolveLinkTitles: pasteType === PasteType.NORMAL,
-        preserveBareUrlLinks: hasClipboardHtml
-            && shouldPreserveBareUrlLinkForPaste(
-                text,
-                anchorBlock.text,
-                cursorBeforeNormalize.start,
-                cursorBeforeNormalize.end,
-            ),
+        preserveBareUrlLinks: hasClipboardHtml && shouldPreserveBareUrlLinkForPaste(text, selection),
     });
-    if (isCurrent())
-        clipboard.muya.transact(() => applyNormalizedPaste(clipboard, anchorBlock, text, html, pasteType));
+    if (!isCurrent())
+        return;
+    const insert = (block: Content) => applyNormalizedPaste(clipboard, block, text, html, pasteType);
+    if (selection.isSelectionInSameBlock)
+        clipboard.muya.transact(() => insert(selection.anchor.block));
+    else
+        replaceSelectedRange(clipboard, insert);
 }
 
 async function pasteInternalImageText(clipboard: Clipboard, data: IPasteData): Promise<void> {
-    if (clipboard.selection.getTextSelection()?.isSelectionInSameBlock === false)
-        clipboard.cutHandler();
-    // Cutting from a language input can replace its entire code block with a paragraph.
-    const textTarget = clipboard.selection.getTextSelection()?.anchor.block;
-    if (textTarget && clipboard.isCurrentTarget(textTarget, data.documentGeneration))
-        await applyTextPaste(clipboard, textTarget, data.text, { ...data, html: '' });
+    const selection = clipboard.selection.getTextSelection();
+    const isCurrent = clipboard.captureReadTarget(selection);
+    if (selection && isCurrent)
+        await applyTextPaste(clipboard, selection, data.text, { ...data, html: '' }, isCurrent);
+}
+
+async function pasteImageOverRange(clipboard: Clipboard, src: string, isCurrent: () => boolean): Promise<void> {
+    // A loading placeholder would itself discard the selected blocks.
+    const resolved = await clipboard.muya.options.imageAction?.({ src, alt: '', title: '' });
+    if (isCurrent())
+        replaceSelectedRange(clipboard, block => !!insertImageText(block, resolved || src));
 }
 
 async function pasteExternalData(clipboard: Clipboard, data: IPasteData, target: Content): Promise<void> {
@@ -639,15 +671,13 @@ async function pasteExternalData(clipboard: Clipboard, data: IPasteData, target:
     if (!anchorBlock || anchorBlock !== target || !clipboard.isCurrentTarget(anchorBlock, documentGeneration))
         return;
 
-    if (!isSelectionInSameBlock) {
-        clipboard.cutHandler();
-        await applyPaste(clipboard, data);
+    const isCurrent = clipboard.captureReadTarget(selection);
+    if (!isCurrent)
         return;
-    }
 
     // Normalize newlines before computing offsets or splitting lines.
     const text = data.text.replace(/\r\n?/g, '\n');
-    if (!imageFile && !clipboard.selection.image) {
+    if (isSelectionInSameBlock && !imageFile && !clipboard.selection.image) {
         const urlPaste = getUrlPaste(clipboard, anchorBlock, text, pasteType);
         if (urlPaste) {
             pasteUrl(clipboard, anchorBlock, urlPaste);
@@ -656,17 +686,20 @@ async function pasteExternalData(clipboard: Clipboard, data: IPasteData, target:
     }
 
     if (pasteType === PasteType.NORMAL) {
-        const isCurrent = clipboard.captureTextTarget(anchorBlock, documentGeneration);
         const src = await resolveImageSrc(clipboard, imageFile);
         if (!isCurrent())
             return;
         if (src !== null) {
-            await insertImageSrc(clipboard, anchorBlock, src);
+            if (isSelectionInSameBlock)
+                await insertImageSrc(clipboard, anchorBlock, src);
+            else
+                await pasteImageOverRange(clipboard, src, isCurrent);
             return;
         }
     }
 
-    await applyTextPaste(clipboard, anchorBlock, text, data);
+    if (text)
+        await applyTextPaste(clipboard, selection, text, data, isCurrent);
 }
 
 async function applyPaste(clipboard: Clipboard, data: IPasteData): Promise<void> {
@@ -691,7 +724,7 @@ async function applyPaste(clipboard: Clipboard, data: IPasteData): Promise<void>
 export function pasteSelection(
     clipboard: Clipboard,
     event: ClipboardEvent,
-    // DataTransfer is valid only during event dispatch; recursive paste calls reuse this snapshot.
+    // DataTransfer is valid only during event dispatch.
     rawText?: string,
     rawHtml?: string,
 ): Promise<void> {
