@@ -249,9 +249,15 @@ if ($LASTEXITCODE) { throw 'Diagnostic staging failed' }
 $probe = Join-Path $probeDist 'mdRE-Tauri-win-x64/mdre.exe'
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe search 8
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe open 8
+node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe save 32
+node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe save 8 16
 ```
 
 [探针](../test/parity/hostTimings.ts)只为隔离子进程启用计时，按每窗 16 次请求估计两端时钟的偏移区间。Rust 通过标准错误输出固定阶段、数字查询标识和相对时间。每窗记录时钟不确定度，跨进程间隔在误差内可为负。目录查询逐次核对可见结果和取消事件。文档打开核对正文、段落数和列表项数。布局与样式的累计耗时可与挂载等阶段重叠。每组保留 `timings.json`，诊断程序不用于打包或迁移评分。
+
+`save` 沿用 `item-fences --save` 的四份万段文档和轮换顺序。在每个窗口逐次确认保存前最后一个检查点和保存请求都落在对应的页面计时区间。记录从请求到 Rust 入口、解码和获取会话、更新会话、返回页面的耗时。另对保存中的准备、原子写入、更新元数据和回执分段。计时只覆盖调用边界，不能把整个检查点往返当成写盘时间。
+
+`save 32` 使用 32 个独立窗口，每份文档保存一次。`save 8 16` 使用 8 个窗口，每份文档保存 16 次，首次保存后保持光标位置，每增加一个字符就再保存。每次校验编辑器、保存回执和文件字节。最后依次关闭、重开各个标签，检查累积修改和代码块。连续保存用于排查偶发延迟，汇总时与每份文档只存一次的记录分开。
 
 要复测新窗口和已输入过表情的窗口，用普通程序运行 `node node_modules/tsx/dist/cli.mjs test/parity/inputTimings.ts $results $windows 8 1000`，再把最后一项改为 `10000`。每窗重复同一序列四次，逐次按 `Ctrl+S`，核对保存事件与磁盘字节，最后关闭并重新打开。每窗写入同一份 `timings.json`。其中 `markers` 依次为 `beforeinput` 捕获与冒泡、`input` 捕获、处理后的微任务、字体就绪和两次帧回调。时间戳与帧、定时器、焦点、字体和保存事件使用同一页面时钟。外部调用只记录时长。按窗口配对比较时须取同一序列位置。这项诊断使用文本插入，不覆盖真实输入法候选。
 

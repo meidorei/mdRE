@@ -113,6 +113,8 @@ impl Host {
         save_as: bool,
         allow_read_only: bool,
     ) -> Result<Option<Value>> {
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark("save", "begin");
         let _serial = lock(&self.saves);
         let label = window.label();
         let capture = self.session().editor(label)?.document(doc_id)?.clone();
@@ -178,12 +180,18 @@ impl Host {
         {
             return Err("Document changed before save".into());
         }
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark("save", "write");
         atomic_write(&destination, &bytes, Some(&current)).map_err(|e| e.to_string())?;
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark("save", "written");
         let info = destination.metadata().map_err(|e| e.to_string())?;
         let baseline = Baseline::from_bytes(&bytes, &info);
         doc.mark_saved(&destination, baseline, &capture)?;
         let snapshot = doc.snapshot.clone();
         let unavailable = session.persist(label, false).is_err();
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark("save", "persisted");
         let result = json!({
             "status": "saved", "document": snapshot, "savedMarkdown": capture.body,
             "savedFormat": capture.snapshot.save_format, "metadataRevision": session.revision,

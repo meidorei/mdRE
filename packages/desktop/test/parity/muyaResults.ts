@@ -60,6 +60,7 @@ type SaveProbe = Record<typeof saveFields[number], number> & { focused: boolean;
 const checkSaving = (row: Row) => {
   const p = row.saving as SaveProbe
   assert(p && typeof p === 'object' && !Array.isArray(p), 'Missing save phases')
+  if ('controlAt' in p) duration(p.controlAt, 'controlAt')
   const time = duration(p.pageMs, 'pageMs')
   const total = savePhases.reduce((sum, key) => sum + duration(p[key], key), 0)
   assert(Math.abs(total - time) <= tolerance, 'Inconsistent save timeline')

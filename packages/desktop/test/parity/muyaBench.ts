@@ -342,7 +342,7 @@ export const observeInputs = async(page: Page) => {
   }
 }
 
-const exercise = async(page: Page, directory: string, example: Example, option?: '--events' | '--open' | '--save') => {
+export const exercise = async(page: Page, directory: string, example: Example, option?: '--events' | '--open' | '--save') => {
   const { size, label, items, paragraphs = Math.max(1, items) } = example
   const name = String(size) + '-' + label
   const file = join(directory, name + '.md')

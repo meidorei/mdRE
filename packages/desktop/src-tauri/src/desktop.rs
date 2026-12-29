@@ -438,7 +438,11 @@ impl Host {
                 let input = args.get_mut(0).ok_or("Missing checkpoint")?.take();
                 let closing = input["closeTransactionId"].as_str().map(str::to_owned);
                 let mut session = self.editing_session(label, Some(&input));
+                #[cfg(feature = "parity-tests")]
+                crate::test_timing::mark("checkpoint", "apply");
                 let result = session.checkpoint(label, input);
+                #[cfg(feature = "parity-tests")]
+                crate::test_timing::mark("checkpoint", "stored");
                 if let Some(transaction) = closing
                     && let Ok(editor) = session.editor_mut(label)
                     && editor.close_transaction.as_ref() == Some(&transaction)

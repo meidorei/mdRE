@@ -1,14 +1,15 @@
-// tsx test/parity/hostTimings.ts <external directory> <parity-tests.exe> search|open [windows]
+// tsx test/parity/hostTimings.ts <external directory> <parity-tests.exe> search|open|save [windows] [savesPerDocument]
 // Diagnostic only. These measurements never feed into the migration score.
 import { strict as assert } from 'node:assert'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
-import { settle, showBenchmarkTabs, state } from './editor'
-import { examples, fixture as documentFixture, observeOpening } from './muyaBench'
+import { openBenchmarkFile, settle, showBenchmarkTabs, state, until } from './editor'
+import { examples, exercise as exerciseDocument, fixture as documentFixture, observeOpening } from './muyaBench'
 import { sha256 } from './muyaComparison'
+import { measureSave } from './saveTimings'
 import { fixture as searchFixture, openSearch, run as search } from './search'
 import { markWindowsProfile, startPortable } from './webview'
 
@@ -56,15 +57,30 @@ const connect = async({ page, child }: Host) => {
   const low = Math.max(...anchors.map(({ ms }, i) => bounds[i][0] - ms)) - 0.1
   const high = Math.min(...anchors.map(({ ms }, i) => bounds[i][1] - ms)) + 0.1
   assert(low <= high, 'Clock intervals do not intersect')
-  const read = async(id: string, order: string[], extra: string[] = []) => {
-    const rows = await take(id, order.length + extra.length)
+  const align = (rows: typeof records, order: string[], extra: string[] = []) => {
     const result: Marks = Object.fromEntries(rows.map(({ stage, ms }) => [stage, ms + (low + high) / 2]))
     assert.deepEqual(Object.keys(result).sort(), [...order, ...extra].sort())
     ordered(result, order)
+    return result
+  }
+  const read = async(id: string, order: string[], extra: string[] = []) => {
+    const result = align(await take(id, order.length + extra.length), order, extra)
     records.splice(0, records.length)
     return result
   }
-  return { read, uncertaintyMs: (high - low) / 2 }
+  const readSave = async() => {
+    const order = ['entry', 'begin', 'write', 'written', 'persisted', 'reply']
+    const saveEvents = await take('save', order.length)
+    const save = align(saveEvents, order)
+    // The session also checkpoints on a timer. Its queue is serial. Only
+    // the last completed request before this save belongs to the shortcut.
+    const steps = ['entry', 'apply', 'stored', 'reply']
+    const last = records.filter(row => row.id === 'checkpoint' && row.ms <= saveEvents[0].ms).slice(-steps.length)
+    const checkpoint = align(last, steps)
+    records.splice(0, records.length)
+    return { checkpoint, save }
+  }
+  return { read, readSave, uncertaintyMs: (high - low) / 2 }
 }
 type Clock = Awaited<ReturnType<typeof connect>>
 
@@ -273,10 +289,97 @@ const openRows = async(page: Page, clock: Clock, directory: string, round: numbe
   return rows
 }
 
+const correlateSave = async(clock: Clock, row: Awaited<ReturnType<typeof measureSave>>) => {
+  const p = row.saving
+  assert(p)
+  const { checkpoint, save } = await clock.readSave()
+  const checkpointStart = p.controlAt + p.toCheckpointMs
+  const checkpointEnd = checkpointStart + p.checkpointMs
+  const request = checkpointEnd + p.toSaveMs
+  const receipt = request + p.receiptMs
+  const { uncertaintyMs } = clock
+  assert(checkpoint.entry >= checkpointStart - uncertaintyMs && checkpoint.reply <= checkpointEnd + uncertaintyMs,
+    'Checkpoint markers do not match the measured request')
+  assert(save.entry >= request - uncertaintyMs && save.reply <= receipt + uncertaintyMs,
+    'Save markers do not match the measured request')
+  assert(checkpoint.reply <= save.entry)
+  return {
+    saveMs: row.saveMs, page: p, checkpoint, save,
+    durations: {
+      checkpointIngressMs: checkpoint.entry - checkpointStart,
+      decodeAndLockMs: checkpoint.apply - checkpoint.entry,
+      applyMs: checkpoint.stored - checkpoint.apply,
+      checkpointFinishMs: checkpoint.reply - checkpoint.stored,
+      checkpointReturnMs: checkpointEnd - checkpoint.reply,
+      saveIngressMs: save.entry - request,
+      dispatchMs: save.begin - save.entry,
+      prepareMs: save.write - save.begin,
+      writeMs: save.written - save.write,
+      persistMs: save.persisted - save.written,
+      saveFinishMs: save.reply - save.persisted,
+      saveReturnMs: receipt - save.reply
+    }
+  }
+}
+
+const saveRows = async(page: Page, clock: Clock, directory: string, round: number, savesPerDocument: number) => {
+  await showBenchmarkTabs(page)
+  await delay(400)
+  const rows = []
+  const reopen = new Map<string, string>()
+  for (const sample of examples('item-fences', round)) {
+    const row = await exerciseDocument(page, directory, sample, '--save')
+    const { label } = sample
+    rows.push({ label, index: 0, sha256: row.sha256, ...await correlateSave(clock, row) })
+    if (savesPerDocument === 1) continue
+
+    // Keep typing at the caret from the first measured save. Never use a
+    // per-window delay to aim for or avoid a particular animation frame.
+    const file = join(directory, row.name + '.md')
+    let expected = readFileSync(file, 'utf8')
+    for (let index = 1; index < savesPerDocument; index++) {
+      const char = ['📝', '甲', 'a', '乙'][index % 4]
+      await page.keyboard.insertText(char)
+      expected = expected.replace('\n', char + '\n')
+      await page.waitForFunction(() => !!document.querySelector('.tabs-container li.active.unsaved'))
+      const before = await state(page)
+      assert(before.dirty && before.name === file && before.text === expected, 'Unexpected edit before repeated save')
+      const timing = await measureSave(page, expected, true)
+      const result = await correlateSave(clock, timing)
+      const after = await state(page)
+      assert(!after.dirty && after.name === file && after.text === expected, 'Stale editor after repeated save')
+      assert(readFileSync(file, 'utf8') === expected, 'Saved document does not contain every edit')
+      rows.push({ label, index, sha256: sha256(file), ...result })
+    }
+    reopen.set(file, expected)
+  }
+  // Keep other documents open so closing a tab never closes the last window.
+  for (const [file, text] of reopen) {
+    await openBenchmarkFile(page, file)
+    await until(page, 'select saved tab', s => s.name === file && !s.dirty && s.text === text)
+    await page.keyboard.press('Control+w')
+    await until(page, 'close saved tab', s => !s.tabs.includes(file))
+    await openBenchmarkFile(page, file)
+    await until(page, 'reopen all edits', s => s.name === file && !s.dirty && s.text === text)
+    await page.locator('.editor-component .mu-paragraph-content').first().waitFor()
+    assert.equal(await page.locator('.editor-component .mu-paragraph-content').first().innerText(), text.slice(0, text.indexOf('\n')))
+    assert.equal(await page.locator('.mu-editor li pre.mu-fenced-code').count(), 1)
+  }
+  return rows
+}
+
+const scenarios = {
+  open: openRows,
+  save: saveRows
+}
+
 const main = async() => {
-  const [output, exe, mode, repeats = '8', ...rest] = process.argv.slice(2)
+  const [output, exe, mode, repeats = '8', count, ...rest] = process.argv.slice(2)
   assert(isAbsolute(output) && isAbsolute(exe) && !rest.length)
-  assert(mode === 'search' || mode === 'open')
+  assert(mode === 'search' || mode === 'open' || mode === 'save')
+  assert(count === undefined || mode === 'save')
+  const savesPerDocument = Number(count ?? 1)
+  assert(Number.isSafeInteger(savesPerDocument) && savesPerDocument > 0)
   const local = relative(resolve('../..'), output)
   assert(isAbsolute(local) || local.startsWith('..' + sep))
   const rounds = Number(repeats)
@@ -286,14 +389,18 @@ const main = async() => {
   console.log(root)
   const project = join(root, 'project')
   const names = mode === 'search' ? searchFixture(project, 1000) : []
-  const report = { mode, rounds, sha256: sha256(exe), windows: [] as unknown[] }
+  const report = {
+    mode, rounds, savesPerDocument: mode === 'save' ? savesPerDocument : undefined,
+    sha256: sha256(exe), windows: [] as unknown[]
+  }
   process.env.MDRE_TEST_TIMINGS = '1'
   for (let round = 0; round < rounds; round++) {
     const profile = join(root, String(round))
     mkdirSync(profile)
     markWindowsProfile(profile)
     writeFileSync(join(profile, 'preferences.json'), JSON.stringify({
-      language: 'en', autoSave: false, openFolderInNewWindow: false, openFilesInNewWindow: false
+      language: mode === 'save' ? 'zh-CN' : 'en',
+      autoSave: false, openFolderInNewWindow: false, openFilesInNewWindow: false
     }))
     const host = await startPortable(exe, 'tauri', profile, mode === 'search' ? [project] : [])
     const { page } = host
@@ -301,8 +408,16 @@ const main = async() => {
     page.on('pageerror', e => errors.push(e.message))
     try {
       const clock = await connect(host)
+      if (mode === 'save') {
+        const screen = await page.context().newCDPSession(page)
+        await screen.send('Emulation.setDeviceMetricsOverride', {
+          width: 1200, height: 800, deviceScaleFactor: 1, mobile: false
+        })
+      }
       const viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])
-      const samples = mode === 'search' ? await searchRows(page, clock, names) : await openRows(page, clock, profile, round)
+      const samples = mode === 'search'
+        ? await searchRows(page, clock, names)
+        : await scenarios[mode](page, clock, profile, round, savesPerDocument)
       assert.deepEqual(errors, [])
       assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]), viewport)
       report.windows.push({ round, viewport, uncertaintyMs: clock.uncertaintyMs, samples })

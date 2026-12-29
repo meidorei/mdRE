@@ -100,6 +100,7 @@ export const measureSave = async(page: Page, expected: string, trace: boolean) =
       return Math.max(...points.slice(1).map((t, i) => t - points[i]))
     }
     const saving = {
+      controlAt: control,
       toCheckpointMs: checkpoint.start - control,
       checkpointMs: checkpoint.end - checkpoint.start,
       toSaveMs: requests[0] - checkpoint.end,
