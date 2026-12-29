@@ -88,24 +88,29 @@ test('quick open leaves arrows and the confirming Enter to the input method', as
     await input.pressSequentially('note')
     await expect(items).toHaveCount(2)
     await expect(items.first()).toHaveClass(/active/)
-    const arrowAccepted = await input.evaluate(node => {
-      const el = node as HTMLInputElement
-      el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
-      el.value = 'notezhong'
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'zhong', isComposing: true }))
-      return el.dispatchEvent(new KeyboardEvent('keydown', {
+    const session = await page.context().newCDPSession(page)
+    const compose = async(text: string): Promise<void> => {
+      await session.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+    }
+    try {
+      await compose('zhong')
+      await expect(input).toHaveValue('notezhong')
+      const arrowAccepted = await input.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', {
         key: 'ArrowDown', code: 'ArrowDown', bubbles: true, cancelable: true, isComposing: true
-      }))
-    })
-    expect(arrowAccepted).toBe(true)
-    await expect(items).toHaveCount(2)
-    await expect(items.first()).toHaveClass(/active/)
-    await input.evaluate(node => {
-      const el = node as HTMLInputElement
-      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }))
-      el.value = 'note中文'
-      el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中文' }))
-    })
+      })))
+      expect(arrowAccepted).toBe(true)
+      await expect(items).toHaveCount(2)
+      await expect(items.first()).toHaveClass(/active/)
+      await compose('')
+      await expect(input).toHaveValue('note')
+      await expect(items).toHaveCount(2)
+      await compose('zhongwen')
+      await expect(input).toHaveValue('notezhongwen')
+      await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+      await session.send('Input.insertText', { text: '中文' })
+    } finally {
+      await session.detach()
+    }
     await expect(input).toHaveValue('note中文')
     await expect(items).toHaveCount(1)
     await expect(items.first()).toContainText('note中文.md')
