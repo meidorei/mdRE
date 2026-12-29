@@ -1,6 +1,6 @@
 // Compare two Tauri releases on the same WebView2 runtime, without injecting
 // a profiler by default. Run on an idle desktop. All edits target generated files.
-// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [standard|lists|indent|quotes] [--events|--open]
+// tsx test/parity/muyaBench.ts <external directory> <before.exe> <after.exe> [rounds] [standard|lists|indent|quotes|loose|item-quotes] [--events|--open]
 import { strict as assert } from 'node:assert'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -77,12 +77,54 @@ const quotes: Example[] = [
   }
 ]
 
+const loose: Example[] = [
+  {
+    size: 10000, label: '项内分段', items: 1, paragraphs: 2,
+    replacement: '- 项目📝\n\n  补充说明\n  第二行'
+  },
+  {
+    size: 10000, label: '任务分段', items: 2, paragraphs: 3,
+    replacement: '- [x] 发布\n\n  说明📝\n- [ ] 复核', saved: '- [x] 发布\n\n  说明📝\n\n- [ ] 复核'
+  },
+  {
+    size: 10000, label: '嵌套项内分段', items: 3, paragraphs: 4,
+    replacement: '- 计划\n  - 任务\n\n    细节📝\n- 结束'
+  },
+  {
+    size: 10000, label: '引用项内分段', items: 3, paragraphs: 5,
+    replacement: '> 12. 甲\n>\n>     详情📝\n>\n>     记录\n> 13. 乙\n> 14. 丙',
+    saved: '> 12. 甲\n>\n>     详情📝\n>\n>     记录\n>\n> 13. 乙\n>\n> 14. 丙'
+  }
+]
+
+const itemQuotes: Example[] = [
+  {
+    size: 10000, label: '项首引用', items: 2, paragraphs: 2,
+    replacement: '1. > 复核📝\n   > 保留原文\n2. 结束'
+  },
+  {
+    size: 10000, label: '段后引用', items: 2, paragraphs: 3,
+    replacement: '* foo\n\n  > This is a blockquote\n  > inside a list item.\n\n* bar'
+  },
+  {
+    size: 10000, label: '任务项引用', items: 2, paragraphs: 4,
+    replacement: '- [x] 核对\n  > 结论📝\n- [ ] 提交\n  > 草稿'
+  },
+  {
+    size: 10000, label: '引用内列表引文', items: 3, paragraphs: 5,
+    replacement: '> - 介绍\n>   > 一\n>   > 二📝\n> - 摘要\n>   > 三\n> - 结束'
+  }
+]
+
+const groups = { standard, lists, indent, quotes, loose, 'item-quotes': itemQuotes }
+const isGroup = (name: string): name is keyof typeof groups => Object.hasOwn(groups, name)
+
 // Both releases see the same order. Each pair of rounds swaps which binary
 // runs first, then the next list moves to the front. Eight rounds cover all
 // four positions in both orders. Adjacent documents have distinct block counts.
-const examples = (group: string, round: number) => {
+const examples = (group: keyof typeof groups, round: number) => {
   if (group === 'standard') return standard
-  const cases = group === 'quotes' ? quotes : group === 'indent' ? indent : lists
+  const cases = groups[group]
   const first = Math.floor(round / 2) % cases.length
   return cases.slice(first).concat(cases.slice(0, first))
 }
@@ -187,6 +229,18 @@ const observeInputs = async(page: Page) => {
     const { signal } = controller
     const editor = document.querySelector('.editor-component.mu-editor')
     if (!editor) throw new Error('Missing active editor')
+    // Record transitions instead of querying focus or layout in every input
+    // handler. A window can lose and regain focus between two frame callbacks.
+    const changes = [{ at: performance.now(), visible: !document.hidden, focused: document.hasFocus() }]
+    for (const [target, type] of [[document, 'visibilitychange'], [window, 'blur'], [window, 'focus']] as const) {
+      target.addEventListener(type, () => {
+        changes.push({ at: performance.now(), visible: !document.hidden, focused: document.hasFocus() })
+      }, { signal })
+    }
+    if (!PerformanceObserver.supportedEntryTypes.includes('longtask')) throw new Error('Missing long task timing')
+    const tasks: PerformanceEntry[] = []
+    const observer = new PerformanceObserver(list => tasks.push(...list.getEntries()))
+    observer.observe({ type: 'longtask' })
     const rows: number[][] = []
     for (const type of ['beforeinput', 'input']) {
       window.addEventListener(type, event => {
@@ -210,12 +264,15 @@ const observeInputs = async(page: Page) => {
         }
       })
     }, { signal })
-    return { controller, rows }
+    return { controller, rows, changes, observer, tasks }
   })
   return async(count: number) => {
-    const rows = await probe.evaluate(({ controller, rows }) => {
+    const { rows, changes, intervals } = await probe.evaluate(({ controller, rows, changes, observer, tasks }) => {
       controller.abort()
-      return rows
+      tasks.push(...observer.takeRecords())
+      observer.disconnect()
+      const intervals = tasks.map(task => [task.startTime, task.startTime + task.duration])
+      return { rows, changes, intervals }
     })
     await probe.dispose()
     assert.equal(rows.length, count, 'Expected one beforeinput per character')
@@ -225,7 +282,12 @@ const observeInputs = async(page: Page) => {
       const [before, bubbled, input, handled, fonts, first, second] = row
       const gapMs = i ? before - rows[i - 1][6] : undefined
       assert(gapMs === undefined || gapMs >= 0, 'Overlapping input samples')
+      const states = changes.filter(({ at }, j) => at <= second && (changes[j + 1]?.at ?? Infinity) > before)
+      assert(states.length, 'Missing window state for input')
+      const longTaskMs = intervals.reduce((sum, [start, end]) =>
+        sum + Math.max(0, Math.min(end, second) - Math.max(start, before)), 0)
       return {
+        visible: Number(states.every(s => s.visible)), focused: Number(states.every(s => s.focused)), longTaskMs,
         gapMs, beforeMs: input - before, beforeHandlerMs: bubbled - before, editMs: input - bubbled,
         handlerMs: handled - input, fontsMs: fonts - handled,
         firstFrameMs: first - fonts, nextFrameMs: second - first, pageMs: second - before
@@ -251,7 +313,7 @@ const exercise = async(page: Page, directory: string, example: Example, option?:
   const opening = await measureOpening?.()
   const top = page.locator('.editor-component .mu-paragraph-content').first()
   assert.equal(await top.innerText(), first)
-  if (items > 1) assert.equal(await page.locator('.mu-editor li').count(), items)
+  if (items) assert.equal(await page.locator('.mu-editor li').count(), items)
   if (wrapped) assert.equal(await page.locator('.mu-editor li').filter({ hasText: '续行' }).count(), 1)
   await top.click()
   await page.keyboard.press('End')
@@ -270,7 +332,7 @@ const exercise = async(page: Page, directory: string, example: Example, option?:
     previous = char
   }
   const phases = await collect?.(events.length)
-  assert.equal(await top.innerText(), first + text)
+  assert.equal(await top.innerText(), first + text, 'Expected all input in the first paragraph of ' + name)
   const snapshot = await state(page)
   assert(snapshot.dirty && snapshot.name === file)
   const saved = example.saved && example.replacement ? content.replace(example.replacement, example.saved) : content
@@ -291,7 +353,7 @@ const main = async() => {
   const [output, before, after, count = '10', group = 'standard', option, ...extra] = process.argv.slice(2)
   assert(!extra.length && (option === undefined || option === '--events' || option === '--open'))
   const trace = option === '--events'
-  assert(group === 'standard' || group === 'lists' || group === 'indent' || group === 'quotes')
+  assert(isGroup(group))
   const rounds = Number(count)
   assert(Number.isInteger(rounds) && rounds > 0)
   const local = relative(resolve('../..'), output)
@@ -318,6 +380,7 @@ const main = async() => {
       const host = await startPortable(programs[edition], 'tauri', profile)
       const { page } = host
       const errors: string[] = []
+      const failures: unknown[] = []
       page.on('pageerror', error => errors.push(error.message))
       try {
         // Compare editor costs at identical dimensions even when a previous
@@ -350,9 +413,15 @@ const main = async() => {
           writeFileSync(join(root, 'measurements.json'), JSON.stringify({ hashes, group, rounds, trace, option, samples }))
           console.log(round, edition, row.name, row.openMs.toFixed(1), row.saveMs.toFixed(1), row.events.length)
         }
+      } catch (error) {
+        failures.push(error)
       } finally {
-        await host.close()
+        // An assertion can leave a dirty tab. A failed close must not mask
+        // the original editing failure or turn the partial run into a pass.
+        await host.close().catch(error => { failures.push(error) })
       }
+      if (failures.length === 1) throw failures[0]
+      if (failures.length) throw new AggregateError(failures, `Failed to test and close ${edition} round ${round}`)
     }
   }
   assert.equal(samples.length, 8 * rounds)

@@ -96,6 +96,129 @@ describe('adjacent blocks in explicit quotes', () => {
 });
 
 describe('list boundaries in the Rust block index', () => {
+    it.each([false, true])('keeps explicit quotes in list items with fancyLists=%s', (fancyLists) => {
+        const options = { fancyLists, footnote: true, githubAlerts: true };
+        const parser = new MarkdownToState(options);
+        for (const source of [
+            '* foo\n\n  > This is a blockquote\n  > inside a list item.\n\n* bar',
+            '- 甲📝\n  > 乙\n  > 丙📝\n- 丁',
+            '1. > a\n   > b\n2. end',
+            '12. 计划\n\t> 记录📝\n\t> 评审\n13. 完成',
+            '- [x] 任务\n  > 说明\n  > **细节**\n- [ ] 复核',
+            '- parent\n  - child\n    > quote\n\n  tail\n- last',
+            '- start\n\n  more\n  > quote\n- end',
+            '> - first\n>   > quote\n>   > more\n> - last',
+            '> [!NOTE]\n> - 任务\n>\n>   > 说明📝\n> - 结束',
+        ]) {
+            const spans = rustBlockSpans(source, options);
+            expect(spans, source).toBeDefined();
+            expect(stateFromBlockSpans(source, spans!), source).toEqual(original(() => parser.generate(source)));
+            for (const listIndentation of [1, 2, 3, 4, 'dfm', 'tab'])
+                checkRoundTrip(parser, new ExportMarkdown({ listIndentation, fancyLists }), source, source);
+        }
+    });
+
+    it('rejects incomplete or ambiguous item quotes and stale quotation markers', () => {
+        for (const input of [
+            '- a\n > b',
+            '- a\n  > b\n  lazy',
+            '- a\n  > b\n  >',
+            '- a\n  > b\n\n  > c',
+            '- a\n  > # title',
+            '- a\n  > [!NOTE]\n  > b',
+            '- a\n  > - nested',
+            '- a\n  > > nested',
+            '- > a\n    > b',
+        ]) {
+            expect(rustBlockSpans(input), input).toBeUndefined();
+        }
+        for (const [source, changed] of [
+            ['- a\n  > b', '- a\n  - b'],
+            ['- a\n  > b', '- a\n x> b'],
+            ['- a\n  > b', '- a\n  >  '],
+            ['- a\n  > b\n  > c', '- a\n  > b\n  + c'],
+            ['- a\n  > b\n  > c', '- a\n  > b\n\t > c'],
+            ['- > a\n  > b', '- > a\n  >\tb'],
+            ['> - a\n>   > b', '> - a\n    > b'],
+        ]) {
+            const spans = rustBlockSpans(source);
+            expect(spans, source).toBeDefined();
+            expect(stateFromBlockSpans(changed, spans!), changed).toBeUndefined();
+        }
+        const source = '- foo\n  > hello\n  > world\n- end';
+        const spans = rustBlockSpans(source)!.slice();
+        expect(stateFromBlockSpans(source, spans.filter((_, index) => index < 6 || index >= 9))).toBeUndefined();
+        const wrap = spans.slice();
+        wrap[8] = 22; // A quoted line cannot become a soft wrap of "foo".
+        expect(stateFromBlockSpans(source, wrap)).toBeUndefined();
+        spans[2] = 12;
+        expect(stateFromBlockSpans(source, spans)).toBeUndefined();
+    });
+
+    it.each([false, true])('keeps separate paragraphs inside their list item with fancyLists=%s', (fancyLists) => {
+        const options = { fancyLists, footnote: true, githubAlerts: true };
+        const parser = new MarkdownToState(options);
+        for (const source of [
+            '- a\n\n  b',
+            '- 甲📝\n  续行\n\n  第二段\n  续行二\n\n  第三段\n- 乙',
+            '12. [x] 已完成\n\n    细节📝\n13. [ ] 下一步',
+            '- a\n\n  b\n  - child\n- next',
+            '- parent\n  - child\n\n    details\n  - child two\n- tail',
+            '- parent\n  - child\n\n  back to parent\n  more\n- tail',
+            '- start\n  - one\n    - two\n\n  end\n\n  - three\n- last',
+            '-\n  first\n\n  second\n- next',
+            '12. start\n\t\n\t正文📝\n\tmore\n13. last',
+            '> 12. 甲\n>\n>     详情📝\n>\n>     记录\n> 13. 乙\n> 14. 丙',
+            '> [!NOTE]\n> - [x] 任务\n>\n>   详情📝\n>   续行\n> - [ ] 收尾',
+            '> ## 计划\n> - 父项\n>   - 子项\n>\n>   回到父项\n> - 乙',
+        ]) {
+            const spans = rustBlockSpans(source, options);
+            expect(spans, source).toBeDefined();
+            expect(stateFromBlockSpans(source, spans!), source).toEqual(original(() => parser.generate(source)));
+            for (const listIndentation of [1, 2, 3, 4, 'dfm', 'tab'])
+                checkRoundTrip(parser, new ExportMarkdown({ listIndentation, fancyLists }), source, source);
+        }
+    });
+
+    it('requires an aligned nonempty paragraph, its complete gap and the correct loose parent', () => {
+        for (const input of [
+            '- a\n\n b',
+            '- a\n\n   b',
+            '- a\n\n      code',
+            '-\n\n  b',
+            '- a\n\n  # title',
+            '- > a\n\n  b',
+            '- a\n  - b\n  c',
+            '- a\n  - b\n\n   c',
+            '> - a\n>\n  b',
+        ]) {
+            expect(rustBlockSpans(input), input).toBeUndefined();
+        }
+        for (const [source, changed] of [
+            ['- a\n\n  b', '- a\nx  b'],
+            ['- a\n\n  b', '- a\n\n xb'],
+            ['- a\n\n  x b', '- a\n\n  - b'],
+            ['- a\n\n  x b', '- a\n\n  # b'],
+            ['> - a\n>\n>   b', '> - a\nx\n>   b'],
+            ['> - a\n>\n>   b', '> - a\n>\n    b'],
+            ['- a\n  - b\n\n  c', '- a\n  - b\nx  c'],
+        ]) {
+            const spans = rustBlockSpans(source);
+            expect(spans, source).toBeDefined();
+            expect(stateFromBlockSpans(changed, spans!), changed).toBeUndefined();
+        }
+        const source = '- a\n\n  b\n  c';
+        const spans = rustBlockSpans(source)!.slice();
+        for (let i = 3; i < spans.length; i++) {
+            const bad = spans.slice();
+            bad[i] = 0xFFFFFFFF;
+            expect(stateFromBlockSpans(source, bad)).toBeUndefined();
+            expect(stateFromBlockSpans(source, spans.slice(0, i))).toBeUndefined();
+        }
+        spans[2] = 11; // A tight list cannot contain this paragraph break.
+        expect(stateFromBlockSpans(source, spans)).toBeUndefined();
+    });
+
     it('indexes whole list documents, including separators and blank lines before children', () => {
         const file = join(dirname(fileURLToPath(import.meta.url)), '../spec/fixtures/marktext-round-trip/common/Lists.md');
         const lists = readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
@@ -128,6 +251,14 @@ describe('list boundaries in the Rust block index', () => {
             '> - 甲\n> + 乙\n> # 结束',
             '> 正文\n> 1. 甲\n> 2. 乙\n> ## 完成',
             '> ## 检查\n> 正文\n> - 甲\n>   - 子项\n> - 乙',
+            '- 项目📝\n\n  补充说明\n  第二行',
+            '- [x] 发布\n\n  说明📝\n- [ ] 复核',
+            '- 计划\n  - 任务\n\n    细节📝\n- 结束',
+            '> 12. 甲\n>\n>     详情📝\n>\n>     记录\n> 13. 乙\n> 14. 丙',
+            '1. > 复核📝\n   > 保留原文\n2. 结束',
+            '* foo\n\n  > This is a blockquote\n  > inside a list item.\n\n* bar',
+            '- [x] 核对\n  > 结论📝\n- [ ] 提交\n  > 草稿',
+            '> - 介绍\n>   > 一\n>   > 二📝\n> - 摘要\n>   > 三\n> - 结束',
         ]) {
             lines[5000] = replacement;
             const source = lines.join('\n\n');

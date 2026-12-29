@@ -13,6 +13,8 @@ export const TABLE = 13;
 const CONTINUATION = 22;
 const LAZY_CONTINUATION = 29;
 const EMPTY_ITEM = 30;
+const ITEM_PARAGRAPH = 31;
+const ITEM_QUOTE = 32;
 const QUOTED_ITEM = 3;
 
 export function quoteState(raw: string, depth = 1): TState | undefined {
@@ -40,7 +42,7 @@ export function quoteState(raw: string, depth = 1): TState | undefined {
 interface IListEntry extends TListItemInfo {
     text: string;
     quoted: boolean;
-    nested?: TState[];
+    following?: TState[];
     contentColumn: number;
     padding: number;
 }
@@ -159,13 +161,21 @@ function itemGap(text: string, cursor: number, end: number, prefix: string, empt
         return { ...start, blank: line > cursor + 1 };
 }
 
-function childList(text: string, spans: Uint32Array, i: number, level: IListLevel, limit: number, cursor: number, item: IListEntry) {
+function itemBlock(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, limit: number) {
     if (!item.text || item.quoted)
         return;
     const parentColumn = item.contentColumn;
-    const gap = itemGap(text, cursor, limit, level.prefix);
+    const gap = itemGap(text, spans[i - 2], limit, level.prefix);
     if (!gap || gap.column < parentColumn || gap.column > parentColumn + 3
         || spans[i] !== gap.next || spans[i + 1] > limit) {
+        return;
+    }
+    if (spans[i + 2] === ITEM_PARAGRAPH) {
+        if (!gap.blank || gap.column !== parentColumn)
+            return;
+        const paragraph = paragraphLines(text, spans, i, level, item, limit);
+        if (paragraph)
+            return { states: [{ name: 'paragraph' as const, text: paragraph.text }], next: paragraph.next, blank: true };
         return;
     }
     if (!/^(?:[*+-]|1[.)])[ \t]+[^ \t\n]/.test(text.slice(gap.next, spans[i + 4])))
@@ -181,7 +191,11 @@ function isContinuation(kind: number) {
     return kind === CONTINUATION || kind === LAZY_CONTINUATION;
 }
 
-function listContinuation(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, limit: number) {
+function startsItemParagraph(line: string) {
+    return !/^(?:(?:[*+-]|\d{1,9}[.)]|#{1,6})(?:\s|$)|>|~{3}|`{3}|(?:-{3,}|\*{3,}|_{3,})$)|\s$/.test(line);
+}
+
+function paragraphLines(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, limit: number) {
     const lines: string[] = [];
     do {
         const previous = spans[i - 2];
@@ -190,15 +204,51 @@ function listContinuation(text: string, spans: Uint32Array, i: number, level: IL
         const lazy = spans[i + 2] === LAZY_CONTINUATION;
         if (lazy && (level.depth !== 1 || (!lines.length && (!item.text || item.padding === 4))))
             return;
-        const indent = lineStart(text, previous + 1, level.prefix);
-        if (text[previous] !== '\n' || !indent || start !== indent.next || indent.column !== (lazy ? 0 : item.contentColumn)
-            || start >= end || end > limit || /[\n\t]/.test(text.slice(start, end))) {
+        if (start >= end || end > limit)
             return;
+        const line = text.slice(start, end);
+        if (/[\n\t]/.test(line) || line.startsWith('>'))
+            return;
+        if (spans[i + 2] === ITEM_PARAGRAPH) {
+            // itemBlock checked the intervening blank lines and indentation.
+            // A stale range must not turn a child marker into paragraph text.
+            if (!startsItemParagraph(line))
+                return;
         }
-        lines.push(text.slice(start, end));
+        else {
+            const indent = lineStart(text, previous + 1, level.prefix);
+            if (text[previous] !== '\n' || !indent || start !== indent.next || indent.column !== (lazy ? 0 : item.contentColumn))
+                return;
+        }
+        lines.push(line);
         i += 3;
     } while (isContinuation(spans[i + 2]));
     return { next: i, text: lines.join('\n') };
+}
+
+// The first line may already be part of the item marker ("- > text").
+// Every further line must carry its own marker at the item's content column.
+function itemQuote(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, end: number) {
+    if (!item.text || level.depth >= 16)
+        return;
+    const lines = item.quoted ? [item.text] : [];
+    let blank = false;
+    do {
+        const gap = itemGap(text, spans[i - 2], end, level.prefix);
+        const start = spans[i];
+        const stop = spans[i + 1];
+        if (!gap || gap.column !== item.contentColumn || gap.next !== start || (gap.blank && lines.length)
+            || stop > end || start + 2 >= stop || !text.startsWith('> ', start)) {
+            return;
+        }
+        const line = text.slice(start + 2, stop);
+        if (/^\s|[\n\t]/.test(line) || !startsItemParagraph(line))
+            return;
+        blank ||= gap.blank;
+        lines.push(line);
+        i += 3;
+    } while (spans[i - 2] < end && spans[i + 2] === ITEM_QUOTE);
+    return { next: i, text: lines.join('\n'), blank };
 }
 
 function wrappedItem(text: string, spans: Uint32Array, i: number, cursor: number, end: number, level: IListLevel, start: number) {
@@ -210,13 +260,50 @@ function wrappedItem(text: string, spans: Uint32Array, i: number, cursor: number
         return;
     i += 3;
     if (spans[i - 2] < end && isContinuation(spans[i + 2])) {
-        const wrap = listContinuation(text, spans, i, level, item, end);
+        const wrap = paragraphLines(text, spans, i, level, item, end);
         if (!wrap || item.quoted)
             return;
         item.text = item.text ? `${item.text}\n${wrap.text}` : wrap.text;
         i = wrap.next;
     }
-    return { item, next: i };
+    return finishItem(text, spans, i, level, item, end);
+}
+
+function finishItem(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, end: number) {
+    // A blank can return from a child list to a paragraph of this item.
+    // A new child list must have a paragraph of its own before it.
+    let blank = false;
+    let afterList = false;
+    while (spans[i - 2] < end) {
+        const nested = isListKind(spans[i + 2]);
+        if (!nested && spans[i + 2] !== ITEM_PARAGRAPH)
+            break;
+        if (nested && afterList)
+            return;
+        const child = itemBlock(text, spans, i, level, item, end);
+        if (!child)
+            return;
+        afterList = nested;
+        blank ||= child.blank;
+        item.following ??= [];
+        item.following.push(...child.states);
+        i = child.next;
+    }
+    if (!afterList && spans[i - 2] < end && spans[i + 2] === ITEM_QUOTE) {
+        const quote = itemQuote(text, spans, i, level, item, end);
+        if (!quote)
+            return;
+        if (item.quoted) {
+            item.text = quote.text;
+        }
+        else {
+            item.following ??= [];
+            item.following.push({ name: 'block-quote', children: [{ name: 'paragraph', text: quote.text }] });
+        }
+        blank ||= quote.blank;
+        i = quote.next;
+    }
+    return { item, next: i, blank };
 }
 
 export function isListKind(kind: number) {
@@ -245,18 +332,9 @@ function readList(text: string, spans: Uint32Array, i: number, level: IListLevel
         const { item } = entry;
         delimiter = item.bulletMarkerOrDelimiter;
         classified.push({ item, listItemType: item.listItemType });
+        foundGap ||= entry.blank;
         i = entry.next;
         cursor = spans[i - 2];
-        // A child list is in source order directly after its owning item.
-        if (cursor < end && isListKind(spans[i + 2])) {
-            const child = childList(text, spans, i, level, end, cursor, item);
-            if (!child)
-                return;
-            foundGap ||= child.blank;
-            item.nested = child.states;
-            cursor = spans[i + 1];
-            i = child.next;
-        }
         if (cursor < end) {
             const gap = itemGap(text, cursor, end, level.prefix, !item.text);
             if (!gap || gap.column !== level.column)
@@ -282,8 +360,8 @@ function readList(text: string, spans: Uint32Array, i: number, level: IListLevel
             const child = buildListItemState(item);
             const paragraph = { name: 'paragraph' as const, text: item.text };
             child.children.push(item.quoted ? { name: 'block-quote', children: [paragraph] } : paragraph);
-            if (item.nested)
-                child.children.push(...item.nested);
+            if (item.following)
+                child.children.push(...item.following);
             children.push(child);
         }
         return state;

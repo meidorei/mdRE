@@ -17,6 +17,10 @@ const QUOTED_ITEM: usize = 3;
 const LAZY_CONTINUATION: usize = 29;
 // The span contains the original marker line, even if its text starts later.
 const EMPTY_ITEM: usize = 30;
+// First line after an item-internal blank, distinct from a soft wrap.
+const ITEM_PARAGRAPH: usize = 31;
+// Includes the explicit "> " so the decoder can verify it on every line.
+const ITEM_QUOTE: usize = 32;
 const MAX_DEPTH: usize = 16;
 
 pub(super) enum Opening {
@@ -163,6 +167,41 @@ struct ListEnd {
     padded: bool,
 }
 
+impl ListEnd {
+    fn at(offset: usize) -> Self {
+        Self {
+            offset,
+            blank: false,
+            padded: false,
+        }
+    }
+}
+
+// Only a paragraph can introduce a child list or absorb an unmarked line.
+// A final quote must repeat its marker at the same column on every line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ItemBody {
+    Empty,
+    Paragraph,
+    Quote,
+}
+
+impl ItemBody {
+    fn next_line(self, line: &str, blank: bool, depth: usize) -> Option<(Self, usize)> {
+        if let Some(text) = line.strip_prefix("> ") {
+            if self == Self::Empty || (self == Self::Quote && blank) || depth == MAX_DEPTH {
+                return None;
+            }
+            return plain(text).then_some((Self::Quote, ITEM_QUOTE));
+        }
+        if self == Self::Quote || (self == Self::Empty && blank) || !plain(line) {
+            return None;
+        }
+        let kind = if blank { ITEM_PARAGRAPH } else { CONTINUATION };
+        Some((Self::Paragraph, kind))
+    }
+}
+
 // Indentation is measured from the start of the outer list. A child
 // marker may have up to three extra columns relative to the item text.
 fn list<'a>(
@@ -195,25 +234,22 @@ fn list<'a>(
         }
         let entry = item(line, delimiter, relative_indent)?;
         let content_column = indent + entry.width;
-        let quoted = entry.span[2] == QUOTED_ITEM;
-        let mut empty = entry.span[2] == EMPTY_ITEM;
-        if empty && possible_underline {
-            return None;
-        }
-        spans.push(entry.span);
-        end = ListEnd {
-            offset: line.end,
-            blank: false,
-            padded: false,
+        let mut current = match entry.span[2] {
+            EMPTY_ITEM if possible_underline => return None,
+            EMPTY_ITEM => ItemBody::Empty,
+            QUOTED_ITEM => ItemBody::Quote,
+            _ => ItemBody::Paragraph,
         };
-        // A soft wrap belongs to the item's first paragraph. The marker
+        spans.push(entry.span);
+        end = ListEnd::at(line.end);
+        // A soft wrap belongs to the item's current paragraph. The marker
         // determines its indent, including in task lists (the checkbox does
         // not add four columns). A child list may follow the last wrap.
         while let Some(child) = lines.peek().copied() {
             let (body, column) = indented(child);
             if body.text.is_empty() {
                 // Two blanks after an empty marker may end the list.
-                if empty && end.blank {
+                if current == ItemBody::Empty && end.blank {
                     return None;
                 }
                 end.blank = true;
@@ -221,7 +257,7 @@ fn list<'a>(
                 lines.next();
                 continue;
             }
-            if depth == 1 && !empty && !end.blank && !quoted && plain(child.text) {
+            if depth == 1 && current == ItemBody::Paragraph && !end.blank && plain(child.text) {
                 // On the opening line Marked checks the padding itself for
                 // a code indent before deciding whether a lazy line belongs.
                 if entry.padding == 4 && end.offset == line.end {
@@ -244,21 +280,21 @@ fn list<'a>(
                 break;
             }
             lines.next();
-            if quoted || column < content_column {
+            if column < content_column || spans.len() >= MAX_BLOCKS {
                 return None;
             }
-            if !end.blank && column == content_column && plain(body.text) {
-                if spans.len() >= MAX_BLOCKS {
-                    return None;
-                }
-                spans.push([body.start, body.end, CONTINUATION]);
-                empty = false;
-                end.offset = body.end;
+            if column == content_column
+                && let Some((next, kind)) = current.next_line(body.text, end.blank, depth)
+            {
+                loose |= end.blank;
+                current = next;
+                spans.push([body.start, body.end, kind]);
+                end = ListEnd::at(body.end);
                 continue;
             }
             let (marker, suffix) = list_marker(body.text)?;
             // An empty marker cannot interrupt the parent's paragraph.
-            if empty
+            if current != ItemBody::Paragraph
                 || body.text.len() <= marker.len() + 1
                 || (marker.len() > 1 && !matches!(marker, "1." | "1)"))
             {
@@ -268,7 +304,16 @@ fn list<'a>(
             // the child are accounted for recursively at their own depth.
             loose |= end.blank;
             end = list(child, suffix, depth + 1, content_column, lines, spans)?;
-            break;
+            // A paragraph after the child belongs to this item only at
+            // its exact content column. Do not absorb a new marker here.
+            if !end.blank
+                || !lines.peek().is_some_and(|&next| {
+                    let (text, column) = indented(next);
+                    column == content_column && plain(text.text)
+                })
+            {
+                break;
+            }
         }
         let Some(next) = lines.peek().copied() else {
             if end.padded {
@@ -277,7 +322,11 @@ fn list<'a>(
             break;
         };
         let (next_line, column) = indented(next);
-        if column < indent {
+        // The child's marker can be flush with its parent's text. Leave
+        // the blank for the parent instead of making this child loose.
+        if column < indent
+            || (depth > 1 && end.blank && column == parent_column && plain(next_line.text))
+        {
             break;
         }
         if column != indent {
@@ -625,13 +674,78 @@ mod tests {
         for text in [
             "- a\n b",
             "- a\n   b",
-            "- a\n\n  b",
+            "- a\n\n   b",
             "- a\n  # b",
             "- a\n  ---",
         ] {
             assert!(block_spans(text).is_none(), "{text:?}");
         }
         assert!(block_spans(&format!("- a{}", "\n  b".repeat(MAX_BLOCKS))).is_none());
+    }
+
+    #[test]
+    fn item_paragraphs_mark_only_their_own_list_loose() {
+        assert_eq!(
+            block_spans("- a\n\n  b").unwrap(),
+            [[0, 8, LOOSE_LIST], [2, 3, 0], [7, 8, ITEM_PARAGRAPH]]
+        );
+        let md = "- parent\n  - 📝\n\n    more\n    wrap\n- tail";
+        let spans = block_spans(md).unwrap();
+        assert_eq!(spans[0][2], LIST);
+        assert_eq!(spans[2][2], LOOSE_LIST);
+        assert_eq!(spans[4], [21, 25, ITEM_PARAGRAPH]);
+        assert_eq!(spans[5], [30, 34, CONTINUATION]);
+        let md = "- parent\n  - child\n\n  last\n- tail";
+        let spans = block_spans(md).unwrap();
+        assert_eq!(spans[0][2], LOOSE_LIST);
+        assert_eq!(spans[2], [11, 18, LIST]);
+        assert_eq!(spans[4], [22, 26, ITEM_PARAGRAPH]);
+        for text in [
+            "-\n\n  b",
+            "- a\n\n b",
+            "- a\n  - b\n  c",
+            "- a\n\n      code",
+        ] {
+            assert!(block_spans(text).is_none(), "{text:?}");
+        }
+        assert!(block_spans(&format!("- a{}", "\n\n  b".repeat(MAX_BLOCKS))).is_none());
+    }
+
+    #[test]
+    fn explicit_item_quote_lines_keep_markers_and_utf16_positions() {
+        assert_eq!(
+            block_spans("- 甲📝\n\n  > 乙\n  > 丙📝\n- 丁").unwrap(),
+            [
+                [0, 24, LOOSE_LIST],
+                [2, 5, 0],
+                [9, 12, ITEM_QUOTE],
+                [15, 20, ITEM_QUOTE],
+                [23, 24, 0],
+            ]
+        );
+        assert_eq!(
+            block_spans("1. > a\n   > b\n2. end").unwrap(),
+            [
+                [0, 20, LIST],
+                [5, 6, QUOTED_ITEM],
+                [10, 13, ITEM_QUOTE],
+                [17, 20, 0],
+            ]
+        );
+        for source in [
+            "- a\n   > b",
+            "- a\n  > b\n  lazy",
+            "- a\n  > b\nlazy\n- z",
+            "- a\n  > b\n  >",
+            "- a\n  > b\n\n  > c",
+            "- a\n  > # heading",
+            "- a\n  > [!NOTE]\n  > b",
+            "- a\n  > > b",
+            "-\n  > b",
+        ] {
+            assert!(block_spans(source).is_none(), "{source:?}");
+        }
+        assert!(block_spans(&format!("- a{}", "\n  > b".repeat(MAX_BLOCKS))).is_none());
     }
 
     #[test]

@@ -12,7 +12,9 @@ const cases = {
   standard: ['1000-正文', '10000-正文', '1000-续行', '10000-续行'],
   lists: ['10000-空项', '10000-子项分段', '10000-制表符', '10000-相邻列表'],
   indent: ['10000-子项制表符', '10000-空项续行', '10000-空行子项', '10000-段落中断'],
-  quotes: ['10000-引用标题', '10000-引用换标记', '10000-引用有序列表', '10000-引用子项']
+  quotes: ['10000-引用标题', '10000-引用换标记', '10000-引用有序列表', '10000-引用子项'],
+  loose: ['10000-项内分段', '10000-任务分段', '10000-嵌套项内分段', '10000-引用项内分段'],
+  'item-quotes': ['10000-项首引用', '10000-段后引用', '10000-任务项引用', '10000-引用内列表引文']
 }
 interface Report {
   hashes: { before: string; after: string }
@@ -79,6 +81,29 @@ const arrowPairs = 12
 assert.equal(samples.length, rounds * 2 * labels.length, 'Incomplete or extra rounds')
 const saved: Record<string, string> = {}
 const measurements: Record<string, Record<string, Pair[]>> = {}
+// Older --events files have phase timings only. Keep them readable, but
+// reject a partial set of focus, visibility or long-task observations.
+const activityCounts = () => ({ events: 0, visible: 0, focused: 0, withLongTask: 0, over100ms: 0, frameOver100ms: 0 })
+const activity = option === '--events' && (samples[0].phases as Probe[])?.[0]?.visible !== undefined
+  ? { before: activityCounts(), after: activityCounts() }
+  : undefined
+
+const recordActivity = (probe: Probe, edition: 'before' | 'after') => {
+  if (!activity) {
+    assert(!('visible' in probe || 'focused' in probe || 'longTaskMs' in probe), 'Incomplete window observations')
+    return
+  }
+  const { visible, focused, longTaskMs, pageMs, firstFrameMs, nextFrameMs } = probe
+  assert([0, 1].includes(visible) && [0, 1].includes(focused), 'Missing window observations')
+  assert(duration(longTaskMs, 'longTaskMs') <= pageMs + tolerance, 'Long task overlap exceeds input duration')
+  const totals = activity[edition]
+  totals.events++
+  totals.visible += visible
+  totals.focused += focused
+  if (longTaskMs > 0) totals.withLongTask++
+  if (pageMs > 100) totals.over100ms++
+  if (firstFrameMs > 100 || nextFrameMs > 100) totals.frameOver100ms++
+}
 
 for (let round = 0; round < rounds; round++) {
   // Lists rotate every two rounds. Both executables see the same order.
@@ -160,6 +185,8 @@ for (let round = 0; round < rounds; round++) {
       if (option !== '--events') continue
       const bp = (before.phases as Probe[])[j]
       const ap = (after.phases as Probe[])[j]
+      recordActivity(bp, 'before')
+      recordActivity(ap, 'after')
       if (j) add('gapMs', bp.gapMs, ap.gapMs)
       else assert(!('gapMs' in bp) && !('gapMs' in ap))
       for (const key of ['beforeMs', 'beforeHandlerMs', 'editMs', 'handlerMs', 'fontsMs', 'firstFrameMs', 'nextFrameMs', 'pageMs']) {
@@ -176,4 +203,4 @@ for (let round = 0; round < rounds; round++) {
 
 const metrics = Object.fromEntries(Object.entries(measurements).map(([label, values]) =>
   [label, Object.fromEntries(Object.entries(values).map(([key, pairs]) => [key, compare(pairs)]))]))
-console.log(JSON.stringify({ scenario, option, hashes, rounds, initial, display, saved, metrics }, null, 2))
+console.log(JSON.stringify({ scenario, option, hashes, rounds, initial, display, saved, activity, metrics }, null, 2))

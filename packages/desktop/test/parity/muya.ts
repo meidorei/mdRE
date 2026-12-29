@@ -27,9 +27,19 @@ const wrapped = [
   '[^n]: 脚注', '    补充内容', '[^b]: 第二条', '', '收尾', ''
 ].join('\n')
 
+const quotedTask = [
+  '> - [x] 复查', '>', '>   - 说明', '>', '>     细节📝', '>', '>   回到父项', '>', '> - [ ] 归档', ''
+]
+
+const itemQuotes = [
+  '1. 审阅', '   > 一致📝', '2. > 备注', '   > 保留原文', ''
+]
+
 const indented = [
   '正文📝', '- 甲', '\t- 子项', '\t  - 末级', '-', '  续写', '- 乙', '# 结束', '',
   '1. 开始', '   ', '   - 左', '   - 右', '2. 末尾', '',
+  ...quotedTask,
+  ...itemQuotes,
   ':tada: [帮助][manual]', '', '[manual]: ./help.md \'写作手册\'', ''
 ].join('\n')
 
@@ -122,14 +132,22 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
   const canonical = [
     '正文📝', '', '- 甲', '  - 子项', '    - 末级', '- 续写', '- 乙', '', '# 结束', '',
     '1. 开始', '', '   - 左', '   - 右', '', '2. 末尾', '',
+    ...quotedTask,
+    ...itemQuotes,
     ':tada: [帮助][manual]', '', '[manual]: ./help.md \'写作手册\'', ''
   ].join('\n')
   const leaf = page.locator('.mu-editor li li li .mu-paragraph-content')
-  const checkTree = async(text: string) => {
+  const itemQuote = page.locator('.mu-editor li > blockquote .mu-paragraph-content')
+  const checkTree = async(text: string, detail = '细节📝', review = '一致📝') => {
     await leaf.waitFor()
-    assert.equal(await page.locator('.mu-editor li').count(), 9)
+    assert.equal(await page.locator('.mu-editor li').count(), 14)
     assert.equal(await leaf.innerText(), text)
     assert.deepEqual(await page.locator('.mu-editor ol li li .mu-paragraph-content').allInnerTexts(), ['左', '右'])
+    const quote = page.locator('.mu-editor blockquote').filter({ hasText: '复查' })
+    assert.equal(await page.locator('.mu-editor blockquote').count(), 3)
+    assert.deepEqual(await itemQuote.allInnerTexts(), [review, '备注\n保留原文'])
+    assert.deepEqual(await quote.locator('li li .mu-paragraph-content').allInnerTexts(), ['说明', detail])
+    assert.deepEqual(await quote.locator('.mu-paragraph-content').allInnerTexts(), ['复查', '说明', detail, '回到父项', '归档'])
     assert.equal(await page.locator('.mu-editor h1').filter({ hasText: '结束' }).count(), 1)
     assert.equal(await page.locator('.mu-editor li h1').count(), 0)
     assert.equal(await page.locator('.mu-editor [data-emoji="🎉"]').count(), 1)
@@ -150,8 +168,8 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
   const expected = canonical.replace('末级', '末级 已读📝')
   await until(page, 'edit tab-indented descendant', s => s.dirty && s.text === expected)
   await page.keyboard.press('Control+z')
-  // Undo restores the original tree. The normalized source differs from disk.
-  await until(page, 'undo nested edit', s => s.dirty && s.text === canonical)
+  // Returning to the imported history position must restore the original bytes.
+  await until(page, 'undo nested edit', s => !s.dirty && s.text === indented)
   await checkTree('末级')
   assert.deepEqual(readFileSync(file), bytes(indented))
   await page.keyboard.press('Control+y')
@@ -164,6 +182,36 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
   await openBenchmarkFile(page, file)
   await until(page, 'reopen normalized lists', s => s.name === file && !s.dirty && s.text === expected)
   await checkTree('末级 已读📝')
+  const detail = page.locator('.mu-editor blockquote li li .mu-paragraph-content').last()
+  await detail.click()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(' 确认')
+  const updated = expected.replace('细节📝', '细节📝 确认')
+  await until(page, 'edit the second paragraph of a quoted child item', s => s.dirty && s.text === updated)
+  await page.keyboard.press('Control+z')
+  await until(page, 'undo the paragraph edit', s => !s.dirty && s.text === expected)
+  await checkTree('末级 已读📝')
+  await page.keyboard.press('Control+y')
+  await page.keyboard.press('Control+s')
+  await until(page, 'save the redone paragraph immediately', s => !s.dirty && s.text === updated)
+  assert.deepEqual(readFileSync(file), bytes(updated))
+  await page.keyboard.press('Control+w')
+  await until(page, 'close the edited list', s => !s.tabs.includes(file))
+  await openBenchmarkFile(page, file)
+  await until(page, 'reopen the edited list', s => s.name === file && !s.dirty && s.text === updated)
+  await checkTree('末级 已读📝', '细节📝 确认')
+  await itemQuote.first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(' 通过')
+  await page.keyboard.press('Control+s')
+  const reviewed = updated.replace('一致📝', '一致📝 通过')
+  await until(page, 'save inside an item quote immediately', s => s.name === file && !s.dirty && s.text === reviewed)
+  assert.deepEqual(readFileSync(file), bytes(reviewed))
+  await page.keyboard.press('Control+w')
+  await until(page, 'close the reviewed list', s => !s.tabs.includes(file))
+  await openBenchmarkFile(page, file)
+  await until(page, 'reopen the quoted items', s => s.name === file && !s.dirty && s.text === reviewed)
+  await checkTree('末级 已读📝', '细节📝 确认', '一致📝 通过')
 }
 
 // This document needs the full lexer. An edit elsewhere must not promote
@@ -230,14 +278,19 @@ const exerciseWraps = async(page: Page, dir: string, mode: Mode) => {
   const updated = wrapped.replace('第二行', '第二行 已读').replace('\n[^b]:', '\n\n[^b]:')
   await until(page, 'edit wrapped task text', s => s.text === updated && s.dirty)
   await page.keyboard.press('Control+z')
-  const undone = await until(page, 'undo within wrapped text', s => s.text === updated.replace(' 已读', ''))
+  // The two historical builds serialized the tree on undo, adding a blank
+  // line between footnotes. Current builds must restore the unedited source.
+  const legacy = mode === 'baseline' || mode === 'previous'
+  const original = legacy ? updated.replace(' 已读', '') : wrapped
+  await until(page, 'undo within wrapped text', s => s.text === original && s.dirty === legacy)
+  assert.equal(readFileSync(file, 'utf8'), wrapped)
   await page.keyboard.press('Control+y')
   await until(page, 'redo within wrapped text', s => s.text === updated && s.dirty)
   await page.keyboard.press('Control+s')
   await until(page, 'save notes and wrapped items', s => s.text === updated && !s.dirty)
   assert.equal(readFileSync(file, 'utf8'), updated)
   const reopened = await roundTripSource(page, file, updated)
-  return { layout, markdown: updated, dirtyAfterUndo: undone.dirty, reopened }
+  return { layout, markdown: updated, reopened }
 }
 
 // These inputs could throw in the old lexer. Exercise them only on the new
@@ -518,6 +571,8 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
   page.on('pageerror', error => errors.push(error.message))
   try {
     if (mode === 'WebAssembly') {
+      assert.equal(await page.locator('head script[type="module"][async]').count(), 1,
+        'The desktop bridge must be able to start before styles finish loading')
       const preloads = await page.evaluate(() => Array.from(
         document.querySelectorAll<HTMLLinkElement>('head link[rel="modulepreload"]'), link => link.href
       ))
@@ -527,7 +582,7 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
     // Install the probe only in the disposable page, before its next boot.
     // A passing fallback alone must not mask a missing module or a CSP error.
     await page.addInitScript(({ block, source }) => {
-      const calls = { loads: 0, parsed: 0, inline: 0, code: 0, measured: 0, keys: 0, traps: 0, fences: 0, indexed: 0 }
+      const calls = { loads: 0, parsed: 0, inline: 0, code: 0, measured: 0, keys: 0, traps: 0, fences: 0, indexed: 0, styled: false }
       Object.defineProperty(window, '__muyaCalls', { value: calls })
       WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
         construct(Target, args: [WebAssembly.Module, WebAssembly.Imports?]) {
@@ -537,6 +592,8 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
           if (typeof parse !== 'function' || typeof inline !== 'function' ||
             typeof code !== 'function' || typeof key !== 'function' || typeof measure !== 'function') return instance
           calls.loads++
+          const styles = document.querySelectorAll<HTMLLinkElement>('head link[rel="stylesheet"]')
+          calls.styled = document.readyState === 'complete' && styles.length > 0 && Array.from(styles).every(link => link.sheet)
           if (block) throw new WebAssembly.CompileError('Simulated unavailable text module')
           const { fence_width: width, input: reserve, memory, spans } = api
           if (typeof reserve !== 'function' || !(memory instanceof WebAssembly.Memory) || typeof spans !== 'function') {
@@ -562,8 +619,17 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
               // A different parse on the same page must not satisfy this probe.
               if (count && candidate && String.fromCharCode(...new Uint16Array(memory.buffer, candidate, source.length)) === source) {
                 const index = new Uint32Array(memory.buffer, spans(), count * 3)
-                const start = source.indexOf('末级')
-                if (index.some((offset, i) => i % 3 === 0 && offset === start && index[i + 1] === start + 2)) calls.indexed++
+                // Check exact UTF-16 positions, including each explicit quote marker.
+                const ranges = [
+                  [source.indexOf('末级'), 2, 0],
+                  [source.indexOf('细节📝'), 4, 31],
+                  [source.indexOf('回到父项'), 4, 31],
+                  [source.indexOf('> 一致📝'), 6, 32],
+                  [source.indexOf('备注'), 2, 3],
+                  [source.indexOf('> 保留原文'), 6, 32]
+                ]
+                if (ranges.every(([start, length, kind]) => index.some((offset, i) =>
+                  i % 3 === 0 && offset === start && index[i + 1] === start + length && index[i + 2] === kind))) calls.indexed++
               }
               return count
             },
@@ -667,6 +733,7 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
       await exerciseListWhitespace(page, dir)
     }
     const calls = await page.evaluate(() => Reflect.get(window, '__muyaCalls'))
+    if (mode === 'WebAssembly') assert(calls.styled, 'The editor must start after its styles are ready')
     assert.equal(calls.loads, mode === 'baseline' ? 0 : 1)
     assert.equal(calls.traps, mode === 'interrupted' ? 1 : 0)
     // After a trap, the rest of the session must avoid the broken instance.
