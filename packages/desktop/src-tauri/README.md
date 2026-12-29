@@ -238,7 +238,11 @@ node node_modules/tsx/dist/cli.mjs test/parity/results.ts $benchFile $searchFile
 
 `search.ts` 默认按旧版 300 毫秒、当前工作区 100 毫秒分别校验快速打开。对照两个 Tauri 程序时加 `--tauri-baseline`。若两版都使用当前等待，在最后追加 `--quick-waits=100,100`，复测两个旧版用 `--quick-waits=300,300`。这些参数只指定预期值，不改变程序行为。等待不同时，汇总保留可见耗时和两版等待值，迁移评分把该项标成 `different-quick-waits`。
 
-要把同一次快速打开、万段文档读取与页面事件对齐，可另建诊断程序。沿用离线工具和普通生产前端，在单独的 PowerShell 会话中从 `packages/desktop` 运行，`$probeDist` 指向专用的新输出目录。不要使用测试驱动前端或带前端路径覆盖的 `TAURI_CONFIG`。这会替换 Cargo 目标目录的 release 程序，之后制作普通版本须重新构建宿主。
+普通程序可直接运行 `node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $windows render 8`。每个新窗口按顺序打开千段正文、万段正文、千段带列表续行的正文及万段带列表续行的正文。记录请求发起时的可见性与焦点、文件到达编辑器、解析、挂载前的准备、挂载、样式、布局和连续两帧。布局后同时安排零延时定时器，便于判断帧回调变慢时普通定时器能否执行。
+
+页面的 `totalMs` 从发起请求算到 DOM 更新后的第二次帧回调。测试端的 `elapsedMs` 包含调用页面发起打开（`dispatchMs`）、等段落数匹配（`waitForBlocksMs`）、等字体和两帧就绪（`settleMs`）。页面和测试端各用自己的时钟，两组时长互有重叠，都不等同于屏幕显示时间。
+
+要把同一次快速打开、文档读取与页面事件对齐，可另建诊断程序。沿用离线工具和普通生产前端，在单独的 PowerShell 会话中从 `packages/desktop` 运行，`$probeDist` 指向专用的新输出目录。不要使用测试驱动前端或带前端路径覆盖的 `TAURI_CONFIG`。这会替换 Cargo 目标目录的 release 程序，之后制作普通版本须重新构建宿主。
 
 ```powershell
 cargo.exe build --manifest-path src-tauri/Cargo.toml --release --locked --offline --features parity-tests
@@ -250,9 +254,12 @@ $probe = Join-Path $probeDist 'mdRE-Tauri-win-x64/mdre.exe'
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe search 8
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe open 8
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe layout 8
+node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe render-host 8
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe save 32
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe save 8 16
 ```
+
+`render-host` 使用和 `render` 相同的四份样本及 1,200 × 800 视口，并拆分 `requestToUpdateMs`。其中 `ingressMs` 是从页面发起到 Rust 收到请求，`toStoreMs` 是从 Rust 开始发送至页面更新。不要把两者与包含它们的总时长重复相加。
 
 `layout` 使用与 `open` 相同的文档和顺序。只在测试窗口的当前选区对象上观察编辑器对 `anchorNode` 的读取，记录起止时间、结果是否为空、文档可见性和焦点。每次打开后恢复原访问方式。`firstAnchorMs` 仅在编辑树替换结束与观察到 DOM 更新之间有读取时出现，取这个区间的首次读取耗时。它可能包含等待样式重算和布局的时间，与累计用时重叠。单独运行 `open` 核对观察对结果的影响。
 

@@ -1,4 +1,5 @@
-// tsx test/parity/hostTimings.ts <external directory> <parity-tests.exe> search|open|layout|save [windows] [savesPerDocument]
+// tsx test/parity/hostTimings.ts <external directory> <exe> search|open|layout|save|render|render-host [windows] [savesPerDocument]
+// render uses an ordinary release. All other modes need parity-tests.
 // Diagnostic only. These measurements never feed into the migration score.
 import { strict as assert } from 'node:assert'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -234,7 +235,22 @@ const observeAnchorReads = async(page: Page) => {
   }
 }
 
-const openRows = async(page: Page, clock: Clock, directory: string, round: number, layout: boolean) => {
+const correlateOpen = async(clock: Clock, p: Marks) => {
+  const h = await clock.read('open', ['entry', 'locked', 'read', 'loaded', 'flushed', 'send', 'sent'])
+  assert(h.entry >= p.request - clock.uncertaintyMs && h.send <= p.update + clock.uncertaintyMs)
+  return {
+    host: h,
+    durations: {
+      ingressMs: h.entry - p.request, dispatchAndLockMs: h.locked - h.entry,
+      resolveMs: h.read - h.locked, readMs: h.loaded - h.read, flushMs: h.flushed - h.loaded,
+      registerMs: h.send - h.flushed, sendMs: h.sent - h.send, toStoreMs: p.update - h.send
+    }
+  }
+}
+
+type OpenProbe = { mode: 'open' | 'layout' | 'render-host'; clock: Clock } | { mode: 'render' }
+
+const openRows = async(page: Page, directory: string, round: number, options: OpenProbe) => {
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Performance.enable')
   const metrics = async(): Promise<Marks> => {
@@ -242,15 +258,19 @@ const openRows = async(page: Page, clock: Clock, directory: string, round: numbe
     return Object.fromEntries(metrics.map(m => [m.name, m.value]))
   }
   await showBenchmarkTabs(page)
+  const standard = options.mode === 'render' || options.mode === 'render-host'
+  if (standard) await delay(400)
   const rows = []
-  for (const sample of examples('indent', round)) {
-    const file = join(directory, sample.label + '.md')
+  for (const sample of examples(standard ? 'standard' : 'indent', round)) {
+    const label = standard ? sample.size + '-' + sample.label : sample.label
+    const file = join(directory, label + '.md')
     const { content } = documentFixture(sample)
     writeFileSync(file, content, { flag: 'wx' })
     const collect = await observeOpening(page)
-    const collectReads = layout ? await observeAnchorReads(page) : undefined
+    const collectReads = options.mode === 'layout' ? await observeAnchorReads(page) : undefined
     const before = await metrics()
-    const probe = await page.evaluateHandle(path => {
+    const start = performance.now()
+    const probe = await page.evaluateHandle(({ path, standard, hasItems }) => {
       const marks: Marks = {}
       const ipc = window.electron.ipcRenderer
       // The editor subscribed before this probe. It can parse and mount
@@ -270,7 +290,7 @@ const openRows = async(page: Page, clock: Clock, directory: string, round: numbe
       const container = document.querySelector('.editor-component')
       if (!container) throw new Error('Missing editor')
       const observer = new MutationObserver(() => {
-        if (!marks.opened || !container.querySelector('li')) return
+        if (!marks.opened || !container.querySelector(hasItems ? 'li' : '.mu-paragraph-content')) return
         observer.disconnect()
         marks.dom = performance.now()
         // Force the first outstanding layout explicitly in this diagnostic.
@@ -280,16 +300,22 @@ const openRows = async(page: Page, clock: Clock, directory: string, round: numbe
           marks.frame = performance.now()
           requestAnimationFrame(() => { marks.second = performance.now() })
         })
+        if (standard) setTimeout(() => { marks.timer = performance.now() }, 0)
       })
       observer.observe(container, { childList: true, subtree: true })
+      marks.visible = Number(!document.hidden)
+      marks.focused = Number(document.hasFocus())
       marks.request = performance.now()
       ipc.send('mt::open-file', path, {})
       return marks
-    }, file)
+    }, { path: file, standard, hasItems: sample.items > 0 })
+    const dispatched = performance.now()
     await page.waitForFunction(n =>
       document.querySelectorAll('.editor-component .mu-paragraph-content').length === n,
-    sample.size - 1 + (sample.paragraphs ?? sample.items))
+    sample.size - 1 + (sample.paragraphs ?? Math.max(1, sample.items)))
+    const counted = performance.now()
     await settle(page)
+    const settled = performance.now()
     const after = await metrics()
     const reads = await collectReads?.()
     const rendering: Marks = {}
@@ -298,6 +324,8 @@ const openRows = async(page: Page, clock: Clock, directory: string, round: numbe
       assert(Number.isFinite(delta) && delta >= 0, 'Invalid render counters for ' + key)
       rendering[key] = delta
     }
+    // A delayed timer must not extend the measured opening interval.
+    if (standard) await page.waitForFunction(marks => Number.isFinite(marks.timer), probe)
     const p = await probe.jsonValue()
     await probe.dispose()
     let times: number[] = []
@@ -306,22 +334,25 @@ const openRows = async(page: Page, clock: Clock, directory: string, round: numbe
     for (const read of reads ?? []) {
       assert(Number.isFinite(read.start) && Number.isFinite(read.end) && read.end >= read.start)
     }
-    const h = await clock.read('open', ['entry', 'locked', 'read', 'loaded', 'flushed', 'send', 'sent'])
     ordered(p, ['request', 'update', 'opened', 'dom', 'layout', 'frame', 'second'])
     assert(p.height > 0 && times[0] >= p.update && p.dom >= times[7], JSON.stringify({ p, times }))
-    assert(h.entry >= p.request - clock.uncertaintyMs && h.send <= p.update + clock.uncertaintyMs)
+    if (standard) ordered(p, ['layout', 'timer'])
+    const correlated = options.mode === 'render' ? undefined : await correlateOpen(options.clock, p)
     const active = await state(page)
     assert.equal(active.name, file)
     assert.equal(active.text, content)
     assert(!active.dirty)
     assert.equal(await page.locator('.editor-component li').count(), sample.items)
+    assert.equal(readFileSync(file, 'utf8'), content)
     rows.push({
-      label: sample.label, host: h, page: p, times, rendering, anchorReads: reads,
+      label, host: correlated?.host, page: p, times, rendering, anchorReads: reads,
       durations: {
-        ingressMs: h.entry - p.request, dispatchAndLockMs: h.locked - h.entry,
-        resolveMs: h.read - h.locked, readMs: h.loaded - h.read, flushMs: h.flushed - h.loaded,
-        registerMs: h.send - h.flushed, sendMs: h.sent - h.send, toStoreMs: p.update - h.send,
-        beforeParseMs: times[0] - p.update, ...opening, afterMountMs: p.dom - times[7],
+        // These three waits run in the driver. Keep the page clock separate.
+        dispatchMs: dispatched - start, waitForBlocksMs: counted - dispatched,
+        settleMs: settled - counted, elapsedMs: settled - start,
+        ...correlated?.durations, requestToUpdateMs: p.update - p.request,
+        beforeParseMs: times[0] - p.update, ...opening, parseToMountMs: times[2] - times[1], afterMountMs: p.dom - times[7],
+        timerMs: standard ? p.timer - p.layout : undefined,
         firstAnchorMs: first ? first.end - first.start : undefined,
         styleMs: rendering.RecalcStyleDuration * 1000, layoutMs: rendering.LayoutDuration * 1000,
         remainingLayoutMs: p.layout - p.dom, firstFrameMs: p.frame - p.layout, nextFrameMs: p.second - p.frame,
@@ -415,7 +446,8 @@ const saveRows = async(page: Page, clock: Clock, directory: string, round: numbe
 const main = async() => {
   const [output, exe, mode, repeats = '8', count, ...rest] = process.argv.slice(2)
   assert(isAbsolute(output) && isAbsolute(exe) && !rest.length)
-  assert(mode === 'search' || mode === 'open' || mode === 'layout' || mode === 'save')
+  assert(mode === 'search' || mode === 'open' || mode === 'layout' || mode === 'save' ||
+    mode === 'render' || mode === 'render-host')
   assert(count === undefined || mode === 'save')
   const savesPerDocument = Number(count ?? 1)
   assert(Number.isSafeInteger(savesPerDocument) && savesPerDocument > 0)
@@ -432,7 +464,7 @@ const main = async() => {
     mode, rounds, savesPerDocument: mode === 'save' ? savesPerDocument : undefined,
     sha256: sha256(exe), windows: [] as unknown[]
   }
-  process.env.MDRE_TEST_TIMINGS = '1'
+  if (mode !== 'render') process.env.MDRE_TEST_TIMINGS = '1'
   for (let round = 0; round < rounds; round++) {
     const profile = join(root, String(round))
     mkdirSync(profile)
@@ -446,8 +478,8 @@ const main = async() => {
     const errors: string[] = []
     page.on('pageerror', e => errors.push(e.message))
     try {
-      const clock = await connect(host)
-      if (mode === 'save') {
+      const clock = mode === 'render' ? undefined : await connect(host)
+      if (mode === 'save' || mode === 'render' || mode === 'render-host') {
         const screen = await page.context().newCDPSession(page)
         await screen.send('Emulation.setDeviceMetricsOverride', {
           width: 1200, height: 800, deviceScaleFactor: 1, mobile: false
@@ -455,13 +487,15 @@ const main = async() => {
       }
       const viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])
       let samples
-      if (mode === 'search') samples = await searchRows(page, clock, names)
+      if (mode === 'render') samples = await openRows(page, profile, round, { mode })
+      else if (!clock) throw new Error('Missing host clock')
+      else if (mode === 'search') samples = await searchRows(page, clock, names)
       else if (mode === 'save') samples = await saveRows(page, clock, profile, round, savesPerDocument)
-      else samples = await openRows(page, clock, profile, round, mode === 'layout')
+      else samples = await openRows(page, profile, round, { mode, clock })
       assert.deepEqual(errors, [])
       assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]), viewport)
-      report.windows.push({ round, viewport, uncertaintyMs: clock.uncertaintyMs, samples })
-      console.log(round, samples.length, 'samples, clock uncertainty ±', clock.uncertaintyMs, 'ms')
+      report.windows.push({ round, viewport, uncertaintyMs: clock?.uncertaintyMs, samples })
+      console.log(round, samples.length, 'samples', clock ? 'clock uncertainty ±' + clock.uncertaintyMs + ' ms' : 'page only')
       writeFileSync(join(root, 'timings.json'), JSON.stringify(report, null, 2))
     } finally {
       await host.close()
