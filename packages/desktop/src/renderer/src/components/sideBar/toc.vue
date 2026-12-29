@@ -55,7 +55,7 @@ import bus from '../../bus'
 import { storeToRefs } from 'pinia'
 import { ArrowRight } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
-import type { TreeInstance } from 'element-plus'
+import type { TreeInstance, TreeOptionProps } from 'element-plus'
 
 const { t } = useI18n()
 const props = defineProps<{ visible?: boolean }>()
@@ -84,9 +84,21 @@ onBeforeUnmount(() => {
   }
 })
 
-const defaultProps = {
+type OutlineNode = NonNullable<ReturnType<TreeInstance['getNode']>>
+const visibleNode = (node: OutlineNode): OutlineNode => {
+  let visible = node
+  for (let parent = node.parent; parent?.level; parent = parent.parent) {
+    if (!parent.expanded) visible = parent
+  }
+  return visible
+}
+
+const defaultProps: TreeOptionProps = {
   children: 'children',
-  label: 'label'
+  label: 'label',
+  // el-tree checks only the immediate parent on ArrowUp/Down. A hidden
+  // grandchild can still have an expanded parent after a section folds.
+  disabled: (_data, node) => visibleNode(node) !== node
 }
 
 interface TocNodeData {
@@ -157,43 +169,28 @@ const toggleAll = (): void => setAllExpanded(allCollapsed.value)
 defineExpose({ canToggleAll, allCollapsed, setAllExpanded, toggleAll })
 
 // Hidden descendants keep their own state, without expanding their ancestors.
-const expandedKeys = computed<string[]>(() => {
-  const keys: string[] = []
-  const walk = (nodes: KeyedTocNode[]): void => {
-    for (const node of nodes) {
-      if (!collapsedKeys.value.has(node.key)) keys.push(node.key)
-      walk(node.children)
-    }
-  }
-  walk(keyedToc.value)
-  return keys
-})
+// Passing leaf keys to el-tree also mounts an empty child group for each one.
+const expandedKeys = computed(() => branchKeys.value.filter(key => !collapsedKeys.value.has(key)))
 
-watch([() => currentFile.value?.id, keyedToc, collapsedKeys], async() => {
-  const tabId = currentFile.value?.id
-  const nodes = keyedToc.value
+watch([() => currentFile.value?.id, branchKeys, collapsedKeys], async([tabId, keys], [, previous]) => {
   await nextTick()
-  if (tabId !== currentFile.value?.id || nodes !== keyedToc.value) return
+  if (tabId !== currentFile.value?.id || keys !== branchKeys.value) return
   const tree = tocTreeRef.value
   if (!tree) return
 
-  // default-expanded-keys only expands nodes; a rebuilt tree also needs collapses.
-  const restore = (items: KeyedTocNode[]): void => {
-    for (const item of items) {
-      const node = tree.getNode(item.key)
-      if (node) {
-        const expanded = !collapsedKeys.value.has(item.key)
-        if (node.expanded !== expanded) {
-          if (expanded) node.expand(undefined, false)
-          else node.collapse()
-        }
-      }
-      restore(item.children)
-    }
-  }
+  // el-tree can rebuild with the previous expansion keys. Include former
+  // branches so a heading that just lost its last child is collapsed too.
+  const restore = previous && previous !== keys ? new Set([...previous, ...keys]) : keys
   restoringTree = true
   try {
-    restore(nodes)
+    for (const key of restore) {
+      const node = tree.getNode(key)
+      if (!node) continue
+      const expanded = !node.isLeaf && !collapsedKeys.value.has(key)
+      if (node.expanded === expanded) continue
+      if (expanded) node.expand(undefined, false)
+      else node.collapse()
+    }
   } finally {
     restoringTree = false
   }
@@ -223,11 +220,9 @@ const revealActiveHeading = async(): Promise<void> => {
   tree?.setCurrentKey(activeNodeKey.value || undefined, false)
   if (!tree || props.visible === false) return
   const treeElement = tree.$el as HTMLElement
-  let node = activeNodeKey.value ? tree.getNode(activeNodeKey.value) : null
-  for (let ancestor = node?.parent; ancestor?.level; ancestor = ancestor.parent) {
-    if (!ancestor.expanded) node = ancestor
-  }
-  if (!node) return
+  const active = activeNodeKey.value ? tree.getNode(activeNodeKey.value) : null
+  if (!active) return
+  const node = visibleNode(active)
   tree.setCurrentKey(node.key, false)
   if (preserveOutlinePosition) return
   const label = Array.from(treeElement.querySelectorAll<HTMLElement>('[data-toc-key]'))
