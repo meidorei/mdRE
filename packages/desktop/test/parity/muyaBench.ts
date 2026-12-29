@@ -267,7 +267,7 @@ export const observeInputs = async(page: Page) => {
     }, { signal })
     return { controller, rows, changes, observer, tasks }
   })
-  return async(count: number) => {
+  return async(count: number, record?: (stamps: number[][]) => void) => {
     const { rows, changes, intervals } = await probe.evaluate(({ controller, rows, changes, observer, tasks }) => {
       controller.abort()
       tasks.push(...observer.takeRecords())
@@ -277,6 +277,7 @@ export const observeInputs = async(page: Page) => {
     })
     await probe.dispose()
     assert.equal(rows.length, count, 'Expected one beforeinput per character')
+    record?.(rows)
     return rows.map((row, i) => {
       assert.equal(row.length, 7, 'Missing input or frame marker')
       assert(row.every((ms, j) => Number.isFinite(ms) && (!j || ms >= row[j - 1])))
