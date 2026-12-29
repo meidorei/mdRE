@@ -163,7 +163,7 @@ pnpm -C packages/muya test:rust
 - `node node_modules/tsx/dist/cli.mjs test/parity/muyaBench.ts $results $reference $windows 10` 交替启动两个 Tauri 版本。`$reference` 为改动前程序的绝对路径，参见[交接中的对照程序](../../../docs/HANDOFF.md#接手检查)。每轮每版分别打开千段和万段文档，然后将两份文档各自中间的一个段落换成带续行的列表项再测。每份文档逐字输入并按 `Ctrl+S`，检查未保存状态、回读内容以及同类样本的文件摘要。先记录原始窗口的 `initial`，再为两版固定 `1200 × 800`、100% 的测量视口，逐个文档复核尺寸。原始 `measurements.json` 包含程序摘要、两组视口、逐字分类、插入和两帧等待耗时、打开与保存时间。单独运行，避免同机并发压测。
 - `node node_modules/tsx/dist/cli.mjs test/parity/muyaBench.ts $results $reference $windows 8 lists` 单独测量万段文档中的空项、子项之间的空行、制表符分隔行和相邻列表。每两轮将第一份文档轮换到末尾，八轮覆盖每种文档位置和两个程序的启动先后顺序。核对文档中的段落数、列表项数、编辑后文本及文件字节。制表符分隔行按现有写入规则保存为空行。
 - `node node_modules/tsx/dist/cli.mjs test/parity/muyaGroups.ts $results $reference $windows` 比较 1,200 段文档在两个版本及新版自定义 CSS 下的布局、跨段选区、两级全选、复制、专注模式、分段与保存重开。新版额外检查跨段打字、粘贴和合成输入的取消、提交、一次撤销与重做。复制粘贴使用内存中的 `DataTransfer`，合成输入由 CDP 驱动。
-- `muyaBench.ts` 的四组参数为 `10 standard`、`8 lists`、`8 indent` 和 `8 quotes`。最后一组覆盖引用中的相邻标题、不同列表标记、有序列表中断和嵌套子项。每组依次跑普通、追加 `--open` 和追加 `--events` 三次。用 `muyaKeys.ts $results $reference $windows 6` 测按键，追加 `--arrows` 单独测连续移动。用 `muyaViews.ts $results $reference $windows 6` 及追加 `--sections` 测两种文档的源码往返。各自的原始记录交给 `node node_modules/tsx/dist/cli.mjs test/parity/muyaResults.ts <measurements.json>` 核对。
+- `muyaBench.ts` 的六组参数为 `10 standard`、`8 lists`、`8 indent`、`8 quotes`、`8 loose` 和 `8 item-quotes`。`quotes` 覆盖引用中的相邻标题、不同列表标记、有序列表中断和嵌套子项。`loose` 在万段正文中分别插入带多个段落的普通列表项、任务项、嵌套子项和引用内有序列表项。`item-quotes` 覆盖项首引用、普通段落后引用、任务项引用和引用内列表中的引文。每组依次跑普通、追加 `--open` 和追加 `--events` 三次。用 `muyaKeys.ts $results $reference $windows 6` 测按键，追加 `--arrows` 单独测连续移动。用 `muyaViews.ts $results $reference $windows 6` 及追加 `--sections` 测两种文档的源码往返。各自的原始记录交给 `node node_modules/tsx/dist/cli.mjs test/parity/muyaResults.ts <measurements.json>` 核对。
 - `node node_modules/tsx/dist/cli.mjs test/parity/capture.ts $results $windows` 采集同宿主截图、布局、焦点和选区。两版各用新的输出目录。在测试子进程设置 `MDRE_PARITY_LANGUAGE=zh-CN`、`MDRE_PARITY_STATES=1`、`MDRE_PARITY_PREFERENCES=1`。`MDRE_PARITY_THEME` 分别取 `light` 和 `dracula`，`MDRE_PARITY_SCALE` 分别取 `1` 和 `1.5`。缩放只在测试页面模拟。两次采集应使用同一显示模式。远程桌面连接或断开时可能发生系统缩放切换，若发生则保留中断记录，待比例稳定后从头复测这组对照。真实显示比例为 150% 时，WebView2 模拟 100% 可能报告 `1.0000000298023224`。测试用[相对缩放的单精度计算](../test/parity/webview.ts)复算该值，仍按目标像素数校验原图。脚本逐张检查截图前后的实际设备像素比和 PNG 尺寸，所有缩放均用同一 CDP 会话设置视口并截图。复核时比较 `layout.json` 的 `viewport`、布局和选区，单独核对 `source.json` 及原图。命令面板的 `commands-open.png` 保留刚打开的画面。用 `command-states.json` 查看 P 键是否在搜索框内松开，以及首项选中、鼠标移到第二项前后的状态。`commands.png` 和 `commands-hover.png` 分别保存选中第一项后移出菜单与悬停第二项的画面。测原版 Electron 时省略 `$windows`，将 `MDRE_PARITY_ASAR` 设为对应的 `app.asar` 绝对路径并启用 `MDRE_PARITY_KEYS=1`，使用与旧版匹配的本机 Electron。
 
 ```powershell
@@ -185,6 +185,8 @@ node node_modules/tsx/dist/cli.mjs test/parity/frames.ts $results $windows $elec
 ## 调试程序与桌面用例
 
 只有带 `parity-tests` 特性的调试构建才支持模拟保存对话框与写入延迟。先按[离线检查](#离线检查)生成普通前端并完成[临时终端准备](#临时终端准备)。在同一子进程的 `packages/desktop/src-tauri` 目录中执行下列示例。按提示输入已备好的仓库外专用测试目录，勿用真实应用数据目录。
+
+`TAURI_CONFIG` 中的 `build.frontendDist` 使用相对于 `src-tauri/` 的目录，例如 `../dist/tauri-tests`。带盘符的 `C:/…` 可能被解析为 URL，导致调试程序没有嵌入页面。若 WebView 停在 `about:blank` 并报 `No editor webview`，先核对这里与 Vite 输出是否对应，再重新构建调试程序。测试资料和文档副本仍放在仓库外。
 
 ```powershell
 $results = (Resolve-Path -LiteralPath (Read-Host '测试目录绝对路径')).Path
@@ -226,6 +228,12 @@ node node_modules/tsx/dist/cli.mjs test/parity/scroll.ts $results $electron $win
 逐条执行，期间避免运行构建或其他界面测试。在共用的 Windows 桌面测试时，可只对当前测试进程设置 `MDRE_PARITY_IDLE_SECONDS`（1 至 3600 秒）。每次启动便携程序前会等待桌面空闲，减少测试窗口打断输入的机会。此选项只查询距上次输入的时间，等待和查询耗时均不计入启动时间。它无法阻止测试过程中途切换焦点。每条命令在开头打印本次数据目录，样本分别写入其中的 `measurements.json`。将 `bench.ts` 和 `search.ts` 生成的两个 JSON 文件的绝对路径依次传给 `node node_modules/tsx/dist/cli.mjs test/parity/results.ts`，可重新汇总配对样本。脚本检查轮次、运行顺序、事件数与搜索命中数，缺失或多出的样本会报错。综合滚动固定每轮 120 个间隔。脚本从逐帧记录重新计数，核对三个阈值的每轮占比，再按总次数计算平均占比，避免相同的长帧总数因浮点累加顺序不同而产生差值。
 
 启动从创建进程计至正文可编辑，分别使用新建测试资料和第二次启动。内存统计整个进程树，以 MiB 为单位。输入、切换和文档打开等待字体及两次动画帧回调。汇总保留中位数、P95、均值和极值，差值按新版减旧版计算。长帧比例用均值，输入和帧耗时用合并样本的 P95，其余主要指标用中位数。
+
+要复算[相对原 Electron 的 16 项目标](../../../docs/TESTING.md#性能验收方法)，将三个测试各自生成的 `measurements.json` 路径依次作为 `$benchFile`、`$searchFile` 和 `$scrollFile`。三组必须同轮数、同一对程序，保留各自的 `programs.json` 及滚动目录的 `summary.json`。第三个参数会启用逐帧复核。输出的 `acceptance` 列出达标数、未达标项和逐项目标，`metrics` 保留原始精度的统计结果。
+
+```powershell
+node node_modules/tsx/dist/cli.mjs test/parity/results.ts $benchFile $searchFile $scrollFile
+```
 
 单独测启动时，在 `bench.ts` 的参数末尾加 `--startup-only`。同为 Tauri 时先写 `--tauri-baseline`。照常等到正文可编辑，结束计时后再读取导航、首页响应、DOM 就绪、宿主调用及焦点。用 `node node_modules/tsx/dist/cli.mjs test/parity/results.ts <startup.json>` 复算。保留同目录的 `programs.json`。普通综合对照和搜索也会记录程序摘要，复算时两份摘要必须一致。历史 Electron 对照若两边都没有摘要，仍可读取。
 

@@ -1,9 +1,11 @@
-// Supply bench and search measurements, or startup.json from bench.ts --startup-only.
+// Supply bench and search measurements, optionally followed by scroll measurements
+// for Electron migration goals, or startup.json from bench.ts --startup-only.
 // Refuse partial runs instead of accidentally comparing unlike samples.
 import { strict as assert } from 'node:assert'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { Measurement } from './bench'
+import { checkScroll, countScrollFramesOver, scrollFrames, scrollSummary, type ScrollTrial } from './scrollResults'
 import type { Row } from './search'
 
 type Statistic = 'median' | 'p95' | 'mean'
@@ -33,7 +35,7 @@ function compare<T extends { edition: string }>(
   return { statistic, [baseline]: reference, tauri, delta, percent }
 }
 
-function checkPairs<T extends { edition: string; round: number }>(rows: T[], labels: string[], key: (r: T) => string) {
+function checkPairs<T extends { edition: string; round: number }, K>(rows: T[], labels: K[], key: (r: T) => K) {
   const rounds = rows.length / (2 * labels.length)
   assert(Number.isInteger(rounds) && rounds > 0, 'Missing benchmark samples')
   let index = 0
@@ -49,19 +51,22 @@ function checkPairs<T extends { edition: string; round: number }>(rows: T[], lab
   return rounds
 }
 
-const [benchFile, searchFile, ...extra] = process.argv.slice(2)
-assert(benchFile && !extra.length, 'Supply startup.json or both bench and UI search measurements')
+const [benchFile, searchFile, scrollFile, ...extra] = process.argv.slice(2)
+assert(benchFile && !extra.length, 'Supply startup.json or bench, UI search and optional scroll measurements')
 const startupOnly = basename(benchFile) === 'startup.json'
-assert(startupOnly ? !searchFile : searchFile, 'Do not mix startup probes with desktop measurements')
+assert(startupOnly ? !searchFile && !scrollFile : searchFile, 'Do not mix startup probes with desktop measurements')
 const bench: Measurement[] = JSON.parse(readFileSync(benchFile, 'utf8'))
 const baseline = bench[0]?.edition === 'baseline' ? 'baseline' : 'electron'
 const rounds = checkPairs(bench, ['fresh', 'repeat'], row => row.launch)
 
-// Older Electron pairs have no companion files. For new recordings the
-// program hashes must agree between the UI search and editor workloads.
+// Older Electron pairs have no companion files. A migration score always
+// requires matching program hashes for all three workloads.
 const readPrograms = (file: string) => {
   const path = join(dirname(file), 'programs.json')
-  if (!startupOnly && baseline === 'electron' && !existsSync(path)) return
+  if (!existsSync(path)) {
+    assert(!startupOnly && !scrollFile && baseline === 'electron', 'Missing program hashes for ' + file)
+    return
+  }
   const hashes = JSON.parse(readFileSync(path, 'utf8'))
   assert.deepEqual(Object.keys(hashes).sort(), [baseline, 'tauri'])
   for (const key of [baseline, 'tauri']) assert.match(hashes[key], /^[a-f0-9]{64}$/)
@@ -133,9 +138,9 @@ if (startupOnly) {
 
   // Each round has the same number of frames. Add integer counts before
   // division so two equal totals cannot differ by a floating-point rounding bit.
-  const frameRates = (counts: number[]) => ({
-    ...summarize(counts.map(count => count * 100 / repetitions.frames)),
-    mean: counts.reduce((sum, count) => sum + count, 0) * 100 / (counts.length * repetitions.frames)
+  const frameRates = (perRound: number) => (counts: number[]) => ({
+    ...summarize(counts.map(count => count * 100 / perRound)),
+    mean: counts.reduce((sum, count) => sum + count, 0) * 100 / (counts.length * perRound)
   })
   const doubleFrame = 2000 / refreshHz
   for (const [key, threshold] of Object.entries({
@@ -148,7 +153,7 @@ if (startupOnly) {
       const count = row.events.frames.filter(ms => ms > threshold).length
       assert.equal(row.values[key], count * 100 / repetitions.frames, 'Inconsistent frame rate for ' + key)
       return [count]
-    }, 'mean', frameRates)
+    }, 'mean', frameRates(repetitions.frames))
   }
 
   for (const row of searches) {
@@ -161,5 +166,37 @@ if (startupOnly) {
         row.mode === mode && (query === 'all' || row.query === query) ? [row.elapsed] : [], 'median')
     }
   }
-  console.log(JSON.stringify({ rounds, searchRounds, refreshHz, programs, metrics }, null, 2))
+  const migrationGoals = (file: string) => {
+    assert.equal(baseline, 'electron', 'Migration goals require the original Electron benchmark')
+    assert.notEqual(programs.electron, programs.tauri, 'The two builds must differ')
+    assert.deepEqual(readPrograms(file), programs, 'Bench and scroll builds differ')
+    assert.equal(searchRounds, rounds, 'Bench and search rounds differ')
+    const scroll: ScrollTrial[] = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(checkPairs(scroll, [scrollFrames], row => row.moved), rounds, 'Bench and scroll rounds differ')
+    for (const row of scroll) checkScroll(row, scroll[0])
+    // Only the companion summary records the refresh rate. Replay all intervals
+    // at the editor benchmark's rate and score the raw measurements.
+    const saved = JSON.parse(readFileSync(join(dirname(file), 'summary.json'), 'utf8'))
+    assert.equal(saved.refreshHz, refreshHz, 'Bench and scroll refresh rates differ')
+    assert.deepEqual(saved, scrollSummary(scroll, 'electron', rounds, refreshHz), 'Inconsistent scroll summary')
+    metrics.scrollLongFramesPercent = compare(scroll, row =>
+      [countScrollFramesOver(row.frames, doubleFrame)], 'mean', frameRates(scrollFrames))
+
+    // docs/TESTING.md. Only the two frame proportions use a no-increase goal.
+    const minimumReductionPercent = {
+      'startup-fresh': 15, 'startup-repeat': 15, 'startup-all': 15, privateWorkingSet: 20,
+      openPlainMs: 15, open10kMs: 15, openTablesMs: 15, switchPlain: 15, switchTables: 15,
+      input10k: 20, filesFirst: 15, textFirst: 15, 'quick-all': 15, 'sidebar-all': 15,
+      longFramesPercent: 0, scrollLongFramesPercent: 0
+    }
+    const goals = Object.entries(minimumReductionPercent).map(([key, minimum]) => {
+      const { delta, percent } = metrics[key]
+      const met = minimum === 0 ? delta <= 0 : percent !== null && percent <= -minimum
+      return { key, minimumReductionPercent: minimum, met }
+    })
+    const missed = goals.filter(goal => !goal.met).map(goal => goal.key)
+    return { met: goals.length - missed.length, total: goals.length, missed, goals }
+  }
+  const acceptance = scrollFile ? migrationGoals(scrollFile) : undefined
+  console.log(JSON.stringify({ rounds, searchRounds, refreshHz, programs, metrics, acceptance }, null, 2))
 }

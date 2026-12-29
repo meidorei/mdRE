@@ -77,7 +77,8 @@ const hostEntry: Plugin = {
     order: 'pre',
     handler(html) {
       return html
-        .replace('src="/src/main.ts"', 'src="/src/host/tauri-entry.ts"')
+        // Only the bridge can start while the editor styles are loading.
+        .replace('src="/src/main.ts"', 'async src="/src/host/tauri-entry.ts"')
         .replace("script-src 'self';", muyaText ? "script-src 'self' 'wasm-unsafe-eval';" : "script-src 'self';")
         .replace("default-src 'self';", [
           "default-src 'self';",

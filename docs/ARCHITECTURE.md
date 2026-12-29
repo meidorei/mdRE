@@ -36,7 +36,7 @@ mdRE 在一个窗口中管理多个标签。每个标签有独立的文档标识
 
 编辑窗口的焦点事件更新会话中的活动窗口和激活时间。WebView2 可能在监听器安装前获得焦点，因此程序请求切换窗口后，还会在界面线程核对 Windows 当前前台窗口的句柄。只有目标编辑窗口确实位于前台时才补记激活。设置窗口不参与文档恢复。窗口事件先进入待写队列，下一次访问会话时合并，空闲时在后台写盘。[恢复逻辑](../packages/desktop/src-tauri/src/session.rs)按已保存的活动窗口标识优先选择，找不到该标识时再比较激活时间。
 
-[构建配置](../packages/desktop/tauri.vite.config.ts)在内容安全策略之后引入样式表，并为主页面、快捷键及其静态依赖各生成一次模块预加载。WebView2 在等待 `desktop_boot` 时可以读取和编译这些脚本。[窗口入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)仍先安装 `window.electron` 再执行依赖它的代码。将高亮、HTML 生成和控件依赖分开打包，减少这些库获取调用位置时需要重新分析的代码量。主题样式文本、Muya 的 WASM 和 Markdown 依赖可分别编译。编辑器保持同步初始化。[设置路由](../packages/desktop/src/renderer/src/router/index.ts)按需加载页面，Windows 设置窗口等待首次路由就绪再通知宿主显示。
+[构建配置](../packages/desktop/tauri.vite.config.ts)在内容安全策略之后引入样式表，并为主页面、快捷键及其静态依赖各生成一次模块预加载。Tauri 的[窗口入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)使用异步模块，加载样式时即可发起 `desktop_boot`，在安装 `window.electron` 后预取编辑会话。入口等待页面的 `load` 事件或确认加载已完成，再安装快捷键、加载主界面和还原选区。编辑器保持同步初始化。将高亮、HTML 生成和控件依赖分开打包，减少这些库获取调用位置时需要重新分析的代码量。主题样式文本、Muya 的 WASM 和 Markdown 依赖可分别编译。[设置路由](../packages/desktop/src/renderer/src/router/index.ts)按需加载页面，Windows 设置窗口等待首次路由就绪再通知宿主显示。
 
 只有编辑窗口在执行 Vue 入口前通过原有的 `mt::state::get-window-initialization` 读取会话，避免脚本执行和首次布局阻塞宿主回执。[桥接层](../packages/desktop/src/renderer/src/host/transport.ts)只将结果交给本页第一次初始化请求。读取期间或挂载前收到任何宿主消息都丢弃早读结果，即使对应监听器尚未注册。读取失败、结果失效或再次挂载时，向宿主重新取会话和令牌。第二次启动转发文件仍须等待目标编辑器就绪，再按原流程提交待处理编辑。参见[桥接测试](../packages/desktop/test/unit/specs/windows-transport.spec.ts)和[多进程测试](../packages/desktop/test/parity/instances.ts)。
 
