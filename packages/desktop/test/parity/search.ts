@@ -36,7 +36,7 @@ export function fixture(path: string, count: number): string[] {
 
 export async function run(
   page: Page, mode: Mode, query: Query, some: string[], quickWaitMs: number,
-  record?: (markers: { detected: number; frame: number; visible: number }) => void
+  record?: (markers: { start: number; detected: number; frame: number; visible: number }) => void
 ) {
   const quick = mode === 'quick'
   const field = page.locator(quick ? '.command-palette input.search:visible' : '.side-bar .search-input').first()
@@ -77,7 +77,7 @@ export async function run(
         const current = names()
         if (ready(current)) {
           const visible = performance.now()
-          return { elapsed: visible - start, names: current, markers: { detected, frame: first, visible } }
+          return { elapsed: visible - start, names: current, markers: { start, detected, frame: first, visible } }
         }
       }
       if (performance.now() > start + 12000) {

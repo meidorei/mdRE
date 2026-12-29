@@ -251,13 +251,15 @@ $env:MDRE_TAURI_DIST = $probeDist
 node src-tauri/scripts/windows.mjs --stage-only --no-installer --no-zip
 if ($LASTEXITCODE) { throw 'Diagnostic staging failed' }
 $probe = Join-Path $probeDist 'mdRE-Tauri-win-x64/mdre.exe'
-node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe search 8
+node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe search 16 input
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe open 8
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe layout 8
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe render-host 8
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe save 32
 node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe save 8 16
 ```
+
+`search` 用最后一个字符的 `keydown` 作为总耗时起点。当前程序用 `search 16 input`，从文字提交计工作区等待。按松键查询的旧程序用 `search 16 keyup`，省略最后一项也按旧程序的方式计时。参数只选校验起点，不改变实际等待。每个新窗口轮换首个查询，其余三项依次循环，每窗按同一顺序重复三次。窗口数取 4 的倍数时，四种查询作为首项的次数相同。迁移评分仍用 `search.ts` 原有顺序。
 
 `render-host` 使用和 `render` 相同的四份样本及 1,200 × 800 视口，并拆分 `requestToUpdateMs`。其中 `ingressMs` 是从页面发起到 Rust 收到请求，`toStoreMs` 是从 Rust 开始发送至页面更新。不要把两者与包含它们的总时长重复相加。
 

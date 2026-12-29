@@ -1,4 +1,5 @@
-// tsx test/parity/hostTimings.ts <external directory> <exe> search|open|layout|save|render|render-host [windows] [savesPerDocument]
+// tsx test/parity/hostTimings.ts <external directory> <exe> search|open|layout|save|render|render-host [windows] [option]
+// For search, pass input or keyup (legacy default). For save, pass saves per document.
 // render uses an ordinary release. All other modes need parity-tests.
 // Diagnostic only. These measurements never feed into the migration score.
 import { strict as assert } from 'node:assert'
@@ -98,6 +99,9 @@ const observeSearch = async(page: Page) => page.evaluateHandle(() => {
   field.addEventListener('keydown', event => {
     if (event.key === 'z') stamps.down = performance.now()
   }, { capture: true, signal })
+  field.addEventListener('input', event => {
+    if (event instanceof InputEvent && event.data === 'z') stamps.input = performance.now()
+  }, { capture: true, signal })
   field.addEventListener('keyup', event => {
     if (event.key === 'z') stamps.up = performance.now()
   }, { capture: true, signal })
@@ -147,12 +151,17 @@ const observeSearch = async(page: Page) => page.evaluateHandle(() => {
   }
 })
 
-const searchRows = async(page: Page, clock: Clock, names: string[]) => {
+const searchRows = async(page: Page, clock: Clock, names: string[], round: number, trigger: 'input' | 'keyup') => {
   await openSearch(page)
   await page.locator('.command-palette input.search').waitFor()
+  // Rotate the first query between windows. Within a window repeat the same
+  // order so each query has two later observations in the same position.
+  const queries = ['some', 'none', 'limited', 'replaced'] as const
+  const offset = round % queries.length
+  const order = [...queries.slice(offset), ...queries.slice(0, offset)]
   const rows = []
   for (let cycle = 0; cycle < 3; cycle++) {
-    for (const query of ['some', 'none', 'limited', 'replaced'] as const) {
+    for (const query of order) {
       const probe = await observeSearch(page)
       const visibility: Marks = {}
       const result = await search(page, 'quick', query, names, 100, markers => { Object.assign(visibility, markers) })
@@ -169,9 +178,11 @@ const searchRows = async(page: Page, clock: Clock, names: string[]) => {
       assert.equal(count, query === 'limited' ? 31 : result.count)
       assert.equal(cancelled, query === 'limited')
       Object.assign(p, visibility)
-      ordered(p, ['down', 'up', 'request', ...(count ? ['first'] : []), 'terminal', 'dom', 'detected', 'frame', 'visible'])
+      const origin = trigger === 'input' ? 'input' : 'up'
+      ordered(p, ['down', 'start', 'input', 'up'])
+      ordered(p, [origin, 'request', ...(count ? ['first'] : []), 'terminal', 'dom', 'detected', 'frame', 'visible'])
       ordered(p, ['request', 'ack'])
-      assert(p.request - p.up >= 95, 'Missing debounce')
+      assert(p.request - p[origin] >= 95, 'Missing debounce after ' + trigger)
       const h = await clock.read(id, ['entry', 'authorize', 'authorized', 'spawn', 'worker', 'scan',
         ...(count ? ['first'] : []), 'terminal'], ['reply'])
       ordered(h, ['spawn', 'reply'])
@@ -182,7 +193,8 @@ const searchRows = async(page: Page, clock: Clock, names: string[]) => {
       rows.push({
         cycle, query, id, count, host: h, page: p,
         durations: {
-          waitMs: p.request - p.up, ingressMs: h.entry - p.request, dispatchMs: h.authorize - h.entry,
+          keyToInputMs: p.input - p.start, inputToUpMs: p.up - p.input,
+          waitMs: p.request - p[origin], ingressMs: h.entry - p.request, dispatchMs: h.authorize - h.entry,
           authorizeMs: h.authorized - h.authorize, registerMs: h.spawn - h.authorized,
           workerMs: h.worker - h.spawn, scannerMs: h.scan - h.worker, scanToEndMs: h.terminal - h.scan,
           ...(count ? { scanToFirstMs: h.first - h.scan, firstDeliveryMs: p.first - h.first } : {}),
@@ -444,12 +456,13 @@ const saveRows = async(page: Page, clock: Clock, directory: string, round: numbe
 }
 
 const main = async() => {
-  const [output, exe, mode, repeats = '8', count, ...rest] = process.argv.slice(2)
+  const [output, exe, mode, repeats = '8', option, ...rest] = process.argv.slice(2)
   assert(isAbsolute(output) && isAbsolute(exe) && !rest.length)
   assert(mode === 'search' || mode === 'open' || mode === 'layout' || mode === 'save' ||
     mode === 'render' || mode === 'render-host')
-  assert(count === undefined || mode === 'save')
-  const savesPerDocument = Number(count ?? 1)
+  assert(option === undefined || mode === 'save' || (mode === 'search' && (option === 'input' || option === 'keyup')))
+  const searchTrigger = option === 'input' ? 'input' : 'keyup'
+  const savesPerDocument = mode === 'save' ? Number(option ?? 1) : 1
   assert(Number.isSafeInteger(savesPerDocument) && savesPerDocument > 0)
   const local = relative(resolve('../..'), output)
   assert(isAbsolute(local) || local.startsWith('..' + sep))
@@ -462,6 +475,7 @@ const main = async() => {
   const names = mode === 'search' ? searchFixture(project, 1000) : []
   const report = {
     mode, rounds, savesPerDocument: mode === 'save' ? savesPerDocument : undefined,
+    searchTrigger: mode === 'search' ? searchTrigger : undefined,
     sha256: sha256(exe), windows: [] as unknown[]
   }
   if (mode !== 'render') process.env.MDRE_TEST_TIMINGS = '1'
@@ -489,7 +503,7 @@ const main = async() => {
       let samples
       if (mode === 'render') samples = await openRows(page, profile, round, { mode })
       else if (!clock) throw new Error('Missing host clock')
-      else if (mode === 'search') samples = await searchRows(page, clock, names)
+      else if (mode === 'search') samples = await searchRows(page, clock, names, round, searchTrigger)
       else if (mode === 'save') samples = await saveRows(page, clock, profile, round, savesPerDocument)
       else samples = await openRows(page, profile, round, { mode, clock })
       assert.deepEqual(errors, [])
