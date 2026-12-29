@@ -10,9 +10,7 @@ import DiagramPreview from '../diagramPreview';
 
 // The diagram renderer (`utils/diagram` default export) dynamically imports
 // heavy renderer packages (mermaid / vega / flowchart) that don't load under
-// happy-dom. We mock it so:
-//   - the "valid" path never runs (we only characterize empty + error states),
-//   - the "invalid" path can throw a controlled message we assert is sanitized.
+// happy-dom. Control their completion order and errors independently.
 const loadRendererMock = vi.fn();
 vi.mock('../../../../utils/diagram', () => ({
     default: (...args: unknown[]) => loadRendererMock(...args),
@@ -26,9 +24,14 @@ afterEach(() => {
 });
 
 // Build a structurally-typed fake `Muya` carrying only what DiagramPreview
-// touches: an `i18n` with `.t(key)` and `options` with the diagram themes.
+// touches: a live host, an i18n instance and the diagram themes.
 function makeFakeMuya(locale = en): { muya: Muya; i18n: I18n } {
+    const host = document.createElement('div');
+    document.body.append(host);
+    bootedHosts.push(host);
     const muya = {
+        domNode: host,
+        isBlockInDocument: (block: DiagramPreview) => !!block.domNode && host.isConnected && host.contains(block.domNode),
         options: {
             mermaidTheme: 'default',
             vegaTheme: 'default',
@@ -53,9 +56,108 @@ function makeState(text: string, type: IDiagramMeta['type'] = 'mermaid'): IDiagr
 function makePreview(text: string, type: IDiagramMeta['type'] = 'mermaid', locale = en) {
     const { muya, i18n } = makeFakeMuya(locale);
     const preview = new DiagramPreview(muya, makeState(text, type));
-    bootedHosts.push(preview.domNode!);
+    muya.domNode.append(preview.domNode!);
     return { preview, muya, i18n };
 }
+
+function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+        resolve = done;
+    });
+    return { promise, resolve };
+}
+
+describe('diagramPreview — obsolete renders', () => {
+    it('skips a queued Mermaid preview removed with its document', async () => {
+        const render = vi.fn().mockResolvedValue({ svg: '<svg viewBox="0 0 10 10"></svg>' });
+        loadRendererMock.mockResolvedValue({ initialize: vi.fn(), parse: vi.fn(), render });
+        const { preview } = makePreview('');
+        const pending = preview.update('graph TD; A-->B');
+        preview.domNode!.remove();
+        await pending;
+
+        expect(render).not.toHaveBeenCalled();
+        expect(preview.domNode!.hasAttribute('role')).toBe(false);
+    });
+
+    it('does not bind or publish an in-flight Mermaid render after clearing the code', async () => {
+        const started = deferred();
+        const release = deferred();
+        const bindFunctions = vi.fn();
+        loadRendererMock.mockResolvedValue({
+            initialize: vi.fn(),
+            parse: vi.fn(),
+            render: async (_id: string, _code: string, target: HTMLElement) => {
+                started.resolve();
+                await release.promise;
+                target.innerHTML = '<div>renderer scratch space</div>';
+                return { svg: '<svg viewBox="0 0 10 10"><title>Old</title></svg>', bindFunctions };
+            },
+        });
+        const { preview, muya } = makePreview('');
+        const emit = vi.fn();
+        Object.assign(muya, { isReadOnly: true, eventCenter: { emit } });
+        const pending = preview.update('graph TD; A-->B');
+        await started.promise;
+        await preview.update('');
+        release.resolve();
+        await pending;
+
+        expect(preview.domNode!.textContent).toContain('Empty Diagram');
+        expect(preview.domNode!.hasAttribute('aria-label')).toBe(false);
+        expect(bindFunctions).not.toHaveBeenCalled();
+        preview.domNode!.click();
+        expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('keeps the latest diagram when an earlier renderer load fails late', async () => {
+        const release = deferred();
+        loadRendererMock.mockReturnValueOnce(release.promise.then(() => {
+            throw new Error('previous load failed');
+        })).mockResolvedValue({
+            parse: () => ({
+                drawSVG: (target: HTMLElement) => {
+                    target.innerHTML = '<svg viewBox="0 0 10 10"><title>New</title></svg>';
+                },
+            }),
+        });
+        const { preview } = makePreview('', 'flowchart');
+        const first = preview.update('st=>start: old');
+        await preview.update('st=>start: new');
+        release.resolve();
+        await first;
+
+        expect(preview.domNode!.querySelector('title')?.textContent).toBe('New');
+        expect(preview.domNode!.getAttribute('aria-label')).toBe('New');
+        expect(preview.domNode!.querySelector('.mu-diagram-error')).toBeNull();
+    });
+
+    it('isolates a sequence drawing delayed by fonts and keeps the new preview clickable', async () => {
+        const drawSVG = vi.fn<(target: HTMLElement) => void>();
+        loadRendererMock.mockResolvedValue({ parse: () => ({ drawSVG }) });
+        const { preview, muya } = makePreview('', 'sequence');
+        const emit = vi.fn();
+        Object.assign(muya, { isReadOnly: true, eventCenter: { emit } });
+        await preview.update('Alice->Bob: Old');
+        await preview.update('Alice->Bob: New');
+        const [[old], [current]] = drawSVG.mock.calls;
+        current.innerHTML = '<svg width="10" height="10"><title>New</title></svg>';
+        old.innerHTML = '<svg width="10" height="10"><title>Old</title></svg>';
+        await vi.waitFor(() => expect(preview.domNode!.getAttribute('aria-label')).toBe('New'));
+
+        expect(preview.domNode!.textContent).toBe('New');
+        old.click();
+        expect(emit).not.toHaveBeenCalled();
+        current.click();
+        expect(emit).toHaveBeenCalledExactlyOnceWith('preview-diagram', {
+            type: 'sequence',
+            code: 'Alice->Bob: New',
+            preview: current,
+            label: 'New',
+        });
+    });
+});
 
 describe('diagramPreview — empty state', () => {
     it('renders the empty-state class + localized "Empty Diagram" for empty code', async () => {
@@ -330,10 +432,13 @@ describe('diagramPreview — accessible name', () => {
         const { preview } = makePreview('st=>start: go', 'flowchart');
         await preview.update('st=>start: go');
         expect(preview.domNode!.getAttribute('aria-label')).toBe('Order flow');
+        const completed = preview.domNode;
 
         loadRendererMock.mockRejectedValue(new Error('boom'));
         await preview.update('nonsense');
 
+        expect(preview.domNode).toBe(completed);
+        expect(preview.domNode!.textContent).toContain('boom');
         expect(preview.domNode!.getAttribute('role')).toBeNull();
         expect(preview.domNode!.getAttribute('aria-label')).toBeNull();
     });

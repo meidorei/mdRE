@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
   type ApplicationMenuItem, launchWithMarkdown, exitSourceMode, sendIpcToRenderer, typeIntoEditor,
-  toggleReadingMode, focusWindow, pressHostKey, profilePath, readApplicationMenu
+  toggleReadingMode, focusWindow, pressHostKey, profilePath, readApplicationMenu, expectNoRendererErrors
 } from './helpers'
 import { sessionDialogs } from '../parity/sessionDialogs'
 import { readingClipboard } from '../parity/readingClipboard'
@@ -33,6 +33,7 @@ test('clicking rendered diagrams while reading opens the diagram viewer and reta
     await previews.first().locator('svg').click()
     await expect(page.locator('.image-viewer')).toBeHidden()
     await expect(page.locator('figure.mu-diagram-block').first()).toHaveClass(/mu-active/)
+    await expectNoRendererErrors(app)
   } finally {
     await app.close()
   }

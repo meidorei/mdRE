@@ -106,6 +106,15 @@
 
 回退时先退出新版，保留其未保存内容和资料副本。具体路径见[资料与回退](user/APPLICATION_DATA_DIRECTORY.md)。应用资料分离无法撤回两版写入同一 Markdown 文件的修改。
 
+## 切换文档时的图表预览
+
+2026-12-30，Windows x64。打开含 Mermaid 和时序图的文档后切到阅读模式，当前两张图都能打开查看器，渲染器仍报告 `Cannot read properties of null (reading 'getAttribute')`。在 [Mermaid 实窗测试](../packages/muya/e2e/tests/diagrams/mermaid.spec.ts)中连续两次替换正文，第一张图未加载完就移出文档，第二张图显示正确，同时复现这条错误。
+
+[预览块](../packages/muya/src/block/extra/diagram/diagramPreview.ts)在上次绘制尚未完成时给新任务单独的节点，防止旧任务直接改写新预览。已完成的预览复用节点。异步返回时检查目标仍属于当前文档和当前请求。[Mermaid 队列](../packages/muya/src/utils/diagram/mermaid.ts)在加载、解析、绘图和事件绑定之间检查请求是否仍有效。当前图表的语法错误继续显示，导出不依赖编辑器的当前文档。
+
+- 新增[四项回归](../packages/muya/src/block/extra/diagram/__tests__/diagramPreview.spec.ts)，覆盖队列中移除文档、渲染中清空代码、旧加载失败晚于新图完成、时序图等字体时被替换。四项在修改前均失败。修改后连同主题、无障碍名称、错误详情和导出测试共 50 项通过。
+- Edge 159 通过 32 项图表及围栏测试，包括 12 张 Mermaid 图在同一文档中排队绘制。PlantUML 使用本地模拟响应。[桌面阅读模式](../packages/desktop/test/e2e/reading-mode.spec.ts)新增渲染器错误断言。原 Windows 测试程序连续失败 3 次，重新构建前端和宿主后连续通过 5 次。两类图表都能查看，关闭查看器后仍为只读，原文件未改变。
+
 ## 项内标题版验收与构建
 
 2026-12-30，Windows x64，`codex/t`。普通版对应[项内标题](#列表项内-atx-标题)阶段，包含工作区原有界面修改。后续的[页面和宿主计时](#宿主处理和保存回执)使用独立诊断版。全部测试沿用本机已有工具，采用仓库外独立资料目录和文档副本。

@@ -264,6 +264,30 @@ test.describe('concurrent mermaid diagrams', () => {
     const diagramCode = (i: number) =>
         `flowchart TD\n    A${i}["N${i}-one"] --> B${i}["N${i}-two"]\n    B${i} --> C${i}["N${i}-three"]`;
 
+    test('replacing the document while Mermaid loads only renders the current diagram', async ({ page }) => {
+        const errors: string[] = [];
+        page.on('console', (entry) => {
+            if (entry.type() === 'error' && entry.text().includes('diagramPreview:'))
+                errors.push(entry.text());
+        });
+        await page.evaluate((codes) => {
+            for (const text of codes) {
+                window.muya!.setContent([{
+                    name: 'diagram',
+                    text,
+                    meta: { lang: 'yaml', type: 'mermaid' },
+                }]);
+            }
+        }, [diagramCode(1), diagramCode(2)]);
+
+        const preview = page.locator(editor.diagramPreview);
+        await expect(preview).toHaveAttribute('role', 'img', { timeout: 15_000 });
+        await expect(preview.locator('svg g.node')).toHaveCount(3);
+        await expect(preview).toContainText('N2-one');
+        await expect(preview).not.toContainText('N1-one');
+        expect(errors).toEqual([]);
+    });
+
     test('every diagram renders into its own preview', async ({ page }) => {
         await page.evaluate((codes) => {
             window.muya!.setContent(

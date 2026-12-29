@@ -55,13 +55,19 @@ function applyFinalizations(target: HTMLElement, fallback: string): boolean {
 }
 
 // drawSVG may finish after fonts load. Observe until the SVG and dimensions arrive.
-export function finalizeRenderedDiagram(target: HTMLElement, fallbackLabel: string): () => void {
-    if (applyFinalizations(target, fallbackLabel))
+export function finalizeRenderedDiagram(target: HTMLElement, fallbackLabel: string, onReady?: () => void): () => void {
+    if (applyFinalizations(target, fallbackLabel)) {
+        onReady?.();
         return () => {};
+    }
 
+    let timer: ReturnType<typeof setTimeout>;
     const observer = new MutationObserver(() => {
-        if (applyFinalizations(target, fallbackLabel))
+        if (applyFinalizations(target, fallbackLabel)) {
             observer.disconnect();
+            clearTimeout(timer);
+            onReady?.();
+        }
     });
     observer.observe(target, {
         childList: true,
@@ -70,7 +76,7 @@ export function finalizeRenderedDiagram(target: HTMLElement, fallbackLabel: stri
         attributeFilter: ['width', 'height'],
     });
     // Safety net so the observer can't leak if the diagram never renders.
-    const timer = setTimeout(() => observer.disconnect(), 5000);
+    timer = setTimeout(() => observer.disconnect(), 5000);
 
     // The render owner must cancel observation when its target is replaced.
     return () => {
@@ -126,13 +132,15 @@ export async function renderDiagram({
     mermaidTheme,
     plantumlServer,
     sequenceTheme,
-}: IRenderOptions) {
+}: IRenderOptions, isCurrent?: () => boolean) {
     if (type === 'mermaid') {
-        await renderMermaid({ code, target, theme: mermaidTheme });
+        await renderMermaid({ code, target, theme: mermaidTheme, isCurrent });
         return;
     }
 
     const render = await loadRenderer(type);
+    if (isCurrent && !isCurrent())
+        return;
     const options = {};
     if (type === 'vega-lite') {
         Object.assign(options, {

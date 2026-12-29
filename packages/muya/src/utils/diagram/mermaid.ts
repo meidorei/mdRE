@@ -8,13 +8,18 @@ interface IMermaidRenderOptions {
     target: HTMLElement;
     theme: string;
     code?: string;
+    isCurrent?: () => boolean;
 }
 
 // Each diagram owns the shared configuration until rendering and binding finish.
 // Omit code to preserve Mermaid.run's HTML/entity handling for export nodes.
-export function renderMermaid({ target, theme, code }: IMermaidRenderOptions): Promise<void> {
+export function renderMermaid({ target, theme, code, isCurrent = () => true }: IMermaidRenderOptions): Promise<void> {
     const result = renderQueue.then(async () => {
+        if (!isCurrent())
+            return;
         const mermaid: Mermaid = await loadRenderer('mermaid');
+        if (!isCurrent())
+            return;
         mermaid.initialize({
             startOnLoad: false,
             securityLevel: 'strict',
@@ -28,12 +33,16 @@ export function renderMermaid({ target, theme, code }: IMermaidRenderOptions): P
         }
 
         await mermaid.parse(code);
+        if (!isCurrent())
+            return;
         // Same-millisecond previews must not share Mermaid's document-wide SVG IDs (#5023).
         const { svg, bindFunctions } = await mermaid.render(
             `mu-mermaid-${++renderCount}`,
             code,
             target,
         );
+        if (!isCurrent())
+            return;
         target.innerHTML = svg;
         bindFunctions?.(target);
     });
