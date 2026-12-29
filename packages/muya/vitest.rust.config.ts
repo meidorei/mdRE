@@ -12,7 +12,7 @@ export default defineConfig({
             'src/state/__tests__/{blockSerialization,markdownToState,headingRoundTrip,flushPendingOps,stateToMarkdown}.spec.ts',
             'src/state/__tests__/{fancyLists,fancyListsHtml,githubAlerts,listBlockBoundaries,multilineBlockquote,tabIndentation}.spec.ts',
             'src/block/base/__tests__/{formatRenderCursor,imeSoftLineBreak,autoPair}.spec.ts',
-            'src/__tests__/{getTOC,replaceContent,setOptions}.spec.ts',
+            'src/__tests__/{getTOC,paragraphGroups,replaceContent,setOptions}.spec.ts',
             'src/inline/__tests__/{initialMarkup,referenceDefinitions}.spec.ts',
             'src/selection/__tests__/{elementAnchorEndpoint,facade,selectionChange}.spec.ts',
             'src/editor/__tests__/{asyncBlockTarget,transactions}.spec.ts',

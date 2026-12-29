@@ -1,8 +1,8 @@
 # Windows x64 重构交接
 
-**2026-12-28 · `codex/456` · `0.24.0-dev` · Muya 编辑延迟与长文档，基于 `674d6ce` 的工作区**
+**2026-12-29 · `codex/456` · `0.24.0-dev` · 长文档输入、启动与引用解析，基于 `ab09602` 的工作区**
 
-Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。当前阶段集中降低[编辑和切换长文档的延迟](TESTING.md#编辑延迟与长文档)，涵盖打开文档、连续输入、分段与合并、切换源码、撤销和保存。上一阶段完成[列表缩进与中断](TESTING.md#列表缩进与中断)，默认配置下 54 份仓库文档中有 53 份可由 Rust 索引直接还原文档树。项目按场景验收，尚未定义整体重构百分比。
+Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。本阶段继续优化[万段输入、窗口启动和引用解析](TESTING.md#长文档输入与引用解析)，修复跨段输入、粘贴和撤销可能改变正文的问题。上一阶段的[编辑延迟与长文档](TESTING.md#编辑延迟与长文档)和[列表缩进与中断](TESTING.md#列表缩进与中断)保留作对照。项目按场景验收，尚未定义整体重构百分比。
 
 Windows 安装版和便携版已接入 [GitHub Releases 更新](../packages/desktop/src-tauri/README.md#github-releases-更新)。空公钥构建只检查并打开发行页。首次正式签名、实际安装升级和公开发布需要单独安排，参见[更新验收](TESTING.md#github-releases-更新)。
 
@@ -14,24 +14,30 @@ Windows 安装版和便携版已接入 [GitHub Releases 更新](../packages/desk
 | `f56d956` | Windows x64 的 Tauri 宿主、前端适配与测试   | [首次交付](TESTING.md#windows-验收快照)                        |
 | `65369d1` | Muya 第一阶段，含编辑与草稿恢复的序列化优化 | [同一宿主下的迁移验收](TESTING.md#muya-rust-对照)              |
 | `674d6ce` | Muya 第二阶段、文档重开与窗口恢复修复       | [第二阶段修复复核](TESTING.md#第二阶段修复复核)                |
+| `ab09602` | 列表缩进、长文档切换与局部重绘              | [编辑延迟与长文档](TESTING.md#编辑延迟与长文档)                |
 
-当前工作区的对照程序是[列表阶段便携版](TESTING.md#windows-列表验证)，其源码改动也在本工作区。各版沿用同一版本号，按目录和 SHA-256 区分。继续开发前先核对提交、工作区和未跟踪文件。
+接手时工作区已有 GitHub 更新功能及未跟踪文件。此次同宿主对照采用包含这些改动的 `dist/update-validation/mdRE-Tauri-win-x64/mdre.exe`，SHA-256 前缀为 `f2591382`。各版沿用同一版本号，按目录和 SHA-256 区分。继续开发前先核对提交、工作区和未跟踪文件。
 
 ```sh
 git status --short --branch --untracked-files=all
 git log -4 --oneline
 git diff --stat f56d956 65369d1
-git diff --stat 674d6ce --
+git diff --stat ab09602 --
 git ls-files --others --exclude-standard -- packages/desktop packages/muya
 ```
 
 - 先读[项目约定](../AGENTS.md)，涉及引擎再读 [Muya 约定](../packages/muya/AGENTS.md)。核对 [Cargo.lock](../packages/desktop/src-tauri/Cargo.lock)、[构建脚本](../packages/desktop/src-tauri/scripts/windows.mjs)、[前端入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)及[对照用例](../packages/desktop/test/parity/)。
-- 本轮[便携版与校验摘要](TESTING.md#编辑延迟与长文档)位于 `dist/muya-rust-latency-win-x64/`。同名 ZIP 曾多次更新，请按 SHA-256 前缀 `37d48ded` 辨认本轮版本。在新目录完整解压 `mdRE-Tauri-0.24.0-dev-win-x64-portable.zip` 后运行 `mdre.exe`，也可直接运行旁边 `mdRE-Tauri-win-x64/` 内的程序。203 个文件已逐项核对。原始测量记录在 ZIP 旁的 `measurements/`，根目录为本轮 25 份 JSON。`native-100/` 为同一版本在另一缩放下的首批记录，`before-unlink/` 仅供复核中间版本。列表阶段的对照程序和测量记录仍在 `dist/muya-rust-lists-win-x64/`。便携版默认可能共用现有 Tauri 资料，测试需另指定专用目录。未改动已安装程序，未重新生成安装包。
+- 本轮[程序与校验摘要](TESTING.md#长文档输入与引用解析)位于 `dist/muya-rust-input-win-x64/`。可在新目录完整解压 `mdRE-Tauri-0.24.0-dev-win-x64-portable.zip` 后运行 `mdre.exe`，也可直接运行旁边 `mdRE-Tauri-win-x64/` 内的程序。程序 SHA-256 前缀为 `8098500e`，便携包为 `31529019`，安装包为 `d1affd0a`。两包中的 203 个应用文件已逐项核对。未执行安装、升级或发布。便携版默认可能共用现有 Tauri 资料，测试需另指定专用目录。
+- 上一阶段[便携版与校验摘要](TESTING.md#编辑延迟与长文档)位于 `dist/muya-rust-latency-win-x64/`，ZIP 的 SHA-256 前缀为 `37d48ded`。该目录的 `measurements/` 根目录中有 25 份 JSON。`native-100/` 为同一版本在另一缩放下的首批记录，`before-unlink/` 仅供复核中间版本。列表阶段的对照程序和测量记录仍在 `dist/muya-rust-lists-win-x64/`。
 - 本机修复版在 `dist/muya-rust-fixes-win-x64/`，修复前的第二阶段在 `dist/muya-rust-stage2-win-x64/`，第一阶段在 `dist/muya-rust-win-x64/`。每个目录包括 `mdRE-Tauri-win-x64/mdre.exe` 及配套资源、ZIP、安装包和 `mdRE-Tauri-0.24.0-dev-win-x64-验收报告.md`。`dist/muya-rust-preview-win-x64/mdre.exe` 可免安装试用。交付时，该目录下的 203 个文件与修复版解压目录逐字节相同。真实启动时，两个 Tauri 副本可能使用同一份资料。以上文件和隔离工具均不随 Git 检出。
 - `pnpm dev`、`pnpm build` 和 `pnpm build:win` 仍走 Electron。Rust 版按[开发指南](DEVELOPMENT.md#windows-x64-rust-版)构建。验收时 `dist/mdRE-Tauri-win-x64/mdre.exe` 仍是首次交付版，重新构建会覆盖该文件。
 - 隔离工具与缓存位于 `temp/tauri-tools/`。复用现有工具，Cargo 使用 `--locked --offline`。`dist/mdre/` 中的原便携版是对照程序及默认 Pandoc 来源，旁边可能有真实资料。测试只用专用资料目录和文档副本。不要清空旧目录。
 
 ## 当前实现
+
+- **跨段输入与撤销**　[编辑回归](TESTING.md#跨段编辑与撤销)将跨段替换合成一次事务。确认输入法文本前保留原选区，取消时恢复。异步转换后复核目标块，避免覆盖刚改过的任务状态。撤销到载入位置时还原[空文件、空行及文末换行](TESTING.md#空文件和源码换行)，切换标签及外部重载也要复核。
+- **万段正文**　WebView2 在没有自定义样式时批量挂载连续的普通段落，保留同一个可编辑区域。分组不进入块树或 Markdown。自定义样式生效时拆组，正在合成文字则等到提交或取消。保留[真实窗口用例](../packages/desktop/test/parity/muyaGroups.ts)中的跨组选区、全文复制、粘贴、文首文末移动及折叠检查。
+- **启动与引用**　编辑窗口通过原有通道提前读取一次初始化状态，收到消息即作废。设置页面按需载入。Rust 扩展到[引用内的相邻块](TESTING.md#引用内的相邻块)，含标题、段落、任务及子列表。无法确认边界时继续走完整解析器。
 
 - **Rust 宿主**已接入窗口、文件读写、会话恢复、资料迁移、目录监听、搜索、菜单、拼写、剪贴板和导出。保留 rg、Pandoc 及离线词典。迁移后两版分别保存设置和草稿，用户文件仍可能共用。
 - **原前端**继续使用 Vue、Pinia、Muya 和 CodeMirror。编辑器保留 DOM、选区、事务、历史和 `flush()`。宿主中的 `markdown.rs` 负责文件编码与换行。
@@ -43,11 +49,11 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 - **文档完整性**　[解析与重开](TESTING.md#解析异常与重开)覆盖 560,591 组输入与选项。之前的 113 次解析异常及 39,213 组重开不稳定问题已修复。另有 11 组在导出时自动加长代码围栏以保护正文，正文、语言及再次导出均一致。新增窗口在显示后核对实际前台窗口，修复[上次窗口恢复错位](TESTING.md#兼容性与测试环境)。Windows 大文档检查点按条件使用 gzip，并保留原有恢复、冲突与保存检查。
 - **历史对照范围**　在精确 100% 和 150% 下，第二阶段修复前后 Tauri 的 84 对页面布局、焦点和选区采样一致，整窗 PNG 全部逐字节相同。与原 Electron 对照，82 对采样一致，150% 下首次切入源码的两对相差约 3 个 CSS 像素，84 对均有像素差异。[页面对照](TESTING.md#修复版页面对照)保留不同缩放与重复绘制的记录。真实输入法候选、系统剪贴板、安装升级与多屏重连仍未覆盖。
 
-## 性能结果
+## 上一阶段的性能结果
 
-[本轮与列表阶段对照](TESTING.md#实际按键与源码切换)使用同一台 Windows 电脑上的两版 Tauri 发布程序，系统缩放为 150%，Muya 按键和模式对照的目标像素比为 1，耗时单位为毫秒。除另行标注外，以下均使用万段普通正文。负数表示耗时降低。
+[长文档阶段与列表阶段对照](TESTING.md#实际按键与源码切换)使用同一台 Windows 电脑上的两版 Tauri 发布程序，系统缩放为 150%，Muya 按键和模式对照的目标像素比为 1，耗时单位为毫秒。除另行标注外，以下均使用万段普通正文。负数表示耗时降低。
 
-| 操作                  | 配对数 | 统计量 | 列表阶段 |   本轮 |     变化 |
+| 操作                  | 配对数 | 统计量 | 列表阶段 | 上一轮 |     变化 |
 | --------------------- | -----: | -----: | -------: | -----: | -------: |
 | 打开万段正文          |     10 | 中位数 |   773.25 | 612.76 |  −20.75% |
 | 回车分段              |    100 | 中位数 |   255.40 |  61.35 |  −75.98% |

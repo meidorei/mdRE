@@ -90,12 +90,13 @@ The [Muya class](src/muya.ts) exposes the following methods.
 | `getState()` | Return a snapshot of the committed JSON document. |
 | `flush()` | Commit pending edits before saving, exporting or switching documents. |
 | `setContent(content, autoFocus?)` | Replace the document with Markdown (`string`) or `TState[]` and reset history. |
-| `replaceContent(content, recordSelection?)` | Replace the document as one undoable step. Returns `false` for unchanged content. |
+| `replaceContent(content, recordSelection?, options?)` | Replace the document as one undoable step. Equal trees return `false` by default. Use `{ recordEquivalent: true }` when the source changed but the parsed blocks stayed identical. |
 | `transact(fn)` | Complete a synchronous group of edits as one transaction. |
 | `getSelection()` / `getSelectionState()` | Read the runtime selection or a serializable snapshot (text, image, table or `null`). |
 | `setSelection(state)` | Restore a validated selection snapshot. Returns whether it was accepted. |
 | `undo()` / `redo()` | Step through the history stack. |
 | `getHistory()` / `setHistory(history)` | Transfer history with the corresponding document when switching tabs. |
+| `getHistoryPosition()` | Return an opaque object identifying the committed position. Undo, redo and live history transfers preserve its identity. JSON serialization drops the identity. |
 | `getHeadingFoldState()` / `setHeadingFoldState(state)` | Capture transient folds and restore them after loading the same document structure. |
 | `setReadOnly(value)` | Flush edits and change the interactive surface. The host still controls file writes. |
 | `setOptions(options, forceRender?)` | Update editor options. Pass `true` to rebuild for parsing changes. |

@@ -84,7 +84,7 @@ class JSONState {
      * Uses top-level replacements rather than moves; callers must rebuild the
      * block tree instead of applying it through the incremental DOM walker.
      */
-    buildReplaceOp(content: TState[] | string): JSONOp {
+    buildReplaceOp(content: TState[] | string, recordEquivalent = false): JSONOp {
         const prevState = this._state;
         const nextState
             = typeof content === 'string' ? this.markdownToState(content) : deepClone(content);
@@ -107,7 +107,13 @@ class JSONState {
         for (let i = nextState.length; i < prevState.length; i++)
             cursor.writeAtPath([i], 'r', true);
 
-        return cursor.get();
+        const op = cursor.get();
+        // Two source strings can parse identically. A host tracking these
+        // strings by history position needs a real, invertible boundary.
+        // Replace just one block rather than duplicating the whole document.
+        if (op === null && recordEquivalent && nextState.length)
+            return json1.replaceOp([0], true, asDoc(nextState[0]));
+        return op;
     }
 
     /**

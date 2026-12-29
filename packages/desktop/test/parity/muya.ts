@@ -8,7 +8,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
 import type { Muya } from '@muyajs/core'
-import { openBenchmarkFile, settle, until } from './editor'
+import { isolatePasteFiles, openBenchmarkFile, settle, until } from './editor'
 import { markWindowsProfile, startPortable } from './webview'
 
 const input = '# Title\n\nFirst paragraph\n\nSecond line\n'
@@ -682,6 +682,7 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
       await exerciseCheckpoint(page, dir, profile)
       await exerciseAlertList(page, dir)
       await exerciseTabFootnote(page, dir)
+      await isolatePasteFiles(page)
       await exerciseAlertPaste(page, dir, '')
       await exerciseAlertPaste(page, dir, '\n')
     }

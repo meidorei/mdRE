@@ -35,6 +35,60 @@ function nativeInput(block: Content, text: string, offset: number) {
     }));
 }
 
+describe('live history positions', () => {
+    it('revisits the first position of a typing group and distinguishes a new branch', () => {
+        const original = muya.getHistoryPosition();
+        const block = muya.editor.scrollPage!.lastContentInDescendant()!;
+        block.setCursor(5, 5, true);
+        nativeInput(block, 'seconXd', 6);
+        muya.flush();
+        const first = muya.getHistoryPosition();
+        expect(first).not.toBe(original);
+        nativeInput(block, 'seconXXd', 7);
+        muya.flush();
+        const typed = muya.getHistoryPosition();
+        expect(typed).not.toBe(first);
+        muya.undo();
+        expect(muya.getHistoryPosition()).toBe(original);
+        muya.redo();
+        expect(muya.getHistoryPosition()).toBe(typed);
+        muya.undo();
+        nativeInput(block, 'seconXd', 6);
+        muya.flush();
+        expect(muya.getHistoryPosition()).not.toBe(first);
+        muya.undo();
+        expect(muya.getHistoryPosition()).toBe(original);
+    });
+
+    it('keeps positions through rebuilds and in-memory tab transfers without serializing them', () => {
+        const original = muya.getHistoryPosition();
+        const positions: object[] = [];
+        muya.on('json-change', () => positions.push(muya.getHistoryPosition()));
+        muya.replaceContent('other');
+        const other = muya.getHistoryPosition();
+        expect(other).not.toBe(original);
+        muya.undo();
+        const saved = muya.getHistory();
+        muya.setContent('first\n\nsecond\n');
+        expect(muya.getHistoryPosition()).not.toBe(original);
+        muya.setHistory(saved);
+        expect(muya.getHistoryPosition()).toBe(original);
+        muya.redo();
+        muya.undo();
+        expect(positions).toHaveLength(4);
+        expect(positions[0]).toBe(other);
+        expect(positions[1]).toBe(original);
+        expect(positions[2]).toBe(other);
+        expect(positions[3]).toBe(original);
+        muya.setHistory(JSON.parse(JSON.stringify(saved)));
+        expect(muya.getHistoryPosition()).not.toBe(original);
+        muya.redo();
+        expect(muya.getHistoryPosition()).not.toBe(other);
+        muya.clearHistory();
+        expect(muya.getHistoryPosition()).not.toBe(positions.at(-1));
+    });
+});
+
 describe('history captures the pre-edit selection', () => {
     it('restores the caret before the first native input after loading (#5258)', () => {
         const block = muya.editor.scrollPage!.lastContentInDescendant()!;

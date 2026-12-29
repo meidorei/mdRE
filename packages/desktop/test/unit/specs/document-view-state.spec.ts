@@ -149,6 +149,18 @@ describe('document view adapters with reconstructed editors', () => {
     }
   })
 
+  it('distinguishes an empty source editor from a literal LF when restoring a view', async() => {
+    const source = sourceView(CodeMirror(document.body, { value: '' }))
+    const release = registerSourceViewState({ documentId: () => 'empty', view: source })
+    try {
+      expect(isDocumentViewReady('empty', '\n', 1)).toBe(false)
+      expect((await adapter.capture('\n', { source, trimTrailingNewline: 1 })).sourceSelection).toBeNull()
+      expect(isDocumentViewReady('empty', '', 1)).toBe(true)
+    } finally {
+      release()
+    }
+  })
+
   it('captures and restores the outer source scroller without depending on CodeMirror scrolling', async() => {
     const first = sourceView(CodeMirror(document.body, { value: 'source' }))
     first.container.scrollTop = 480

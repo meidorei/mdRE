@@ -138,13 +138,34 @@ function quotedChild(markdown: string, spans: Uint32Array, i: number, cursor: nu
     if (kind === QUOTE) {
         const paragraph = quoteState(markdown.slice(cursor, stop));
         if (paragraph?.name === 'block-quote' && paragraph.children.length === 1)
-            return { states: paragraph.children, next: i + 3 };
+            return { states: paragraph.children, next: i + 3, delimiter: '' };
     }
     if (kind >= 1 && kind <= 6) {
         const heading = fromSpan(markdown.slice(start, stop), kind, false);
         if (heading)
-            return { states: [heading], next: i + 3 };
+            return { states: [heading], next: i + 3, delimiter: '' };
     }
+}
+
+function interruptsParagraph(markdown: string, spans: Uint32Array, i: number) {
+    return /^(?:[*+-]|1[.)]) [ \t]*[^ \t\n]/.test(markdown.slice(spans[i], spans[i + 1]));
+}
+
+function alertHeader(markdown: string, spans: Uint32Array, i: number) {
+    const first = markdown.indexOf('\n', spans[i]);
+    if (first < spans[i] || first >= spans[i + 1])
+        return;
+    const marker = markdown.slice(spans[i], first);
+    const type = matchGithubAlertMarker(marker.slice(2));
+    if (!type || marker !== `> [!${type}]`)
+        return;
+    const cursor = first + 1;
+    if (markdown.startsWith('>\n', cursor))
+        return { cursor: cursor + 2, meta: { type, blankLineAfterMarker: true } };
+    // With no separator, a list must be able to interrupt the marker paragraph.
+    if (isListKind(spans[i + 5]) && !interruptsParagraph(markdown, spans, i + 3))
+        return;
+    return { cursor, meta: { type } };
 }
 
 // The quote prefix is outside each child range. Keep source coordinates
@@ -156,29 +177,39 @@ function quotedBlocks(markdown: string, spans: Uint32Array, i: number) {
     const children: TState[] = [];
     let state: TState = { name: 'block-quote', children };
     if (spans[i + 2] === ALERT_BLOCKS) {
-        const first = markdown.indexOf('\n', cursor);
-        if (first < cursor || first >= end)
+        const header = alertHeader(markdown, spans, i);
+        if (!header)
             return;
-        const marker = markdown.slice(cursor, first);
-        const type = matchGithubAlertMarker(marker.slice(2));
-        if (!type || marker !== `> [!${type}]`)
-            return;
-        state = { name: 'github-alert', meta: { type }, children };
-        cursor = first + 1;
+        cursor = header.cursor;
+        state = { name: 'github-alert', meta: header.meta, children };
     }
     i += 3;
+    let previousDelimiter = '';
     while (cursor < end) {
         const stop = spans[i + 1];
+        const kind = spans[i + 2];
         const child = quotedChild(markdown, spans, i, cursor, end);
-        if (!child)
+        if (!child || (previousDelimiter && child.delimiter === previousDelimiter))
             return;
+        previousDelimiter = child.delimiter;
         children.push(...child.states);
         i = child.next;
         if (stop === end)
             return { state, next: i };
-        if (!markdown.startsWith('\n>\n', stop))
+        if (child.states[0]?.name === 'block-quote' || markdown[stop] !== '\n')
             return;
-        cursor = stop + 3;
+        const next = spans[i + 2];
+        if (markdown.startsWith('\n>\n', stop)) {
+            cursor = stop + 3;
+            continue;
+        }
+        // With no blank line only a heading can end before a paragraph.
+        // The same list delimiter must have been consumed by listStates.
+        if (next === QUOTE && !listBoundary(kind))
+            return;
+        if (isListKind(next) && kind === QUOTE && !interruptsParagraph(markdown, spans, i))
+            return;
+        cursor = stop + 1;
     }
 }
 
@@ -230,7 +261,7 @@ function validSpan(markdown: string, start: number, end: number, kind: number, c
 // Blank lines within one marker run are part of its loose list index.
 function topLevelList(markdown: string, spans: Uint32Array, i: number, previousEnd: number, previous: number, delimiter: string) {
     const adjacent = spans[i] === previousEnd + 1;
-    if (adjacent && previous === 0 && !/^(?:[*+-]|1[.)]) [ \t]*[^ \t\n]/.test(markdown.slice(spans[i], spans[i + 1])))
+    if (adjacent && previous === 0 && !interruptsParagraph(markdown, spans, i))
         return;
     const list = listStates(markdown, spans, i);
     if (isListKind(previous) && list?.delimiter === delimiter)

@@ -35,6 +35,66 @@ describe('inline markup at block boundaries', () => {
     });
 });
 
+describe('adjacent blocks in explicit quotes', () => {
+    it('preserves heading, paragraph, task and list boundaries without a quoted blank', () => {
+        for (const fancyLists of [false, true]) {
+            const options = { fancyLists, githubAlerts: true, footnote: true };
+            const parser = new MarkdownToState(options);
+            const writer = new ExportMarkdown({ fancyLists });
+            for (const source of [
+                '> # title',
+                '> ## 计划📝\n> 正文',
+                '> 正文\n> 续行\n> - [x] 检查\n>   - 复核\n> - [ ] 交付\n> ## 完成',
+                '> 一\n> 1) 甲📝\n> 2) 乙\n> ### 二\n> 正文',
+                '> - 甲\n> + 乙\n> # 结束',
+                '> ## 标题\n> 3. 甲\n> 4. 乙\n> ### 末尾',
+                '> [!NOTE]\n> 说明\n> - 甲\n> - 乙',
+                '> [!TIP]\n>\n> 说明📝',
+                '> [!WARNING]\n>\n> 2. 后续\n> 3. 末尾',
+                '> [!CAUTION]\n>\n> ## 检查\n> 正文\n> - 甲\n> - 乙',
+            ]) {
+                const spans = rustBlockSpans(source, options);
+                expect(spans, source).toBeDefined();
+                expect(stateFromBlockSpans(source, spans!), source).toEqual(original(() => parser.generate(source)));
+                checkRoundTrip(parser, writer, source, source);
+            }
+        }
+    });
+
+    it('leaves ambiguous interruptions and incomplete markers to the lexer', () => {
+        const options = { githubAlerts: true };
+        const parser = new MarkdownToState(options);
+        for (const source of [
+            '> one\n> 2. two',
+            '> one\n> 01) two',
+            '> one\n> -',
+            '> one\n> > nested',
+            '> [!NOTE]\n> 2. two',
+            '> [!TIP]\n>',
+            '> [!TIP]\n>\n>\n> text',
+            '> # title\n> - one\noutside',
+            '> > nested\n> # title',
+        ]) {
+            expect(rustBlockSpans(source, options), source).toBeUndefined();
+            expect(parser.generate(source)).toEqual(original(() => parser.generate(source)));
+        }
+    });
+
+    it('rejects stale quote boundaries before publishing any part of the index', () => {
+        for (const [source, changed] of [
+            ['> text\n> 1. one', '> text\n> 2. one'],
+            ['> - one\n> + two', '> - one\n> - two'],
+            ['> # one\n> two', '> # one\n  two'],
+            ['> [!NOTE]\n> 1. one', '> [!NOTE]\n> 2. one'],
+            ['> [!NOTE]\n>\n> two', '> [!NOTE]\n \n> two'],
+        ]) {
+            const spans = rustBlockSpans(source, { githubAlerts: true });
+            expect(spans, source).toBeDefined();
+            expect(stateFromBlockSpans(changed, spans!), changed).toBeUndefined();
+        }
+    });
+});
+
 describe('list boundaries in the Rust block index', () => {
     it('indexes whole list documents, including separators and blank lines before children', () => {
         const file = join(dirname(fileURLToPath(import.meta.url)), '../spec/fixtures/marktext-round-trip/common/Lists.md');
@@ -54,7 +114,7 @@ describe('list boundaries in the Rust block index', () => {
         }
     });
 
-    it('decodes the full 10k-paragraph inputs timed in the desktop indentation benchmark', () => {
+    it('decodes the full 10k-paragraph inputs timed in the desktop indentation and quote benchmarks', () => {
         // Timing itself must not install a WebAssembly probe. Exercise the
         // consumer here too, so an index rejected by TS cannot pass silently.
         const lines = Array.from({ length: 10000 }, (_, i) => `paragraph ${i}`);
@@ -64,6 +124,10 @@ describe('list boundaries in the Rust block index', () => {
             '- first\n-\n  今天📝\n  inner\n- last',
             '1. 甲\n   \n   - 子项\n   - 同级\n2. 乙',
             '正文📝\n- 甲\n- 乙\n# 结束',
+            '> ## 计划📝\n> 正文',
+            '> - 甲\n> + 乙\n> # 结束',
+            '> 正文\n> 1. 甲\n> 2. 乙\n> ## 完成',
+            '> ## 检查\n> 正文\n> - 甲\n>   - 子项\n> - 乙',
         ]) {
             lines[5000] = replacement;
             const source = lines.join('\n\n');

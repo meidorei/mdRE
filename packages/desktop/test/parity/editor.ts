@@ -1,6 +1,17 @@
 import type { Page } from 'playwright'
 import { setTimeout as delay } from 'node:timers/promises'
 
+// A synthetic DataTransfer still triggers Muya's optional Windows file lookup.
+// Keep these text/HTML fixtures independent of the system clipboard.
+export const isolatePasteFiles = async(page: Page): Promise<void> => {
+  await page.evaluate(() => {
+    const clipboard = window.electron.clipboard
+    const substitute = { async guessFilePath() { return '' } }
+    Object.assign(clipboard, substitute)
+    if (clipboard.guessFilePath !== substitute.guessFilePath) throw new Error('Cannot isolate clipboard file lookup')
+  })
+}
+
 interface Tab {
   pathname: string
   markdown: string

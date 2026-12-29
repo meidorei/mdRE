@@ -114,11 +114,9 @@ class Parent extends TreeNode {
         if (source === ChangeSource.User)
             this.transactions.captureSelection();
 
-        children.forEach((node) => {
+        for (const node of children)
             node.parent = this;
-            const { domNode } = node;
-            this.domNode!.appendChild(domNode!);
-        });
+        this.mountChildren(children);
 
         this.children.appendMany(children);
         refreshFoldVisibility(this, children.some(node => isFoldableHeading(node) && node.folded));
@@ -130,6 +128,19 @@ class Parent extends TreeNode {
                 this.transactions.insertOperation(path, state);
             });
         }
+    }
+
+    protected mountChildren(children: readonly Parent[]) {
+        for (const node of children)
+            this.domNode!.appendChild(node.domNode!);
+    }
+
+    protected insertElement(node: Parent, ref: HTMLElement | null) {
+        this.domNode!.insertBefore(node.domNode!, ref);
+    }
+
+    removeElement(node: HTMLElement) {
+        node.remove();
     }
 
     /**
@@ -196,10 +207,7 @@ class Parent extends TreeNode {
             this.transactions.captureSelection();
         newNode.parent = this;
         this.children.insertBefore(newNode, refNode);
-        this.domNode!.insertBefore(
-            newNode.domNode!,
-            refNode ? refNode.domNode! : null,
-        );
+        this.insertElement(newNode, refNode?.domNode ?? null);
 
         refreshFoldVisibility(this, isFoldableHeading(newNode) && newNode.folded);
 

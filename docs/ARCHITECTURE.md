@@ -36,7 +36,9 @@ mdRE 在一个窗口中管理多个标签。每个标签有独立的文档标识
 
 编辑窗口的焦点事件更新会话中的活动窗口和激活时间。WebView2 可能在监听器安装前获得焦点，因此程序请求切换窗口后，还会在界面线程核对 Windows 当前前台窗口的句柄。只有目标编辑窗口确实位于前台时才补记激活。设置窗口不参与文档恢复。窗口事件先进入待写队列，下一次访问会话时合并，空闲时在后台写盘。[恢复逻辑](../packages/desktop/src-tauri/src/session.rs)按已保存的活动窗口标识优先选择，找不到该标识时再比较激活时间。
 
-[构建配置](../packages/desktop/tauri.vite.config.ts)在内容安全策略之后引入样式表，并为主页面、快捷键及其静态依赖各生成一次模块预加载。WebView2 在等待 `desktop_boot` 时可以读取和编译这些脚本。[窗口入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)仍先安装 `window.electron` 再执行依赖它的代码。将高亮、HTML 生成和控件依赖分开打包，减少这些库获取调用位置时需要重新分析的代码量。
+[构建配置](../packages/desktop/tauri.vite.config.ts)在内容安全策略之后引入样式表，并为主页面、快捷键及其静态依赖各生成一次模块预加载。WebView2 在等待 `desktop_boot` 时可以读取和编译这些脚本。[窗口入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)仍先安装 `window.electron` 再执行依赖它的代码。将高亮、HTML 生成和控件依赖分开打包，减少这些库获取调用位置时需要重新分析的代码量。主题样式文本、Muya 的 WASM 和 Markdown 依赖可分别编译。编辑器保持同步初始化。[设置路由](../packages/desktop/src/renderer/src/router/index.ts)按需加载页面，Windows 设置窗口等待首次路由就绪再通知宿主显示。
+
+只有编辑窗口在执行 Vue 入口前通过原有的 `mt::state::get-window-initialization` 读取会话，避免脚本执行和首次布局阻塞宿主回执。[桥接层](../packages/desktop/src/renderer/src/host/transport.ts)只将结果交给本页第一次初始化请求。读取期间或挂载前收到任何宿主消息都丢弃早读结果，即使对应监听器尚未注册。读取失败、结果失效或再次挂载时，向宿主重新取会话和令牌。第二次启动转发文件仍须等待目标编辑器就绪，再按原流程提交待处理编辑。参见[桥接测试](../packages/desktop/test/unit/specs/windows-transport.spec.ts)和[多进程测试](../packages/desktop/test/parity/instances.ts)。
 
 修改分包规则后，检查发布版入口的依赖关系、样式表顺序和重复请求。用[发布程序对照](../packages/desktop/test/parity/muya.ts)验证内置和动态加载的高亮语法都能工作。单独记录进程启动到可编辑、窗口内模块执行两个时间，后者不包含原生窗口创建。
 
@@ -95,7 +97,15 @@ Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 V
 4. **回到正文**时，`file-changed` 携带 `reason: 'source-handoff'`。正常回切用 `replaceContent` 将有变化的源码作为一次撤销记录，并恢复光标。跨文档加载则需切换该标签的内容和历史。详见[源码历史与阅读模式](../packages/desktop/src/renderer/src/services/documentMode.ts)。[局部重绘](../packages/muya/src/editor/paragraphReplacement.ts)在事务提交后逐块核对 DOM。只有一个普通段落变化、节点和顺序一致且没有引用候选时，允许保留其他纯文本段落和未改变的简单 ATX 标题。只复用未折叠、未激活且标记和控件完整的标题，保留其目录标识。其他情况仍整篇重建。整篇替换、撤销和重做都会让旧的异步粘贴、拖放、段落菜单和图片回调失效。[粘贴](../packages/muya/src/clipboard/index.ts)等待读取或处理文本时，还需复核选区端点和目标内容，避免覆盖后来选中的文字。
 5. **切换标签**时，`UPDATE_CURRENT_FILE` 在替换 `currentFile` 前提交旧标签编辑并捕获视图，再更新资源目录和当前文档。换序会使最后一次输入落到另一个标签。切换模式已有光标映射，恢复旧滚动位置时应保留刚映射的光标。
 
+Muya 会把空串、单个换行和连续空行解析成同一个空段落。桌面层在载入和切换模式时核对序列化结果与[末尾换行规则](../packages/desktop/src/renderer/src/util/markdown.ts)。有差异时，以 [`getHistoryPosition()`](../packages/muya/src/history/index.ts) 返回的对象为弱键保留原文。撤销或重做回到该位置时，还要核对文档 ID、规则和完整的序列化文本。身份随内存中的标签历史移交，不写入磁盘。源码仅增删空行、块树相同时，`recordEquivalent` 仍可记录一步，未修改的往返不占用撤销步数。CodeMirror 的单个 LF 是实际输入，Muya 空段落补出的 LF 则按正文规则处理。
+
+外部文件重载会先更新标签的换行规则。替换正文前，编辑器按新规则重新核对旧历史位置的原文。替换后再记录新位置，避免首次撤销沿用新文件的末尾换行。该机制只记录正文，保存时仍按当前文档的编码和换行类型写盘。
+
 [ScrollPage](../packages/muya/src/block/scrollPage/index.ts) 整篇重建时，[清空旧块](../packages/muya/src/block/base/parent.ts)按快照逐个执行移除钩子。浏览器可能继续持有编辑过的段落，旧块脱离父节点后要清掉 `prev` 和 `next`，以免连带保留数千个相邻块。钩子抛错时同样只清理已脱离的块。普通编辑移除单块时仍沿用原有的相邻块访问方式。见[卸载回归](../packages/muya/src/block/scrollPage/__tests__/documentRebuild.spec.ts)。
+
+WebView2 正文没有自定义 CSS、整篇挂载至少 1,024 个顶层块时，[段落分组](../packages/muya/src/block/scrollPage/paragraphGroups.ts)将连续普通段落每 96 段放进一个布局容器。少于 16 段的尾组直接挂载。所有段落仍在同一可编辑区域，标题、列表和表格仍是根节点的直接子项。分组不进入文档树、路径和历史。变成标题时按位置拆组，启用自定义样式时展开分组并恢复选区。组合输入期间移动 DOM 节点可能中断合成，须等提交或取消后再展开。源码回切只接受引擎创建且结构完好的容器。
+
+[跨段合成](../packages/muya/src/editor/crossBlockComposition.ts)将浏览器的临时输入点放在选区起点。提交前保留原文，确认文档和输入块仍有效后，在一次事务中替换原选区。取消时恢复选区，整篇重绘、替换或进入只读模式时终止未完成的跨段合成。可打印按键在支持 `beforeinput` 的浏览器中等到实际收到文本再替换。[跨段粘贴](../packages/muya/src/clipboard/paste.ts)先读取图片或转换 HTML，再核对原选区、两端文字及选区覆盖的顶层块。事务候选树复用未改动的块，因此能识别文字不变的任务勾选，也允许无关顶层段落的修改。删除和插入共用一次事务，空转换回滚，旧文档的异步结果直接丢弃。
 
 正文变更时，[编辑器状态](../packages/desktop/src/renderer/src/store/editor.ts)按位置比较标题层级、纯文本、HTML、锚点及 GitHub 锚点。只要其中一项或标题顺序、数量变化，就重建大纲。首次加载与切换标签仍直接建立快照。修改 [Muya 的标题字段](../packages/muya/src/state/getTOC.ts)时同步检查[大纲更新用例](../packages/desktop/test/unit/specs/editor-store-anchor.spec.ts)。固定大纲会影响正文宽度，挂载时立刻按容器限制恢复宽度。后续缩放时，[大纲组件](../packages/desktop/src/renderer/src/components/editorWithTabs/outline.vue)监听容器外框，横向滚动条的显隐不会反过来触发宽度调整。
 
@@ -147,7 +157,7 @@ Windows 端只在传输时压缩较大的检查点。[传输层](../packages/des
 - **列表边界**　[列表扫描器](../packages/muya/rust/src/blocks/containers.rs)和[窗口端校验](../packages/muya/src/state/containerSpans.ts)分别核对原文位置和显示列。列表缩进中的 Tab 按四列制表位计算，子项标记后的间距从父项正文列重新计起。索引仍按原文 UTF-16 计数。空标记独占一个范围，下一行恰好对齐正文列时可提供首段。子项前的空行使父列表变松，同级项之间的空行只归对应层。
 - **相邻块**　有内容的项目符号和字面量 `1.`、`1)` 在标记后有空格时可中断普通段落。顶层 ATX 标题、连续相同字符组成的分隔线和不同列表标记可以结束当前列表。独占一行的简单 HTML 注释保留原文，支持分隔同标记列表的 `<!-- -->`。Tab 出现在正文或引用中、空标记后有连续空行、短横线可能是 Setext 下划线或缩进可能表示代码时，整篇交回完整解析器。
 - **长文档**　[块词法分析](../packages/muya/src/utils/marked/lexBlock.ts)在同一段输入的连续后缀之间复用数学、脚注和多行引用的下一个候选位置。嵌套输入独立计算。Muya 单独解析行内内容，所以这里仅保留 Marked 合并相邻文本所需的最后两个排队条目。HTML 导出和剪贴板仍用完整队列。[文档树转换](../packages/muya/src/state/markdownToState.ts)从数组末端逐个取出块，避免反复移动剩余元素，也避免把整篇内容当作一次调用的参数。
-- **续行与嵌套**　任务复选框不增加续行的缩进宽度。顶层列表或单段引用缺少前缀的续行只有在边界明确时才进入 Rust。[引用解析](../packages/muya/rust/src/blocks/containers/quotes.rs)逐行去掉引用前缀，仍以原文坐标记录内层标题、段落和列表。[脚注解析](../packages/muya/rust/src/blocks/footnotes.rs)分别记录定义、标识符和段落，区分相邻定义与缩进四格的后续段落。含嵌套块的脚注仍走完整解析。
+- **续行与嵌套**　任务复选框不增加续行的缩进宽度。顶层列表或单段引用缺少前缀的续行只有在边界明确时才进入 Rust。[引用解析](../packages/muya/rust/src/blocks/containers/quotes.rs)逐行去掉引用前缀，仍以原文坐标记录内层标题、段落和列表。显式引用行中的 ATX 标题可紧邻正文或位于末尾。非空项目符号、从字面量 `1.` 或 `1)` 开始的列表可中断正文。提示标记后的显式空引用行保留在 `blankLineAfterMarker`，允许后续列表独立起始。[脚注解析](../packages/muya/rust/src/blocks/footnotes.rs)分别记录定义、标识符和段落，区分相邻定义与缩进四格的后续段落。含嵌套块的脚注仍走完整解析。
 - **状态构造**　前端[核对范围、间隔和子项](../packages/muya/src/state/blockSpans.ts)，再用共享构造函数生成原有的 `TState[]`。列表沿用 `splitIntoRuns` 的任务分组与编号规则，简单链接定义可以带相对路径、成对的单引号或双引号标题，仍以原文段落保存。行首表情短码保留在段落中，显示内容由行内解析器决定。类似 `:---:` 的表格对齐行不按短码处理。遇到无法确定的缩进、跨行定义、复杂扩展、超过 16 层的列表或引用，或索引不完整，整篇交给原有 `lexBlock`。两套解析结果不会拼成一份文档。
 - **完整解析与往返**　[引用解析器](../packages/muya/src/utils/marked/extensions/multilineBlockquote.ts)在嵌套解析后恢复外层状态，关闭围栏引用扩展时保留字面量 `>>>` 的行内队列。[扩展列表](../packages/muya/src/utils/marked/extensions/fancyLists.ts)按内容列识别引用内的列表续行。[序列化](../packages/muya/src/state/stateToMarkdown.ts)按当前容器、相邻块和列表松紧度处理缩进与空行，避免脚注、表格、标题和代码被上一个块吸收。列表项以子列表开头且还有后续内容时，先确定父项的正文列。如果合并两行会改变父项缩进或形成分隔线，则将标记分行写入。提示块中的列表如果依赖下一行的短横线才会被识别，导出时保留两行的相邻关系和有效缩进。引用列表最后一行省略 `> ` 时，按原内容列重建结构缩进，保留文字本身的 Tab。即使用户选择 Tab 缩进，[脚注](../packages/muya/src/utils/marked/extensions/footnote.ts)的续行前缀仍要求四个空格，因此仅在脚注内按空格生成列表缩进。编辑与复制都传入当前的文档头选项。对照时同时检查第一遍文档树、导出后重开的文档树和再次导出的 Markdown。
 - **行内解析**　先识别当前块的前缀。[Rust](../packages/muya/rust/src/inline.rs)标出纯文本区间，为每串反引号计算完整及首字符被转义时的闭合位置。[代码片段读取器](../packages/muya/src/inline/parser/codeSpan.ts)按当前子范围限制配对。其余标记和优先级仍按原[行内规则](../packages/muya/src/inline/parser/lexer.ts)处理。嵌套解析前复制会重复使用的索引，保留父数组、UTF-16 范围、尾随空白和换行语义。 分词器确认整段为单一普通文本、没有高亮或特殊换行时，用 `textContent` 创建同样的行内容器。初次构建缓存只在当前文档构建期间使用。

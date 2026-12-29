@@ -27,6 +27,47 @@ const setup = () => {
   return { events, invoke, sameFile, ipc, bridge }
 }
 
+describe('Windows initial editor snapshot', () => {
+  const channel = 'mt::state::get-window-initialization'
+  const initial = { context: { contextToken: 'first' }, snapshot: windowSnapshot() }
+  const fresh = { context: { contextToken: 'second' }, snapshot: windowSnapshot() }
+
+  it('hands the first response to one mount and requests a new context on remount', async() => {
+    const { ipc, events, invoke } = setup()
+    invoke.mockResolvedValueOnce(initial).mockResolvedValueOnce(fresh)
+    await events.prepareWindow(ipc)
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('desktop_invoke', { channel, args: [] })
+    expect(await ipc.invoke(channel)).toBe(initial)
+    expect(invoke).toHaveBeenCalledTimes(1)
+    expect(await ipc.invoke(channel)).toBe(fresh)
+    expect(invoke).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['during', 'after'])('discards a snapshot when native state changes %s the read', async(when) => {
+    const { ipc, events, invoke } = setup()
+    invoke.mockResolvedValueOnce(initial).mockResolvedValueOnce(fresh)
+    const pending = events.prepareWindow(ipc)
+    if (when === 'after') await pending
+    // An external update can arrive before WindowSession subscribes.
+    events.dispatch({ channel: 'mt::state::document-opened', args: [] })
+    await pending
+    expect(await ipc.invoke(channel)).toBe(fresh)
+    expect(invoke).toHaveBeenCalledTimes(2)
+  })
+
+  it('retains no failed response and never shares the result with another window', async() => {
+    const { ipc, events, invoke } = setup()
+    invoke.mockRejectedValueOnce(new Error('early read')).mockResolvedValueOnce(initial)
+    await expect(events.prepareWindow(ipc)).rejects.toThrow('early read')
+    await events.prepareWindow(ipc)
+    const other = setup()
+    other.invoke.mockResolvedValueOnce(fresh)
+    expect(await other.ipc.invoke(channel)).toBe(fresh)
+    expect(await ipc.invoke(channel)).toBe(initial)
+    expect(invoke).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('Windows checkpoint transport', () => {
   const large = '## 中文 📝\r\n- first\n  second\n'.repeat(6000)
   const prepare = (markdown = large) => {

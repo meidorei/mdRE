@@ -100,18 +100,29 @@ const start = async(): Promise<void> => {
   for (const [key, value] of Object.entries(bridge)) {
     Object.defineProperty(window, key, { value, enumerable: true })
   }
-  const { installShortcuts } = await import('./shortcuts')
-  installShortcuts(events.dispatch)
   const query = new URLSearchParams(location.search)
   const editor = query.get('type') === 'editor'
+  if (editor) {
+    try {
+      await events.prepareWindow(transport)
+    } catch {
+      // WindowSession will request a fresh context through the normal path.
+      console.warn('Unable to prepare the editor session before mount.')
+    }
+  }
+  const { installShortcuts } = await import('./shortcuts')
+  installShortcuts(events.dispatch)
   if (editor) {
     document.documentElement.setAttribute('data-webview2', '')
     menu.installEditorMenu(boot.spelling)
   }
-  await import('../main')
+  const { router } = await import('../main')
   // Windows preferences have no menu, even when the editor uses a native frame.
   if (editor && query.get('tbs') === 'native') menu.installMenuBar()
-  if (!editor) window.electron.ipcRenderer.send('mt::window-initialized')
+  if (!editor) {
+    await router.isReady()
+    window.electron.ipcRenderer.send('mt::window-initialized')
+  }
 }
 
 void start().catch(error => {

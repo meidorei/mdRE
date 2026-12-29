@@ -102,10 +102,8 @@ async function main() {
   assert(Number.isInteger(+repeats) && +repeats > 0 && Number.isInteger(+size) && +size >= 120)
   mkdirSync(root, { recursive: true })
   const directory = mkdtempSync(join(root, 'ui-search-'))
-  if (baseline === 'baseline') {
-    const programs = { baseline: sha256(before), tauri: sha256(tauri) }
-    writeFileSync(join(directory, 'programs.json'), JSON.stringify(programs, null, 2))
-  }
+  const programs = { [baseline]: sha256(before), tauri: sha256(tauri) }
+  writeFileSync(join(directory, 'programs.json'), JSON.stringify(programs, null, 2))
   const project = join(directory, '笔记')
   const some = fixture(project, +size)
   console.log(directory)

@@ -11,7 +11,8 @@ const tolerance = 0.0001 // milliseconds
 const cases = {
   standard: ['1000-正文', '10000-正文', '1000-续行', '10000-续行'],
   lists: ['10000-空项', '10000-子项分段', '10000-制表符', '10000-相邻列表'],
-  indent: ['10000-子项制表符', '10000-空项续行', '10000-空行子项', '10000-段落中断']
+  indent: ['10000-子项制表符', '10000-空项续行', '10000-空行子项', '10000-段落中断'],
+  quotes: ['10000-引用标题', '10000-引用换标记', '10000-引用有序列表', '10000-引用子项']
 }
 interface Report {
   hashes: { before: string; after: string }
@@ -81,7 +82,7 @@ const measurements: Record<string, Record<string, Pair[]>> = {}
 
 for (let round = 0; round < rounds; round++) {
   // Lists rotate every two rounds. Both executables see the same order.
-  const shift = group === 'lists' || group === 'indent' ? Math.floor(round / 2) : 0
+  const shift = group && group !== 'standard' ? Math.floor(round / 2) : 0
   for (let i = 0; i < labels.length; i++) {
     const label = labels[(i + shift) % labels.length]
     const size = Number(label.split('-')[0])

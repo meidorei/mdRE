@@ -9,7 +9,7 @@ import { readFileAsDataURL, resolveClipboardImagePath } from '../utils/paste';
 
 // Replace the current range with image Markdown and return the inserted text.
 // Escape the source so path delimiters survive Markdown parsing.
-function insertImageText(anchorBlock: Content, src: string, alt = ''): string {
+export function insertImageText(anchorBlock: Content, src: string, alt = ''): string {
     const cursor = anchorBlock.getCursor();
     if (!cursor)
         return '';

@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { strict as assert } from 'node:assert'
 import type { Session } from './capture'
+import { version } from '../../package.json'
 
 // WebView2 applies a single-precision scale relative to the native display.
 // On a 150% desktop a 100% override reports 1.0000000298023224. Predict
@@ -18,6 +19,12 @@ export const emulatedRatio = (native: number, requested: number): number =>
 // it has the Windows marker. Migration tests intentionally omit this.
 export const markWindowsProfile = (profile: string): void => {
   writeFileSync(join(profile, 'mdre-windows.json'), JSON.stringify({ schemaVersion: 1, migrated: false }), { flag: 'wx' })
+  // Long-running tests must not contact GitHub or start an update while
+  // measuring editor work. The update-specific scenario supplies its own state.
+  const updates = join(profile, 'updates.json')
+  if (!existsSync(updates)) {
+    writeFileSync(updates, JSON.stringify({ automatic: false, seen: version, pending: null }), { flag: 'wx' })
+  }
 }
 
 // Ask Chromium for a free port atomically. Releasing a reservation and then

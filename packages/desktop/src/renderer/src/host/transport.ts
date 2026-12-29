@@ -1,6 +1,7 @@
 import type {
   BootInfo, IpcInvokeChannels, IpcMainEventChannels, IpcSyncChannels
 } from '@shared/types/ipc'
+import type { WindowInitialization } from '@shared/types/applicationState'
 
 export interface NativeMessage {
   channel: string
@@ -68,6 +69,20 @@ export const resolveDisplayImage = (src: string): string => {
 
 export const desktopEvents = () => {
   const subscriptions = new Map<string, Set<Receive>>()
+  // Loading the editor can delay native replies until after the first layout.
+  // Read once before importing Vue. Any intervening message, even one with no
+  // subscribers yet, makes the early snapshot unsafe to reuse.
+  let firstWindow: { snapshot?: WindowInitialization } | undefined
+  const prepareWindow = async(ipc: Pick<ElectronIpcRenderer, 'invoke'>): Promise<void> => {
+    const entry: { snapshot?: WindowInitialization } = {}
+    firstWindow = entry
+    entry.snapshot = await ipc.invoke('mt::state::get-window-initialization')
+  }
+  const takeWindow = (): WindowInitialization | undefined => {
+    const snapshot = firstWindow?.snapshot
+    if (snapshot) firstWindow = undefined
+    return snapshot
+  }
   const subscribe = <K extends keyof IpcMainEventChannels>(
     channel: K,
     listener: (event: unknown, ...args: IpcMainEventChannels[K]) => void,
@@ -87,11 +102,14 @@ export const desktopEvents = () => {
     return remove
   }
   const dispatch = ({ channel, args }: NativeMessage): void => {
+    firstWindow = undefined
     const handlers = subscriptions.get(channel)
     if (!handlers) return
     for (const handler of [...handlers]) handler(args)
   }
   return {
+    prepareWindow,
+    takeWindow,
     subscribe,
     dispatch,
     clear: (channel: string): void => { subscriptions.delete(channel) }
@@ -129,6 +147,10 @@ export const createTransport = (
     channel: K,
     ...args: IpcInvokeChannels[K]['args']
   ): Promise<IpcInvokeChannels[K]['ret']> => {
+    if (channel === 'mt::state::get-window-initialization') {
+      const first = events.takeWindow()
+      if (first) return first
+    }
     if (binary?.checkpoint && channel === 'mt::state::checkpoint') {
       return checkpoint(args[0] as Checkpoint, binary.checkpoint, native)
     }

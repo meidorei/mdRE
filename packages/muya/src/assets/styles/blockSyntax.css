@@ -608,13 +608,21 @@ ol.mu-order-list ol.mu-order-list ul.mu-bullet-list {
    `li.mu-task-list-item > … ~ *` rule below (stylelint no-descending-specificity).
    They target disjoint elements and set different properties, so order has
    no visual effect. */
-.mu-focus-mode .mu-container > * {
+@media screen {
+    .mu-paragraph-group {
+        isolation: isolate;
+    }
+}
+
+.mu-focus-mode .mu-container > :where(:not(.mu-paragraph-group)),
+.mu-focus-mode .mu-paragraph-group > * {
     opacity: 0.25;
 
     transition: opacity 0.2s ease-in-out;
 }
 
-.mu-focus-mode .mu-container > .mu-active {
+.mu-focus-mode .mu-container > .mu-active,
+.mu-focus-mode .mu-paragraph-group > .mu-active {
     opacity: 1;
 }
 

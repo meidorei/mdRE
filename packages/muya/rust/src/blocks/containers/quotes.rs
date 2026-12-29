@@ -1,8 +1,10 @@
 //! Parse explicitly prefixed lines using their original UTF-16 coordinates.
 //! A quoted list uses the same item, task, indentation and loose-list rules
 //! as an ordinary list. Its source ranges still include the intervening "> ".
+use super::super::starts_adjacent_list;
 use super::{
-    ALERT, Line, MAX_BLOCKS, MAX_DEPTH, QUOTE, list, list_marker, paragraph_or_heading, plain,
+    ALERT, Line, MAX_BLOCKS, MAX_DEPTH, PARAGRAPH, QUOTE, list, list_marker, paragraph_or_heading,
+    plain,
 };
 use std::iter::Peekable;
 
@@ -44,7 +46,11 @@ pub(super) fn parse<'a>(
     lines: &mut Peekable<impl Iterator<Item = Line<'a>>>,
     spans: &mut Vec<[usize; 3]>,
 ) -> Option<usize> {
-    let first_body = body_line(if alert { lines.next()? } else { first })?;
+    let mut first_body = body_line(if alert { lines.next()? } else { first })?;
+    let marker_gap = alert && first_body.text.is_empty();
+    if marker_gap {
+        first_body = body_line(lines.next()?)?;
+    }
     if first_body.text.is_empty() {
         return None;
     }
@@ -85,42 +91,48 @@ pub(super) fn parse<'a>(
         if alert { ALERT_BLOCKS } else { QUOTED_BLOCKS },
     ]);
     let mut body = body.into_iter().peekable();
-    let mut structured = false;
+    // Keep the alert separator even when the body is just a paragraph.
+    let mut structured = marker_gap;
     while let Some(line) = body.next() {
         if spans.len() >= MAX_BLOCKS {
             return None;
         }
-        if let Some((marker, delimiter)) = list_marker(line.text) {
+        if let Some((_, delimiter)) = list_marker(line.text) {
             // The alert marker is the first line of a paragraph. Only a
             // non-empty bullet or a decimal list starting with 1 can interrupt it.
             if alert
+                && !marker_gap
                 && line.start == first_body.start
-                && (line.text.len() <= marker.len() + 1
-                    || (marker.len() > 1 && !matches!(marker, "1." | "1)")))
+                && !starts_adjacent_list(Some(PARAGRAPH), line.text)
             {
                 return None;
             }
-            let tail = list(line, delimiter, 1, 0, &mut body, spans)?;
-            // Separate quoted blocks require an explicit ">" line.
-            if !tail.blank && body.peek().is_some() {
-                return None;
-            }
+            // list already consumes wraps, blank lines and same-marker items.
+            // A new delimiter or an ATX heading can follow it directly.
+            list(line, delimiter, 1, 0, &mut body, spans)?;
             structured = true;
         } else if let Some(level @ 1..=6) = paragraph_or_heading(line.text) {
-            // Require an explicit quoted separator after the heading.
-            body.next_if(|next| next.text.is_empty())?;
+            body.next_if(|next| next.text.is_empty());
             spans.push([line.start, line.end, level]);
             structured = true;
         } else {
             let depth = paragraph_depth(line.text)?;
             let mut stop = line.end;
-            while let Some(next) = body.next_if(|next| !next.text.is_empty()) {
+            while let Some(next) = body.peek() {
+                if next.text.is_empty()
+                    || (depth == 1
+                        && (starts_adjacent_list(Some(PARAGRAPH), next.text)
+                            || (next.text.starts_with('#')
+                                && matches!(paragraph_or_heading(next.text), Some(1..=6)))))
+                {
+                    break;
+                }
                 if paragraph_depth(next.text)? != depth {
                     return None; // ambiguous lazy continuation in a nested quote
                 }
-                stop = next.end;
+                stop = body.next()?.end;
             }
-            if body.next().is_some() && depth != 1 {
+            if body.next_if(|next| next.text.is_empty()).is_some() && depth != 1 {
                 return None;
             }
             spans.push([line.start, stop, QUOTE]);
@@ -138,6 +150,36 @@ pub(super) fn parse<'a>(
 mod tests {
     use super::*;
     use crate::block_spans;
+
+    #[test]
+    fn quoted_interruptions_and_final_headings_keep_utf16_offsets() {
+        assert_eq!(
+            block_spans("> # title").unwrap(),
+            [[0, 9, QUOTED_BLOCKS], [2, 9, 1]]
+        );
+        let input = "> 📝\n> 1. one\n> - two\n> ## end";
+        assert_eq!(
+            block_spans(input).unwrap(),
+            [
+                [0, 30, QUOTED_BLOCKS],
+                [2, 4, QUOTE],
+                [7, 13, super::super::LIST],
+                [10, 13, 0],
+                [16, 21, super::super::LIST],
+                [18, 21, 0],
+                [24, 30, 2],
+            ]
+        );
+        for input in [
+            "> text\n> 2. ambiguous",
+            "> text\n> -",
+            "> # title\n> > nested\n> lazy",
+            "> # title\n> - one\noutside",
+            "> # title\n>\n>",
+        ] {
+            assert!(block_spans(input).is_none(), "{input:?}");
+        }
+    }
 
     #[test]
     fn headings_and_lists_retain_source_coordinates_inside_quotes() {

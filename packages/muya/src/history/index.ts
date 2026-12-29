@@ -43,6 +43,19 @@ export interface ISerializedHistory {
     lastRecorded: number;
 }
 
+// A stack points to the current position, each entry to its destination.
+// Positions can carry host-side WeakMap data across an in-memory tab switch
+// without retaining dropped branches or changing the serialized history.
+const positions = new WeakMap<IStack | IOperation, object>();
+
+function copyPosition(from: IStack | IOperation, to: IStack | IOperation) {
+    const position = positions.get(from);
+    if (position)
+        positions.set(to, position);
+    else
+        positions.delete(to);
+}
+
 enum HistoryAction {
     UNDO = 'undo',
     REDO = 'redo',
@@ -123,17 +136,21 @@ class History {
         if (this._stack[source].length === 0)
             return;
 
-        const { operation, selection, rebuild } = this._stack[source].pop()!;
+        const entry = this._stack[source].pop()!;
+        const { operation, selection, rebuild } = entry;
         const inverseOperation = json1.type.invertWithDoc(
             operation,
             asDoc(this._muya.editor.jsonState.getState()),
         );
 
-        this._stack[dest].push({
+        const inverse = {
             operation: inverseOperation as JSONOpList,
             selection: this._selection.getSelectionState(),
             rebuild,
-        });
+        };
+        copyPosition(this._stack, inverse);
+        this._stack[dest].push(inverse);
+        copyPosition(entry, this._stack);
 
         this._lastRecorded = 0;
         this._muya.editor.replayContents(operation, selection, rebuild);
@@ -151,33 +168,44 @@ class History {
         this._lastRecorded = 0;
     }
 
+    getPosition(): object {
+        let position = positions.get(this._stack);
+        if (!position) {
+            position = Object.freeze({});
+            positions.set(this._stack, position);
+        }
+        return position;
+    }
+
     getHistory(): ISerializedHistory {
-        return {
-            stack: {
-                undo: this._stack.undo.map(op => this._copyOperation(op)),
-                redo: this._stack.redo.map(op => this._copyOperation(op)),
-            },
-            lastRecorded: this._lastRecorded,
-        };
+        return { stack: this._copyStack(this._stack), lastRecorded: this._lastRecorded };
     }
 
     setHistory(history: ISerializedHistory) {
-        this._stack = {
-            undo: history.stack.undo.map(op => this._copyOperation(op)),
-            redo: history.stack.redo.map(op => this._copyOperation(op)),
-        };
+        this._stack = this._copyStack(history.stack);
         this._lastRecorded = history.lastRecorded ?? 0;
         this._nextSelection = undefined;
         this._lastSelection = null;
     }
 
-    private _copyOperation({ operation, selection, rebuild }: IOperation): IOperation {
+    private _copyStack(stack: IStack): IStack {
+        const copy = {
+            undo: stack.undo.map(op => this._copyOperation(op)),
+            redo: stack.redo.map(op => this._copyOperation(op)),
+        };
+        copyPosition(stack, copy);
+        return copy;
+    }
+
+    private _copyOperation(entry: IOperation): IOperation {
+        const { operation, selection, rebuild } = entry;
         const copy: IOperation = {
             operation: deepClone(operation),
             selection: copySelectionState(selection ?? null),
         };
         if (rebuild)
             copy.rebuild = true;
+        copyPosition(entry, copy);
         return copy;
     }
 
@@ -209,25 +237,32 @@ class History {
         this._stack.redo = [];
         let undoOperation = json1.type.invertWithDoc(op, asDoc(doc));
 
+        let destination: IOperation | IStack = this._stack;
         const timestamp = Date.now();
         if (
             this._lastRecorded + this._options.delay > timestamp
             && this._stack.undo.length > 0
         ) {
-            const { operation: lastOperation, selection: lastSelection }
-                = this._stack.undo.pop()!;
-            selection = lastSelection;
-            undoOperation = json1.type.compose(undoOperation, lastOperation);
+            destination = this._stack.undo.pop()!;
+            selection = destination.selection;
+            undoOperation = json1.type.compose(undoOperation, destination.operation);
         }
         else {
             this._lastRecorded = timestamp;
         }
 
-        if (!undoOperation || undoOperation.length === 0)
+        if (!undoOperation || undoOperation.length === 0) {
+            copyPosition(destination, this._stack);
             return;
+        }
 
-        this._stack.undo.push({ operation: undoOperation, selection });
+        this._pushUndo({ operation: undoOperation, selection }, destination);
+    }
 
+    private _pushUndo(entry: IOperation, destination: IOperation | IStack) {
+        copyPosition(destination, entry);
+        positions.delete(this._stack);
+        this._stack.undo.push(entry);
         if (this._stack.undo.length > this._options.maxStack)
             this._stack.undo.shift();
     }
@@ -244,11 +279,8 @@ class History {
             return;
 
         this._stack.redo = [];
-        this._stack.undo.push({ operation: undoOperation, selection, rebuild: true });
+        this._pushUndo({ operation: undoOperation, selection, rebuild: true }, this._stack);
         this._lastRecorded = 0;
-
-        if (this._stack.undo.length > this._options.maxStack)
-            this._stack.undo.shift();
     }
 
     canRedo() {
@@ -262,6 +294,7 @@ class History {
     }
 
     private _transform(op: JSONOpList) {
+        positions.delete(this._stack);
         transformStack(this._stack.undo, op);
         transformStack(this._stack.redo, op);
     }
@@ -281,6 +314,7 @@ function transformStack(stack: IOperation[], operation: JSONOpList) {
     let remoteOperation = operation;
 
     for (let i = stack.length - 1; i >= 0; i -= 1) {
+        positions.delete(stack[i]);
         const { operation: oldOperation } = stack[i];
         stack[i] = Object.assign(stack[i], {
             operation: json1.type.transform(oldOperation, remoteOperation, 'left'),

@@ -41,9 +41,9 @@ const keys = (values: string[]): string[] =>
     STATE_LIMITS.collapsedOutlineKeysPerDocument
   )
 const sourceMarkdown = (view: SourceView): string => view.markdown?.() ?? view.editor.getValue()
-const matchesMarkdown = (current: string, markdown: string, policy = 2): boolean =>
+const matchesMarkdown = (current: string, markdown: string, policy = 2, origin: 'source' | 'rendered' = 'rendered'): boolean =>
   current === markdown ||
-  adjustTrailingNewlines(current, policy) === adjustTrailingNewlines(markdown, policy)
+  adjustTrailingNewlines(current, policy, origin) === adjustTrailingNewlines(markdown, policy, origin)
 
 /** Applies editor view state without reading or writing document files or editor contents. */
 export class DocumentViewAdapter {
@@ -75,7 +75,7 @@ export class DocumentViewAdapter {
   async capture(markdown: string, ports: ViewPorts): Promise<DocumentViewState> {
     const source = ports.source
     const selection = !source ? (ports.rendered?.engine.getSelectionState() ?? null) : null
-    const matching = source && matchesMarkdown(sourceMarkdown(source), markdown, ports.trimTrailingNewline)
+    const matching = source && matchesMarkdown(sourceMarkdown(source), markdown, ports.trimTrailingNewline, 'source')
     const scrollAnchor = matching ? source.scrollAnchor?.() : undefined
     const captured = {
       sourceSelection:
@@ -209,7 +209,7 @@ export const isDocumentViewReady = (id: string, markdown: string, trimTrailingNe
   const current = ports.source
     ? sourceMarkdown(ports.source)
     : rendered?.documentId() === id ? rendered.markdown() : null
-  return current !== null && matchesMarkdown(current, markdown, trimTrailingNewline)
+  return current !== null && matchesMarkdown(current, markdown, trimTrailingNewline, ports.source ? 'source' : 'rendered')
 }
 export const restoreDocumentView = (
   id: string,

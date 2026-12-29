@@ -22,10 +22,11 @@ import JSONState from '../state';
 import { createChangePayload } from '../state/changePayload';
 import { stateAtPath } from '../state/paths';
 import { ChangeSource } from '../types';
-import { deepClone, hasPick, isHTMLElement } from '../utils';
+import { deepClone, hasPick, isCompositionEndEvent, isHTMLElement } from '../utils';
 import { getBlock } from '../utils/dom';
 import logger from '../utils/logger';
 import { isIndentShortcut, isTabKey } from '../utils/tab';
+import { startCrossBlockComposition } from './crossBlockComposition';
 import { attachDragDropImageHandlers } from './dragDropImage';
 import { TextDrag } from './dragDropText';
 import { attachLinkMouseHandlers } from './linkMouseEvents';
@@ -289,6 +290,7 @@ export class Editor {
     private _documentGeneration = 0;
     private _inputSelection: Nullable<TSelectionState> | undefined;
     private _isComposing = false;
+    private _compositionReplacement?: (text: string) => void;
 
     constructor(private _muya: Muya) {
         const state = _muya.options.json || _muya.options.markdown || '';
@@ -360,6 +362,37 @@ export class Editor {
             this.focus();
     }
 
+    // A view change can discard the composing leaf without delivering
+    // compositionend. Drop the native preedit and restore the original range.
+    cancelCompositionReplacement() {
+        const finish = this._compositionReplacement;
+        if (!finish)
+            return;
+        this._inputSelection = undefined;
+        this._isComposing = false;
+        this._compositionReplacement = undefined;
+        finish('');
+        this.scrollPage?.ungroupIfDisabled();
+    }
+
+    private _handleCompositionReplacement(event: Event): boolean {
+        if (!this._isComposing)
+            return false;
+        if (event.type === 'compositionstart') {
+            const range = this.selection.getTextSelection();
+            if (range && !range.isSelectionInSameBlock)
+                this._compositionReplacement = startCrossBlockComposition(this.clipboard, range);
+        }
+        if (!this._compositionReplacement)
+            return false;
+        if (isCompositionEndEvent(event)) {
+            const finish = this._compositionReplacement;
+            this._compositionReplacement = undefined;
+            finish(event.data);
+        }
+        return true;
+    }
+
     private _dispatchEvents() {
         const { domNode } = this._muya;
 
@@ -380,6 +413,8 @@ export class Editor {
             if (this._muya.isReadOnly)
                 return;
             if (!this._isContentEvent(event))
+                return;
+            if (this._handleCompositionReplacement(event))
                 return;
             const previewTarget = this._getPreviewClickTarget(event);
             if (previewTarget) {
@@ -442,8 +477,11 @@ export class Editor {
                 this.transact(() => eventHandler(event), isTabKey(event) || isIndentShortcut(event), selection);
             }
             finally {
-                if (event.type === 'compositionend')
+                if (event.type === 'compositionend') {
                     this._isComposing = false;
+                    this._compositionReplacement = undefined;
+                    this.scrollPage?.ungroupIfDisabled();
+                }
                 if (consumesInput && !this._isComposing) {
                     this._inputSelection = undefined;
                     this.selection.notify();
@@ -709,6 +747,7 @@ export class Editor {
             this.selection.clear();
             this._inputSelection = undefined;
             this._isComposing = false;
+            this._compositionReplacement = undefined;
             this.jsonState.setContent(content);
             this.scrollPage!.updateState(this.jsonState.getState());
             this.history.clear();
