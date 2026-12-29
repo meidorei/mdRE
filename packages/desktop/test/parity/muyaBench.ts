@@ -122,7 +122,7 @@ const isGroup = (name: string): name is keyof typeof groups => Object.hasOwn(gro
 // Both releases see the same order. Each pair of rounds swaps which binary
 // runs first, then the next list moves to the front. Eight rounds cover all
 // four positions in both orders. Adjacent documents have distinct block counts.
-const examples = (group: keyof typeof groups, round: number) => {
+export const examples = (group: keyof typeof groups, round: number) => {
   if (group === 'standard') return standard
   const cases = groups[group]
   const first = Math.floor(round / 2) % cases.length
@@ -142,7 +142,7 @@ const processMemory = async(pid: number) => {
 const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
 // Preserve the plain fixtures and input order used by bench.ts. In the
 // second pair exactly one paragraph becomes a list item with a soft wrap.
-const fixture = ({ size, replacement }: Example) => {
+export const fixture = ({ size, replacement }: Example) => {
   const paragraph = (i: number) => size === 1000 ? 'Small document' : 'paragraph ' + i
   const lines = Array.from({ length: size }, (_, i) => paragraph(i))
   if (replacement) lines[Math.floor(size / 2)] = replacement
@@ -153,7 +153,7 @@ const fixture = ({ size, replacement }: Example) => {
 
 // In the isolated test window, time the synchronous parse and live tree
 // replacement separately. The latter excludes subsequent style and paint.
-const observeOpening = async(page: Page) => {
+export const observeOpening = async(page: Page) => {
   const probe = await page.evaluateHandle(() => {
     type Content = HTMLElement & { __MUYA_BLOCK__?: Muya['editor']['activeContentBlock'] }
     const node = document.querySelector<Content>('.mu-editor .mu-paragraph-content')
@@ -202,7 +202,7 @@ const observeOpening = async(page: Page) => {
     }
     return { jsonState, scrollPage, inlineEngine, times }
   })
-  return async() => {
+  return async(record?: (times: number[]) => void) => {
     const times = await probe.evaluate(({ jsonState, scrollPage, inlineEngine, times }) => {
       // All originals are inherited. Restore them before editing.
       Reflect.deleteProperty(jsonState, 'markdownToState')
@@ -214,6 +214,7 @@ const observeOpening = async(page: Page) => {
     await probe.dispose()
     assert.equal(times.length, 8, 'Expected one parse and one live tree replacement')
     assert(times.every((ms, i) => Number.isFinite(ms) && (!i || ms >= times[i - 1])))
+    record?.(times)
     return {
       parseMs: times[1] - times[0], mountMs: times[7] - times[2],
       disposeMs: times[4] - times[3], createMs: times[6] - times[5], attachMs: times[7] - times[6]
@@ -223,7 +224,7 @@ const observeOpening = async(page: Page) => {
 
 // Diagnostic runs only. Record page-local intervals without adding a protocol
 // round trip per character. These callbacks cannot measure GPU presentation.
-const observeInputs = async(page: Page) => {
+export const observeInputs = async(page: Page) => {
   const probe = await page.evaluateHandle(() => {
     const controller = new AbortController()
     const { signal } = controller
@@ -428,7 +429,9 @@ const main = async() => {
   console.log('PASS', samples.length, 'documents with matching saved bytes')
 }
 
-main().catch(error => {
-  console.error(error)
-  process.exitCode = 1
-})
+if (require.main === module) {
+  main().catch(error => {
+    console.error(error)
+    process.exitCode = 1
+  })
+}

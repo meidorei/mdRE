@@ -22,7 +22,7 @@ export interface Row {
   quickWaitMs?: number
 }
 
-function fixture(path: string, count: number): string[] {
+export function fixture(path: string, count: number): string[] {
   const names: string[] = []
   for (let i = 0; i < count; ++i) {
     const folder = join(path, '目录-' + Math.floor(i / 50))
@@ -34,7 +34,10 @@ function fixture(path: string, count: number): string[] {
   return names.sort()
 }
 
-async function run(page: Page, mode: Mode, query: Query, some: string[], quickWaitMs: number) {
+export async function run(
+  page: Page, mode: Mode, query: Query, some: string[], quickWaitMs: number,
+  record?: (markers: { detected: number; frame: number; visible: number }) => void
+) {
   const quick = mode === 'quick'
   const field = page.locator(quick ? '.command-palette input.search:visible' : '.side-bar .search-input').first()
   const prefix = { limited: 'common', some: 'rare', none: 'unmatched', replaced: 'rare' }[query]
@@ -54,24 +57,27 @@ async function run(page: Page, mode: Mode, query: Query, some: string[], quickWa
     const start = performance.getEntriesByName('mdre-search-start').at(-1)?.startTime
     if (start === undefined) throw new Error('Missing keydown')
     const selector = quick ? '.commands .command-item .title' : '.side-bar-search .search-result-item .filename'
-    const [frame, names] = [
+    // Tuple members keep tsx's Node-only function-name helper out of the page.
+    const [frame, names, ready] = [
       () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())),
       () => Array.from(document.querySelectorAll<HTMLElement>(selector))
         .filter(node => node.offsetWidth && node.offsetHeight)
-        .map(node => node.textContent?.trim().split(/[\\/]/).at(-1) ?? '')
+        .map(node => node.textContent?.trim().split(/[\\/]/).at(-1) ?? ''),
+      (items: string[]) => items.length === count && (count > 0 || (quick
+        ? !!document.querySelector<HTMLElement>('.command-palette .no-results')?.offsetHeight
+        : document.querySelector('.side-bar-search .search-message-section')?.textContent?.trim() === 'No results found.'))
     ] as const
-    const empty = () => quick
-      ? !!document.querySelector<HTMLElement>('.command-palette .no-results')?.offsetHeight
-      : document.querySelector('.side-bar-search .search-message-section')?.textContent?.trim() === 'No results found.'
-    const ready = (items: string[]) => items.length === count && (count > 0 || empty())
     for (;;) {
       const items = names()
       if (ready(items)) {
+        const detected = performance.now()
         await frame()
+        const first = performance.now()
         await frame()
         const current = names()
         if (ready(current)) {
-          return { elapsed: performance.now() - start, names: current }
+          const visible = performance.now()
+          return { elapsed: visible - start, names: current, markers: { detected, frame: first, visible } }
         }
       }
       if (performance.now() > start + 12000) {
@@ -80,6 +86,7 @@ async function run(page: Page, mode: Mode, query: Query, some: string[], quickWa
       await frame()
     }
   }, { quick, count })
+  record?.(result.markers)
   if (quick) assert(result.elapsed >= quickWaitMs - 5, 'Missing quick search wait or stale results')
   assert.equal(new Set(result.names).size, count)
   if (query === 'some' || query === 'replaced') assert.deepEqual(result.names.sort(), some)
@@ -91,6 +98,28 @@ async function run(page: Page, mode: Mode, query: Query, some: string[], quickWa
     assert.deepEqual(names.map(n => n.trim().split(/[\\/]/).at(-1)).sort(), some)
   }
   return { elapsed: result.elapsed, count, ...(quick ? { quickWaitMs } : {}) }
+}
+
+export async function openSearch(page: Page) {
+  await page.waitForFunction(() => {
+    type Store = { availableRoots?: unknown[]; rootCommand?: { subcommands: { id: string; execute?(): void }[] } }
+    const pinia = (document.getElementById('app') as unknown as {
+      __vue_app__: { config: { globalProperties: { $pinia: { _s: Map<string, Store> } } } }
+    }).__vue_app__.config.globalProperties.$pinia
+    return pinia._s.get('project')?.availableRoots?.length === 1 &&
+      pinia._s.get('commandCenter')?.rootCommand?.subcommands.some(c => c.id === 'file.quick-open' && c.execute)
+  })
+  await page.evaluate(() => {
+    type Store = { showSideBar: boolean; rootCommand: { subcommands: { id: string; execute(): void }[] } }
+    const pinia = (document.getElementById('app') as unknown as {
+      __vue_app__: { config: { globalProperties: { $pinia: { _s: Map<string, Store> } } } }
+    }).__vue_app__.config.globalProperties.$pinia
+    const layout = pinia._s.get('layout')
+    const command = pinia._s.get('commandCenter')?.rootCommand.subcommands.find(c => c.id === 'file.quick-open')
+    if (!layout || !command) throw new Error('Missing project commands')
+    layout.showSideBar = true
+    command.execute()
+  })
 }
 
 async function main() {
@@ -131,25 +160,7 @@ async function main() {
       const errors: string[] = []
       page.on('pageerror', e => errors.push(e.message))
       try {
-        await page.waitForFunction(() => {
-          type Store = { availableRoots?: unknown[]; rootCommand?: { subcommands: { id: string; execute?(): void }[] } }
-          const pinia = (document.getElementById('app') as unknown as {
-            __vue_app__: { config: { globalProperties: { $pinia: { _s: Map<string, Store> } } } }
-          }).__vue_app__.config.globalProperties.$pinia
-          return pinia._s.get('project')?.availableRoots?.length === 1 &&
-            pinia._s.get('commandCenter')?.rootCommand?.subcommands.some(c => c.id === 'file.quick-open' && c.execute)
-        })
-        await page.evaluate(() => {
-          type Store = { showSideBar: boolean; rootCommand: { subcommands: { id: string; execute(): void }[] } }
-          const pinia = (document.getElementById('app') as unknown as {
-            __vue_app__: { config: { globalProperties: { $pinia: { _s: Map<string, Store> } } } }
-          }).__vue_app__.config.globalProperties.$pinia
-          const layout = pinia._s.get('layout')
-          const command = pinia._s.get('commandCenter')?.rootCommand.subcommands.find(c => c.id === 'file.quick-open')
-          if (!layout || !command) throw new Error('Missing project commands')
-          layout.showSideBar = true
-          command.execute()
-        })
+        await openSearch(page)
         for (const mode of ['quick', 'sidebar'] as const) {
           if (mode === 'sidebar') {
             await page.locator('.command-palette input.search:visible').first().press('Escape')
@@ -171,7 +182,9 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  console.error(error)
-  process.exitCode = 1
-})
+if (require.main === module) {
+  main().catch(error => {
+    console.error(error)
+    process.exitCode = 1
+  })
+}

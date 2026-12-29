@@ -237,6 +237,21 @@ node node_modules/tsx/dist/cli.mjs test/parity/results.ts $benchFile $searchFile
 
 `search.ts` 默认按旧版 300 毫秒、当前工作区 100 毫秒分别校验快速打开。对照两个 Tauri 程序时加 `--tauri-baseline`。若两版都使用当前等待，在最后追加 `--quick-waits=100,100`，复测两个旧版用 `--quick-waits=300,300`。这些参数只指定预期值，不改变程序行为。等待不同时，汇总保留可见耗时和两版等待值，迁移评分把该项标成 `different-quick-waits`。
 
+要把同一次快速打开、万段文档读取与页面事件对齐，可另建诊断程序。沿用离线工具和普通生产前端，在单独的 PowerShell 会话中从 `packages/desktop` 运行，`$probeDist` 指向专用的新输出目录。不要使用测试驱动前端或带前端路径覆盖的 `TAURI_CONFIG`。这会替换 Cargo 目标目录的 release 程序，之后制作普通版本须重新构建宿主。
+
+```powershell
+cargo.exe build --manifest-path src-tauri/Cargo.toml --release --locked --offline --features parity-tests
+if ($LASTEXITCODE) { throw 'Diagnostic build failed' }
+$env:MDRE_TAURI_DIST = $probeDist
+node src-tauri/scripts/windows.mjs --stage-only --no-installer --no-zip
+if ($LASTEXITCODE) { throw 'Diagnostic staging failed' }
+$probe = Join-Path $probeDist 'mdRE-Tauri-win-x64/mdre.exe'
+node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe search 8
+node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe open 8
+```
+
+[探针](../test/parity/hostTimings.ts)只为隔离子进程启用计时，按每窗 16 次请求估计两端时钟的偏移区间。Rust 通过标准错误输出固定阶段、数字查询标识和相对时间。每窗记录时钟不确定度，跨进程间隔在误差内可为负。目录查询逐次核对可见结果和取消事件。文档打开核对正文、段落数和列表项数。布局与样式的累计耗时可与挂载等阶段重叠。每组保留 `timings.json`，诊断程序不用于打包或迁移评分。
+
 单独测启动时，在 `bench.ts` 的参数末尾加 `--startup-only`。同为 Tauri 时先写 `--tauri-baseline`。照常等到正文可编辑，结束计时后再读取导航、首页响应、DOM 就绪、宿主调用及焦点。用 `node node_modules/tsx/dist/cli.mjs test/parity/results.ts <startup.json>` 复算。保留同目录的 `programs.json`。普通综合对照和搜索也会记录程序摘要，复算时两份摘要必须一致。历史 Electron 对照若两边都没有摘要，仍可读取。
 
 保存计时结束后，[bench.ts](../test/parity/bench.ts) 按 UTF-8 回读样本，把 CRLF 统一为 LF 并去掉末尾空白，再比较正文。要验证文件字节、BOM 和换行，另跑[编码往返测试](tests/encoding.rs)，并对比目标格式下的预期字节与实际文件。
