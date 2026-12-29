@@ -64,8 +64,12 @@ export function signedFeed (key, version, setup, manifest) {
   const pkg = JSON.parse(manifest)
   if (pkg.version !== version || pkg.arch !== 'x64') throw new Error('Package mismatch')
   const payload = JSON.stringify({
-    repo: 'meidorei/mdRE', arch: 'x64', version,
-    size: setup.length, sha256: hash(setup), packageHash: hash(manifest)
+    repo: 'meidorei/mdRE',
+    arch: 'x64',
+    version,
+    size: setup.length,
+    sha256: hash(setup),
+    packageHash: hash(manifest)
   })
   const bytes = Buffer.from(payload)
   const signature = sign('sha256', bytes, { key, dsaEncoding: 'ieee-p1363' })

@@ -17,8 +17,12 @@ test('signs the precise manifest bytes and binds both the installer and extracte
   assert.ok(valid(payload))
   assert.ok(!valid(payload.replace('1.2.3', '9.9.9')))
   assert.deepEqual(JSON.parse(payload), {
-    repo: 'meidorei/mdRE', arch: 'x64', version: '1.2.3', size: setup.length,
-    sha256: hash(setup), packageHash: hash(manifest)
+    repo: 'meidorei/mdRE',
+    arch: 'x64',
+    version: '1.2.3',
+    size: setup.length,
+    sha256: hash(setup),
+    packageHash: hash(manifest)
   })
 })
 
