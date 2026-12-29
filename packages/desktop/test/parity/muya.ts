@@ -45,6 +45,10 @@ const itemHeadings = [
   '+ ## 审阅📝', '  正文', '+ 记录', '  ### 结论 ###', '  后记', ''
 ]
 
+const quoteAndReply = [
+  '* > 摘录📝', '  > 引文续行', '', '  回到正文', '', '* 下一项', ''
+]
+
 const indented = [
   '正文📝', '- 甲', '\t- 子项', '\t  - 末级', '-', '  续写', '- 乙', '# 结束', '',
   '1. 开始', '   ', '   - 左', '   - 右', '2. 末尾', '',
@@ -52,6 +56,7 @@ const indented = [
   ...itemQuotes,
   ...itemFences,
   ...itemHeadings,
+  ...quoteAndReply,
   ':tada: [帮助][manual]', '', '[manual]: ./help.md \'写作手册\'', ''
 ].join('\n')
 
@@ -148,11 +153,13 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
     // The next list has a different marker. The writer keeps them adjacent.
     ...itemQuotes.slice(0, -1),
     ...itemFences.slice(0, -1),
-    ...itemHeadings,
+    ...itemHeadings.slice(0, -1),
+    ...quoteAndReply,
     ':tada: [帮助][manual]', '', '[manual]: ./help.md \'写作手册\'', ''
   ].join('\n')
   const leaf = page.locator('.mu-editor li li li .mu-paragraph-content')
   const itemQuote = page.locator('.mu-editor li > blockquote .mu-paragraph-content')
+  const reply = page.locator('.mu-editor li > blockquote + p .mu-paragraph-content')
   const codes = page.locator('.mu-editor li pre.mu-fenced-code .mu-codeblock-content')
   const title = page.locator('.mu-editor li h2')
   const checkHeadings = async(expected: string) => {
@@ -167,14 +174,15 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
   }
   const checkTree = async(text: string, detail = '细节📝', review = '一致📝') => {
     await leaf.waitFor()
-    assert.equal(await page.locator('.mu-editor li').count(), 19)
+    assert.equal(await page.locator('.mu-editor li').count(), 21)
     await checkHeadings('审阅📝')
     assert.deepEqual(await codes.allTextContents(), ['echo 📝', '  原样  '])
     assert.equal(await leaf.innerText(), text)
     assert.deepEqual(await page.locator('.mu-editor ol li li .mu-paragraph-content').allInnerTexts(), ['左', '右'])
     const quote = page.locator('.mu-editor blockquote').filter({ hasText: '复查' })
-    assert.equal(await page.locator('.mu-editor blockquote').count(), 3)
-    assert.deepEqual(await itemQuote.allInnerTexts(), [review, '备注\n保留原文'])
+    assert.equal(await page.locator('.mu-editor blockquote').count(), 4)
+    assert.deepEqual(await itemQuote.allInnerTexts(), [review, '备注\n保留原文', '摘录📝\n引文续行'])
+    assert.deepEqual(await reply.allInnerTexts(), ['回到正文'])
     assert.deepEqual(await quote.locator('li li .mu-paragraph-content').allInnerTexts(), ['说明', detail])
     assert.deepEqual(await quote.locator('.mu-paragraph-content').allInnerTexts(), ['复查', '说明', detail, '回到父项', '归档'])
     assert.equal(await page.locator('.mu-editor h1').filter({ hasText: '结束' }).count(), 1)
@@ -265,18 +273,23 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
   assert.deepEqual(await codes.allTextContents(), ['echo 📝 通过', '  原样  '])
   const titled = await editAndReopen(title, 'heading', scripted, '## 审阅📝')
   await checkHeadings('审阅📝 通过')
+  const replied = await editAndReopen(reply, 'paragraph after quote', titled, '回到正文')
+  await reply.waitFor()
+  assert.equal(await reply.innerText(), '回到正文 通过')
   await page.keyboard.press('Control+e')
   const source = page.locator('.source-code .CodeMirror')
   await source.waitFor()
   assert.equal(await source.evaluate(node => {
     const cm = (node as HTMLElement & { CodeMirror: CodeMirror.Editor }).CodeMirror
     return cm.getValue()
-  }), titled)
+  }), replied)
   await page.keyboard.press('Control+e')
   await source.waitFor({ state: 'detached' })
   await checkHeadings('审阅📝 通过')
   assert.deepEqual(await codes.allTextContents(), ['echo 📝 通过', '  原样  '])
-  assert.deepEqual(readFileSync(file), bytes(titled))
+  assert.equal(await reply.innerText(), '回到正文 通过')
+  assert.deepEqual(await itemQuote.allInnerTexts(), ['一致📝 通过', '备注\n保留原文', '摘录📝\n引文续行'])
+  assert.deepEqual(readFileSync(file), bytes(replied))
 }
 
 // This document needs the full lexer. An edit elsewhere must not promote
@@ -695,7 +708,10 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
                   [source.indexOf('```sh'), '```sh\n  echo 📝\n  ```'.length, 33],
                   [source.indexOf('~~~~txt'), '~~~~txt\n    原样  \n  ~~~~'.length, 0],
                   [source.indexOf('## 审阅📝'), '## 审阅📝'.length, 0],
-                  [source.indexOf('### 结论 ###'), '### 结论 ###'.length, 34]
+                  [source.indexOf('### 结论 ###'), '### 结论 ###'.length, 34],
+                  [source.indexOf('摘录📝'), '摘录📝'.length, 3],
+                  [source.indexOf('> 引文续行'), '> 引文续行'.length, 32],
+                  [source.indexOf('回到正文'), '回到正文'.length, 31]
                 ]
                 if (ranges.every(([start, length, kind]) => index.some((offset, i) =>
                   i % 3 === 0 && offset === start && index[i + 1] === start + length && index[i + 2] === kind))) calls.indexed++

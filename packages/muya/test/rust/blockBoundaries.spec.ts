@@ -96,6 +96,13 @@ describe('adjacent blocks in explicit quotes', () => {
 });
 
 describe('list boundaries in the Rust block index', () => {
+    const afterItemQuote = [
+        '- > 摘录📝\n  > 引文续行\n\n  回到正文\n- 结束',
+        '1. 背景\n   > 首条📝\n\n   分析\n   > 次条\n\n   结论\n2. 后续',
+        '- [x] 计划\n  > 前提\n\n  复核📝\n- [ ] 执行',
+        '> - 工作\n>   - 子项\n>     > 依据📝\n>\n>     说明\n> - 完成',
+    ];
+
     it.each([false, true])('keeps explicit quotes in list items with fancyLists=%s', (fancyLists) => {
         const options = { fancyLists, footnote: true, githubAlerts: true };
         const parser = new MarkdownToState(options);
@@ -109,6 +116,13 @@ describe('list boundaries in the Rust block index', () => {
             '- start\n\n  more\n  > quote\n- end',
             '> - first\n>   > quote\n>   > more\n> - last',
             '> [!NOTE]\n> - 任务\n>\n>   > 说明📝\n> - 结束',
+            ...afterItemQuote,
+            '- > a\n\n  b',
+            '12. 说明\n\t> 目录\n\t> 续行\n\n\t内容📝\n13. 末尾',
+            '- a\n  - b\n    > c\n\n    d\n\n  e\n- f',
+            '- a\n  > hello\n\n  b\n  - sub\n- end',
+            '- > a\n\n  b\n  > c\n\n  d\n  continued\n\n  end',
+            '> [!NOTE]\n> - > 备注\n>\n>   解释📝\n> - 结束',
         ]) {
             const spans = rustBlockSpans(source, options);
             expect(spans, source).toBeDefined();
@@ -124,6 +138,11 @@ describe('list boundaries in the Rust block index', () => {
             '- a\n  > b\n  lazy',
             '- a\n  > b\n  >',
             '- a\n  > b\n\n  > c',
+            '- > a\n  unmarked',
+            '- > a\n\n   extra indent',
+            '- > a\n\n  # heading',
+            '- a\n  > b\n\n  - child',
+            '- a\n  > b\n\n  ~~~\n  text\n  ~~~',
             '- a\n  > # title',
             '- a\n  > [!NOTE]\n  > b',
             '- a\n  > - nested',
@@ -155,6 +174,28 @@ describe('list boundaries in the Rust block index', () => {
         expect(stateFromBlockSpans(source, spans)).toBeUndefined();
     });
 
+    it('requires a blank line to leave a quote and resume the item paragraph', () => {
+        const source = '- > 甲📝\n  > 乙\n\n  后文\n\n- 末';
+        const index = rustBlockSpans(source);
+        expect(index).toBeDefined();
+        const spans = index!.slice();
+        expect([spans[2], spans[5], spans[8], spans[11]]).toEqual([12, 3, 32, 31]);
+        const gap = source.indexOf('\n\n');
+        // Keep the list loose between siblings and realign every range. The
+        // missing inner blank alone makes the paragraph a lazy quote line.
+        const adjacent = source.slice(0, gap) + source.slice(gap + 1);
+        const realigned = spans.map((value, i) => i % 3 !== 2 && value > gap ? value - 1 : value);
+        expect(rustBlockSpans(adjacent)).toBeUndefined();
+        expect(stateFromBlockSpans(adjacent, realigned)).toBeUndefined();
+        for (const changed of [' >后文', '   后', '  # ', '  - ', '\t 后文'])
+            expect(stateFromBlockSpans(source.replace('  后文', changed), spans), changed).toBeUndefined();
+        for (const [i, kind] of [[5, 0], [8, 31], [11, 22], [11, 32]]) {
+            const wrong = spans.slice();
+            wrong[i] = kind;
+            expect(stateFromBlockSpans(source, wrong)).toBeUndefined();
+        }
+    });
+
     it.each([false, true])('keeps separate paragraphs inside their list item with fancyLists=%s', (fancyLists) => {
         const options = { fancyLists, footnote: true, githubAlerts: true };
         const parser = new MarkdownToState(options);
@@ -183,13 +224,14 @@ describe('list boundaries in the Rust block index', () => {
     it('requires an aligned nonempty paragraph, its complete gap and the correct loose parent', () => {
         // This blank now introduces a distinct heading, never a paragraph.
         expect(rustBlockSpans('- a\n\n  # title')).toEqual(new Uint32Array([0, 14, 12, 2, 3, 0, 7, 14, 34]));
+        expect(rustBlockSpans('- > a\n\n  b')).toEqual(new Uint32Array([0, 10, 12, 4, 5, 3, 9, 10, 31]));
         for (const input of [
             '- a\n\n b',
             '- a\n\n   b',
             '- a\n\n      code',
             '-\n\n  b',
             '- a\n\n   # title',
-            '- > a\n\n  b',
+            '- > a\n\n b',
             '- a\n  - b\n  c',
             '- a\n  - b\n\n   c',
             '> - a\n>\n  b',
@@ -269,6 +311,7 @@ describe('list boundaries in the Rust block index', () => {
             '- Intro\n  ## Sub\n- Next',
             '- [x] 任务\n  ### 细节 ###\n  说明📝\n- [ ] 下一项',
             '> - 计划\n>   - 执行\n>     #### 结果📝\n>     复核\n> - 归档',
+            ...afterItemQuote,
         ]) {
             lines[5000] = replacement;
             const source = lines.join('\n\n');

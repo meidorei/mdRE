@@ -25,6 +25,7 @@ type Example = {
   paragraphs?: number
   fences?: number
   headings?: number
+  replies?: string[]
 }
 
 const original: Example[] = ([1000, 10000] as const).map(size => ({ size, label: '正文', items: 0 }))
@@ -157,9 +158,32 @@ const itemHeadings: Example[] = [
   }
 ]
 
+const afterQuote: Example[] = [
+  {
+    size: 10000, label: '项首引用后正文', items: 2, paragraphs: 3, replies: ['回到正文'],
+    replacement: '- > 摘录📝\n  > 引文续行\n\n  回到正文\n- 结束',
+    saved: '- > 摘录📝\n  > 引文续行\n\n  回到正文\n\n- 结束'
+  },
+  {
+    size: 10000, label: '两次引用后正文', items: 2, paragraphs: 6, replies: ['分析', '结论'],
+    replacement: '1. 背景\n   > 首条📝\n\n   分析\n   > 次条\n\n   结论\n2. 后续',
+    saved: '1. 背景\n\n   > 首条📝\n\n   分析\n\n   > 次条\n\n   结论\n\n2. 后续'
+  },
+  {
+    size: 10000, label: '任务引用后正文', items: 2, paragraphs: 4, replies: ['复核📝'],
+    replacement: '- [x] 计划\n  > 前提\n\n  复核📝\n- [ ] 执行',
+    saved: '- [x] 计划\n\n  > 前提\n\n  复核📝\n\n- [ ] 执行'
+  },
+  {
+    size: 10000, label: '嵌套引用后正文', items: 3, paragraphs: 5, replies: ['说明'],
+    replacement: '> - 工作\n>   - 子项\n>     > 依据📝\n>\n>     说明\n> - 完成',
+    saved: '> - 工作\n>   - 子项\n>\n>     > 依据📝\n>\n>     说明\n> - 完成'
+  }
+]
+
 const groups = {
   standard, lists, indent, quotes, loose,
-  'item-quotes': itemQuotes, 'item-fences': itemFences, 'item-headings': itemHeadings
+  'item-quotes': itemQuotes, 'item-fences': itemFences, 'item-headings': itemHeadings, 'after-quote': afterQuote
 }
 const isGroup = (name: string): name is keyof typeof groups => Object.hasOwn(groups, name)
 
@@ -362,6 +386,9 @@ export const exercise = async(page: Page, directory: string, example: Example, o
   if (items) assert.equal(await page.locator('.mu-editor li').count(), items)
   if (example.fences) assert.equal(await page.locator('.mu-editor li pre.mu-fenced-code').count(), example.fences)
   if (example.headings) assert.equal(await page.locator('.mu-editor li :is(h1,h2,h3,h4,h5,h6)').count(), example.headings)
+  if (example.replies) {
+    assert.deepEqual(await page.locator('.mu-editor li > blockquote + p .mu-paragraph-content').allInnerTexts(), example.replies)
+  }
   if (wrapped) assert.equal(await page.locator('.mu-editor li').filter({ hasText: '续行' }).count(), 1)
   await top.click()
   await page.keyboard.press('End')

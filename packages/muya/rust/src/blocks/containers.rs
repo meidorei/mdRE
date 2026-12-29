@@ -215,7 +215,7 @@ impl ListEnd {
 }
 
 // Only a paragraph can introduce a child list or absorb an unmarked line.
-// A final quote must repeat its marker at the same column on every line.
+// A quote must repeat its marker at the same column on every line.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ItemBody {
     Empty,
@@ -235,7 +235,12 @@ impl ItemBody {
             }
             return plain(text).then_some((Self::Quote, ITEM_QUOTE));
         }
-        if self == Self::Quote || (self == Self::Empty && blank) {
+        // Unmarked text immediately after a quote may be a lazy continuation.
+        // Only a blank ends it before an ordinary paragraph at the item column.
+        if self == Self::Quote {
+            return (blank && plain(line)).then_some((Self::Paragraph, ITEM_PARAGRAPH));
+        }
+        if self == Self::Empty && blank {
             return None;
         }
         if !plain(line) {
@@ -294,7 +299,7 @@ fn list<'a>(
         let mut current = match entry.span[2] {
             EMPTY_ITEM if possible_underline => return None,
             EMPTY_ITEM => ItemBody::Empty,
-            QUOTED_ITEM if !plain(first) => return None,
+            QUOTED_ITEM if depth == MAX_DEPTH || !plain(first) => return None,
             QUOTED_ITEM => ItemBody::Quote,
             _ if plain(first) => ItemBody::Paragraph,
             // Tab recovery uses the physical column of the original
@@ -828,6 +833,36 @@ mod tests {
     }
 
     #[test]
+    fn only_a_blank_and_an_aligned_paragraph_leave_an_item_quote() {
+        assert_eq!(
+            block_spans("- > 甲📝\n  > 乙\n\n  后文\n\n- 末").unwrap(),
+            [
+                [0, 24, LOOSE_LIST],
+                [4, 7, QUOTED_ITEM],
+                [10, 13, ITEM_QUOTE],
+                [17, 19, ITEM_PARAGRAPH],
+                [23, 24, 0],
+            ]
+        );
+        let nested = block_spans("- a\n  - b\n    > c\n\n    d\n\n  e\n- f").unwrap();
+        assert_eq!(nested[0], [0, 33, LOOSE_LIST]);
+        assert_eq!(nested[2], [6, 24, LOOSE_LIST]);
+        assert_eq!(nested[4], [14, 17, ITEM_QUOTE]);
+        assert_eq!(nested[5], [23, 24, ITEM_PARAGRAPH]);
+        assert_eq!(nested[6], [28, 29, ITEM_PARAGRAPH]);
+
+        for source in [
+            "- > a\n  lazy",
+            "- a\n  > b\n\n   extra",
+            "- a\n  > b\n\n  - child",
+            "- > a\n\n  # heading",
+            "- > a\n\n  ~~~\n  body\n  ~~~",
+        ] {
+            assert!(block_spans(source).is_none(), "{source:?}");
+        }
+    }
+
+    #[test]
     fn item_headings_keep_original_hashes_and_utf16_ranges() {
         assert_eq!(
             block_spans("- ## 甲📝\n  body\n  ### 乙 ###\n  tail\n- done").unwrap(),
@@ -960,6 +995,12 @@ mod tests {
         };
         assert!(block_spans(&indents(MAX_DEPTH)).is_some());
         assert!(block_spans(&indents(MAX_DEPTH + 1)).is_none());
+        let final_quote = |depth| {
+            let prefix = indents(depth - 1);
+            format!("{prefix}{}- > quote", "  ".repeat(depth - 1))
+        };
+        assert!(block_spans(&final_quote(MAX_DEPTH - 1)).is_some());
+        assert!(block_spans(&final_quote(MAX_DEPTH)).is_none());
         assert!(block_spans(&format!("{}text", "> ".repeat(MAX_DEPTH + 1))).is_none());
     }
 
