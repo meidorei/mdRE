@@ -99,6 +99,31 @@ test.describe('inline format toolbar', () => {
         expect(await getMarkdown(page)).toContain('**bold**');
     });
 
+    test('selection follows local colours and stays transparent on hidden markers', async ({ page }) => {
+        await page.evaluate(() => window.muya!.setContent('a **bold** b'));
+        const paragraph = page.locator(editor.paragraph).first();
+        await paragraph.evaluate((element) => {
+            element.style.setProperty('--editor-color', 'rgb(14, 28, 42)');
+            element.style.setProperty('--selection-color', 'rgb(63, 84, 105)');
+        });
+        const colours = (selector: string) => page.locator(selector).evaluateAll(elements => elements.map((element) => {
+            const selection = getComputedStyle(element, '::selection');
+            return [selection.color, selection.backgroundColor];
+        }));
+        const visible = ['rgb(14, 28, 42)', 'rgb(63, 84, 105)'];
+        const transparent = ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'];
+        const strong = `${editor.paragraph} strong.mu-inline-rule`;
+
+        await paragraph.click({ position: { x: 2, y: 2 } });
+        await expect(page.locator(strongMarkerHidden)).toHaveCount(2);
+        expect(await colours(strong)).toEqual([visible]);
+        expect(await colours(strongMarker)).toEqual([transparent, transparent]);
+
+        await page.locator(strong).click();
+        await expect(page.locator(strongMarkerGray)).toHaveCount(2);
+        expect(await colours(strongMarker)).toEqual([visible, visible]);
+    });
+
     test('mu-hide toggles off the **markers as the caret enters the strong run, and back on as it leaves', async ({
         page,
     }) => {

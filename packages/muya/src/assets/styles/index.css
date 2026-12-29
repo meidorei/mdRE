@@ -248,7 +248,9 @@ body {
     animation-duration: 0.25s;
 }
 
-*:not(.mu-hide)::selection,
+/* A universal highlight lets Chromium reuse styles across paragraphs.
+   Resolve theme colours locally and override hidden markers below. */
+::selection,
 .mu-selection {
     padding: 0 0.2em;
 

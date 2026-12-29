@@ -106,6 +106,35 @@
 
 回退时先退出新版，保留其未保存内容和资料副本。具体路径见[资料与回退](user/APPLICATION_DATA_DIRECTORY.md)。应用资料分离无法撤回两版写入同一 Markdown 文件的修改。
 
+## 长文档选区颜色与样式计算
+
+2026-12-30，Windows x64，F02、Q02、Q03。[选区样式](../packages/muya/src/assets/styles/index.css)用 `::selection` 读取各元素的局部颜色。`.mu-hide::selection` 仍将折叠的语法标记设为透明。`.mu-selection` 的排版和外观不变。
+
+先在普通程序 `cfc1ca8a` 的 8 个隔离窗口中轮换四种样式，每种打开 32 份万段缩进文档。用 DevTools 的 `RecalcStyleDuration` 差值统计样式计算，和打开总耗时分别记录。用通用选择器替代 `*:not(.mu-hide)::selection` 后，样式计算中位数从 154.68 降至 97.98 毫秒，32 对全部减少。打开中位数从 438.75 降至 379.21 毫秒，27 对更快。抽查开头、中间和末尾的文字、元素位置与选区颜色，四组一致。此处只切换测试页面中的规则，普通构建另测。
+
+[局部主题回归](../packages/muya/e2e/tests/inline/format-toolbar.spec.ts)给段落单独设置前景色和选区背景色，核对粗体正文、隐藏标记，以及光标进入粗体后重新显示的两个标记。仅在 `:root` 设置选区颜色时，粗体使用了根元素的默认颜色，未采用。原规则和通用规则都通过。Edge 单独运行格式工具栏、键盘选区和跨块拖选的 12 项用例，全部通过。Muya 全部样式、浏览器类型和桌面类型检查通过。Muya 的 ESLint 配置排除浏览器测试，额外用 `--no-ignore` 检查该文件，修改前后均在第 46、49 行报告 `antfu/curly`。
+
+另测 16 对旧树清理。提前读取每个段落的 `classList` 用时中位数 2.10 毫秒，清理阶段的配对中位差为 −2.05 毫秒。第一次移除块时一次断开整棵树可节省 11.75 毫秒，但移除钩子抛错时仍需保留后续兄弟节点及折叠状态，见[中断回归](../packages/muya/src/block/scrollPage/__tests__/documentRebuild.spec.ts)。应用继续逐块清理。实验数据保存在本次构建的 `measurements/experiments/`。
+
+### 主题与跨段选区对照
+
+在 [themePaint.ts](../packages/desktop/test/parity/themePaint.ts) 中加入键盘选区。光标到第一段开头，按两次 `Shift+ArrowDown`，核对选区包含粗体、行内代码和下一段多语言正文。切换主题后再次将指针移出正文，等段首悬浮按钮收起。截图前后都检查窗口激活、按钮、选区和坐标。调试连接中断时，只有完成全部比较才能返回成功。
+
+原先在 `60fc0101` 与 `cfc1ca8a` 的任务列表样本中出现过一处 14 × 12 像素差异。原图显示是表格左侧段首按钮。该次 150% 组在系统内存不足期间失去响应，调试连接断开，未计为通过。复查 `cfc1ca8a` 与 `a556bd09` 的选区时，两主题预检的浅色截图有 8 个像素相差一级灰度，均位于行内代码四角。交换启动顺序再测 4 对，2 对完全相同，另 2 对在同一位置出现相同的两种图像摘要。两个版本都出现过两种摘要，未放宽 PNG 比较。
+
+完整复测 `cfc1ca8a` 和 `a556bd09`。每版在各自的 WebView2 测试进程中设置 1,200 × 802 视口，分别使用 100% 和 150% 像素比。行内代码、普通正文、任务列表、跨段选择各测 33 个主题。264 对的文字、选区、元素位置和整窗 PNG 逐项一致。另从磁盘读取 528 张 PNG 复算摘要，并核对全部 66 对跨段选区，见 `measurements/paint-checked.json`。截图保留在仓库外。未切换系统显示设置。
+
+### 选区样式版 Windows 构建
+
+在 `dist/muya-rust-selection-styles-win-x64/` 下生成普通程序 `mdRE-Tauri-win-x64/mdre.exe`，SHA-256 为 `a556bd09afea5c08a0562cd2e267880d53e1cd9bc807ef0effb782c7f42ff97e`。WASM 摘要前缀仍为 `8e210009`。保留工作区原有界面修改。首次编译与测试并行，PowerShell 异常退出，同期 Windows 有内存不足记录。检查已完成的前端后，单独用一个作业、锁定依赖离线编译，耗时 6 分 58 秒。两包分别解包比对 199 个应用文件，见 `measurements/stage.json` 和 `measurements/verified.json`。未签名、安装或发布。
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `mdRE-Tauri-0.24.0-win-x64-portable.zip` | 50,981,735 | `fe24e787cb272488a9e188429d119be4b487015e10540dba021527e65ecc46d9` |
+| `mdRE-Tauri-0.24.0-win-x64-setup.exe` | 48,187,423 | `355805f7c56feb22bc480e40a9ae95c8654e2ab1d2cf46a999aacbd0285151db` |
+
+用普通程序复跑[中英文 1,152 段切换、撤销和保存重开](#创建段落时复用空元素)、[六种解析与换行组合](../packages/desktop/test/parity/muya.ts)、[组合输入与外部重载](../packages/desktop/test/parity/editing.ts)、[分组边界和自定义样式](../packages/desktop/test/parity/muyaGroups.ts)，均通过。[剪贴板用例](../packages/desktop/test/parity/clipboard.ts)验证 Markdown、HTML、富文本、图像、行内选区、预览及保存。该脚本使用隔离的写入端、`DataTransfer` 和回环地址，未读写系统剪贴板。组合输入仍为 CDP 事件。
+
 ## 创建段落时复用空元素
 
 2026-12-30，Windows x64，`codex/t`。每个编辑器保留一个空的[段落](../packages/muya/src/block/commonMark/paragraph/index.ts)和一个空的[正文容器](../packages/muya/src/block/content/paragraphContent/index.ts)。新段落通过浅克隆取得独立元素，[关联块实例](../packages/muya/src/block/base/treeNode.ts)后才生成行内内容。缓存不含正文、光标、事件监听器、当前块或历史记录。只读状态或插入提示变化时重建正文容器模板。同名语言包更新翻译也生效。

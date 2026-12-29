@@ -181,7 +181,7 @@ node node_modules/tsx/dist/cli.mjs test/parity/frames.ts $results $windows $elec
 - `capture.ts` 默认沿用桌面比例，再按 `MDRE_PARITY_SCALE` 模拟视口。需要直接按精确像素比复测时，只给当前采集命令设置 `MDRE_PARITY_EXACT_SCALE=1`，并将 `MDRE_PARITY_SCALE` 设为 `1` 或 `1.5`。两种宿主使用相同参数，分别记录精确采集和模拟采集。
 - `tablePaint.ts` 和 `themePaint.ts` 只在各自的 [WebView2 测试进程](../test/parity/webview.ts)指定 `--force-device-scale-factor=1` 或 `1.5`，启动时检查精确的像素比。这样在 150% 桌面也能测到只在精确 100% 运行的滚动优化。两套测试都在同一调试连接上设定视口、截图，检查实际尺寸。普通页面采集、编辑时切换缩放、真实窗口和性能测试不带这一参数，不修改 Windows 设置。
 - 在 `packages/desktop` 下执行 `node node_modules/tsx/dist/cli.mjs test/parity/tablePaint.ts $results $windows`，在浅色、Dracula 两个主题下对照同一窗口的三种状态。先使用正式规则，再停用新增的 WebView2 屏幕绘制规则，最后关闭原有的表格绘制分组。逐项核对表格、文字、选区和窄窗口的坐标与 PNG 内容。固定标题栏显示的末三级目录，避免随机临时目录名进入截图。每种状态在过渡结束后采首帧，再连续采两帧。三种规则之间分别逐字节核对首帧和连拍图，另要求每组的两张连拍图相同。按屏幕像素比从首帧和末帧原尺寸裁出编辑区，两档缩放下所有规则与各帧的编辑区必须相同。单字选择先核对切换规则时选区未变，再在各自的绘制规则下重复点击和 `Shift+ArrowRight`。普通正文不启用表格分组，打印和用户自定义样式不启用新增规则。所有文件保存到测试专用目录。
-- 需要检查所有内置主题时，用 `node node_modules/tsx/dist/cli.mjs test/parity/themePaint.ts $results $before $windows` 分别启动两个版本的 Tauri。`$before` 为修复前的 `mdre.exe` 绝对路径。两个版本各用独立资料和同一份测试文件，依次检查行内代码、普通正文及任务列表。测试等待标题栏和复选框过渡结束，在截图前后及两个版本间分别核对正文、选区与元素坐标，并逐字节比较整窗 PNG，不调用系统截图工具。
+- 需要检查所有内置主题时，用 `node node_modules/tsx/dist/cli.mjs test/parity/themePaint.ts $results $before $windows` 分别启动两个版本的 Tauri。`$before` 为修复前的 `mdre.exe` 绝对路径。两个版本各用独立资料和同一份测试文件，依次检查行内代码、普通正文、任务列表及键盘跨段选择。跨段选区须覆盖粗体、行内代码和下一段多语言正文。测试等待标题栏和复选框过渡结束，在截图前后及两个版本间分别核对正文、选区与元素坐标，并逐字节比较整窗 PNG，不调用系统截图工具。
 
 ## 调试程序与桌面用例
 
