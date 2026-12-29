@@ -232,6 +232,31 @@ foo
     });
 });
 
+describe('stateToMarkdown — generated backtick fences', () => {
+    it.each(['mermaid', 'plantuml', 'vega-lite', 'flowchart', 'sequence', 'math'])('protects literal fence lines in %s', (lang) => {
+        const parser = new MarkdownToState({ texMathGfm: true });
+        const writer = new ExportMarkdown({ listIndentation: 1 });
+        const raw = [`~~~${lang}`, 'head', '```', '  `````  ', 'tail', '~~~'];
+        const block = parser.generate(raw.join('\n'))[0];
+        expect(block.name).toBe(lang === 'math' ? 'math-block' : 'diagram');
+        for (const source of [
+            raw.join('\n'),
+            ['- intro', ...raw.map(line => `  ${line}`), '- next'].join('\n'),
+        ]) {
+            const states = parser.generate(source);
+            const saved = writer.generate(states);
+            expect(saved).toContain(`${'`'.repeat(6)}${lang}\n`);
+            expect(parser.generate(saved)).toEqual(states);
+            expect(writer.generate(parser.generate(saved))).toBe(saved);
+        }
+    });
+
+    it('keeps the usual delimiters when there is no closing run', () => {
+        const source = '```mermaid\nA[```] --> B\n```\n\n$$\nx + y\n$$\n';
+        expect(roundTrip(source)).toBe(source);
+    });
+});
+
 describe('stateToMarkdown — blockquote round-trip', () => {
     it('round-trips a single-line blockquote', () => {
         const md = `> quoted

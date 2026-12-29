@@ -876,10 +876,16 @@ export default class ExportMarkdown {
 
         // An info string containing a backtick needs a tilde fence.
         const marker = meta.fenceChar === '~' || meta.lang.includes('`') ? '~' : '`';
-        const fence = marker.repeat(this._codeFenceLength(text, meta.fenceLength, marker));
+        return this._fencedCode(text, indent, meta.lang, marker, meta.fenceLength);
+    }
+
+    // Diagram and GFM math states don't retain their original delimiters.
+    // Their generated fences still need to protect literal closing runs.
+    private _fencedCode(text: string, indent: string, lang: string, marker: '`' | '~' = '`', stored?: number) {
+        const fence = marker.repeat(this._codeFenceLength(text, stored, marker));
         // A leading tilde in the info string must not lengthen the opening
         // fence, which would leave the closing fence inside the code block.
-        const info = meta.lang.startsWith(marker) ? ` ${meta.lang}` : meta.lang;
+        const info = lang.startsWith(marker) ? ` ${lang}` : lang;
         return fencedBlock(text, indent, fence, info);
     }
 
@@ -913,11 +919,11 @@ export default class ExportMarkdown {
     private _serializeMathBlock(state: IMathBlockState, indent: string) {
         return state.meta.mathStyle === ''
             ? fencedBlock(state.text, indent, '$$', '')
-            : fencedBlock(state.text, indent, '```', 'math');
+            : this._fencedCode(state.text, indent, 'math');
     }
 
     private _serializeDiagramBlock(state: IDiagramState, indent: string) {
-        return fencedBlock(state.text, indent, '```', state.meta.type);
+        return this._fencedCode(state.text, indent, state.meta.type);
     }
 
     private _serializeAlert(state: IGithubAlertState, indent: string) {
