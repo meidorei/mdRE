@@ -1,4 +1,26 @@
 {
+  "updates": {
+    "check": "업데이트 확인",
+    "whatsNew": "새로운 기능",
+    "highlights": "설치 버전과 포터블 버전 모두 도움말 메뉴에서 GitHub 릴리스를 확인할 수 있습니다.\n\n업데이트 전에 서명을 검증하고 저장하지 않은 문서를 확인합니다. mdRE 정보에서 설정할 수 있습니다.",
+    "automatic": "업데이트를 자동으로 다운로드하고 종료할 때 설치",
+    "notify": "GitHub 업데이트 자동 확인",
+    "checking": "GitHub 확인 중…",
+    "current": "업데이트가 없습니다.",
+    "available": "v{version}을 다운로드할 수 있습니다.",
+    "manual": "GitHub에서 v{version}을 다운로드하세요.",
+    "downloading": "v{version} 다운로드 중 · {progress}%",
+    "ready": "다시 시작하여 v{version}을 설치하세요.",
+    "onExit": "종료할 때 v{version}을 설치합니다.",
+    "invalid": "검증에 실패하여 설치를 차단했습니다.",
+    "error": "업데이트에 실패했습니다. 네트워크와 폴더 권한을 확인하세요.",
+    "failed": "지난 업데이트가 완료되지 않았습니다. 파일 잠금과 쓰기 권한을 확인하세요.",
+    "busy": "내보내기와 업로드가 끝날 때까지 기다려 주세요.",
+    "restart": "다시 시작하고 업데이트",
+    "later": "나중에",
+    "download": "업데이트 다운로드",
+    "releases": "릴리스 보기"
+  },
   "menu": {
     "counter": {
       "words": "단어 수",

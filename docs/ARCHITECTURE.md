@@ -40,6 +40,12 @@ mdRE 在一个窗口中管理多个标签。每个标签有独立的文档标识
 
 修改分包规则后，检查发布版入口的依赖关系、样式表顺序和重复请求。用[发布程序对照](../packages/desktop/test/parity/muya.ts)验证内置和动态加载的高亮语法都能工作。单独记录进程启动到可编辑、窗口内模块执行两个时间，后者不包含原生窗口创建。
 
+### Windows 更新
+
+[关于窗口](../packages/desktop/src/renderer/src/components/about/index.vue)和 Windows 帮助菜单通过 `mt::updates::` 通道使用[宿主更新状态](../packages/desktop/src-tauri/src/updates/mod.rs)。宿主在当前资料目录单独保存 `updates.json`，包含自动检查选择、已展示版本和暂存目录标识。只有打包版启动后台任务，约 15 秒后检查一次，此后每小时检查。调试或安全模式不调度后台任务。无公钥或缺少更新清单时，GitHub 标签仅用于手动下载提示。
+
+签名覆盖原始 UTF-8 载荷。宿主用内置公钥校验 P-256 签名，核对仓库、架构、稳定版本、长度和 SHA-256，按固定规则构造下载地址。暂存目录位于运行目录内。正常退出或用户要求重启时重新校验并锁住安装包，在所有编辑器通过原有关闭事务且没有活动传输后启动。NSIS 仅解压，解出的[新版程序](../packages/desktop/src-tauri/src/updates/apply.rs)复核签名和包清单，在原目录内准备文件并备份需要替换的项目，失败时反向还原。只有安装标记和登记目录同时匹配时才刷新卸载信息。启动时只清理对应暂存目录里的安装包及计划，保留未恢复的备份。
+
 ## 从现象定位入口
 
 Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 Vue 页面。Electron 版保留自己的主进程和 preload。Muya 在窗口内同步调用 [Rust 文本计算](#muya-的-rust-计算)，继续管理编辑事务、选区、历史和渲染。宿主的 [markdown.rs](../packages/desktop/src-tauri/src/markdown.rs) 处理文件编码、BOM 和换行，Markdown 语法的入口见[三条处理路径](#markdown-的三条处理路径)。

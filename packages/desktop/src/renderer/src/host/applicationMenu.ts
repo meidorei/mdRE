@@ -22,6 +22,7 @@ import {
   getPasteAsPlainText, SEPARATOR
 } from '../../../main/contextMenu/editor/menuItems'
 import { t } from '@/i18n'
+import bus from '@/bus'
 import { bindMenu } from './menuActions'
 
 // The existing menu reducers address entries by id. Give them a temporary
@@ -120,10 +121,17 @@ export const items = async(
     getAll: () => preferences,
     getItem: (key: keyof typeof preferences) => preferences[key]
   } as unknown as Preference
+  const helpMenu = help()
+  if (Array.isArray(helpMenu.submenu)) {
+    helpMenu.submenu.splice(-1, 0, {
+      label: t('updates.check'),
+      click() { bus.emit('checkForUpdates') }
+    })
+  }
   const menu = model([
     file(shortcuts, prefs, recent.map(entry => entry.pathname)),
     edit(shortcuts), paragraph(shortcuts, prefs), format(shortcuts), windowMenu(shortcuts),
-    theme(prefs), view(shortcuts), help()
+    theme(prefs), view(shortcuts), helpMenu
   ])
   const pinned = menu.getMenuItemById('alwaysOnTopMenuItem')
   if (pinned) pinned.checked = alwaysOnTop

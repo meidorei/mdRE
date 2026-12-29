@@ -24,6 +24,7 @@ mod shell;
 mod spelling;
 #[cfg(all(debug_assertions, feature = "parity-tests"))]
 mod test_dialogs;
+mod updates;
 mod upload;
 mod webview;
 mod windows;
@@ -141,6 +142,7 @@ fn run() -> Result<()> {
                 windows::create(app.handle(), &label, "editor")?;
             }
             instance::listen(app.handle().clone(), launches);
+            updates::Updates::start(app.handle());
             Ok(())
         })
         .run(context)
@@ -148,6 +150,12 @@ fn run() -> Result<()> {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mdre-apply-update")) {
+        let applied = std::env::args_os()
+            .nth(2)
+            .is_some_and(|stage| updates::apply(std::path::Path::new(&stage)).is_ok());
+        std::process::exit(if applied { 0 } else { 1 });
+    }
     if let Err(error) = run() {
         eprintln!("{error}");
         if !cfg!(debug_assertions) {

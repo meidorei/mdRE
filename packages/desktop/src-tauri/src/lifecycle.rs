@@ -379,7 +379,7 @@ impl Host {
         let target = window.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let host = target.state::<Host>();
-            if let Err(reason) = host.close_windows(std::slice::from_ref(&target), false) {
+            if let Err(reason) = host.close_windows(std::slice::from_ref(&target), false, false) {
                 lock(&host.closing).remove(target.label());
                 if reason != "canceled" {
                     host.report_storage_error(target.label());
@@ -388,7 +388,12 @@ impl Host {
         });
     }
 
-    pub fn close_windows(&self, windows: &[WebviewWindow], quit_all: bool) -> Result<()> {
+    pub fn close_windows(
+        &self,
+        windows: &[WebviewWindow],
+        quit_all: bool,
+        restart: bool,
+    ) -> Result<()> {
         let _task = lock(&self.operations);
         if windows
             .iter()
@@ -396,6 +401,13 @@ impl Host {
         {
             return Err("canceled".into());
         }
+        let installer = if restart {
+            Some(self.reserve_update(true)?.ok_or("No verified update")?)
+        } else if quit_all || self.session().windows.len() == 1 {
+            self.reserve_update(false).unwrap_or_default()
+        } else {
+            None
+        };
         let mut approvals = HashMap::new();
         for window in windows {
             approvals.insert(window.label(), self.prepare_close(window, None)?);
@@ -405,10 +417,25 @@ impl Host {
             self.flush(window.label())?;
         }
         let _save = lock(&self.saves);
+        let transfer_guard = installer
+            .as_ref()
+            .and_then(|_| self.transfers.try_write().ok());
+        if restart && transfer_guard.is_none() {
+            return Err("busy".into());
+        }
         self.session()
             .close_windows(&approvals, quit_all, || watch.current())?;
         drop(_save);
         drop(watch);
+        if transfer_guard.is_some()
+            && self.session().windows.is_empty()
+            && let Some(installer) = installer
+        {
+            let profile = self.cli.dir.as_ref().map(|_| self.directory.clone());
+            if let Err(e) = installer.launch(profile) {
+                eprintln!("Could not start mdRE update: {e}");
+            }
+        }
         if quit_all
             && let Some(settings) = windows
                 .first()

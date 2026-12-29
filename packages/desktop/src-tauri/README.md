@@ -23,7 +23,30 @@
 
 如果两个程序放在不同目录，启动新版时用 `--user-data-dir` 指向旧版的资料目录。识别到旧版资料后，程序会在旁边创建 `mdre-user-data-tauri`。以后继续用原参数启动，或直接指定这个新目录。在不带参数的情况下启动会按程序所在位置选择资料目录，程序不会主动搜索其他位置的旧便携版。
 
-安装程序默认写入 `%LOCALAPPDATA%\Programs\mdRE-Tauri`。它使用当前用户的独立卸载项、快捷方式和 `mdRE.Tauri.Document` 打开方式。不会把旧版安装目录作为升级对象。安装包不自动安装 WebView2。
+首次安装默认写入 `%LOCALAPPDATA%\Programs\mdRE`。升级时默认沿用已登记的 Rust 版安装目录。如果目标目录已被 Electron 版或其他文件占用，请选择空目录。安装程序使用当前用户的独立卸载项、快捷方式和 `mdRE.Tauri.Document` 打开方式，不自动安装 WebView2。
+
+## GitHub Releases 更新
+
+更新源是 [meidorei/mdRE](https://github.com/meidorei/mdRE/releases)。在“帮助 → 检查更新”手动检查，在“帮助 → 关于 mdRE”管理自动更新和查看新版亮点。未内置公钥的程序只能检查和跳转下载，无法通过发布服务器上的文件获得自动安装权限。已发出的旧客户端需要手动升级一次到内置正式公钥的版本。
+
+### 首次启用签名
+
+仅在决定启用正式签名时，在仓库根目录**手动执行一次**。把下面的示例路径换成你选定的仓库外私钥路径。日常构建、验证和下载更新都不运行 `init`。
+
+```powershell
+$env:MDRE_SIGNING_KEY = 'C:\path\outside-repo\release.key.dpapi'
+node packages/desktop/src-tauri/scripts/release.mjs init $env:MDRE_SIGNING_KEY
+```
+
+脚本用 Node.js 生成 P-256 密钥对，私钥通过当前 Windows 账户的 DPAPI 加密后写入指定路径，公钥写入 [update-public.key](update-public.key)。版本库只保留公钥。加密文件依赖原 Windows 账户的解密能力，单独复制它不保证能在新机器恢复。首次对外分发前请确认签名环境可恢复。更换公钥会让已发布的客户端无法验证新签名。此签名只用于 mdRE 更新验证，不提供 Windows Authenticode 发行者身份。
+
+### 每次发版
+
+1. 同步 `packages/desktop/package.json`、`src-tauri/Cargo.toml` 和 `Cargo.lock` 中 mdre 的稳定版本，例如 `0.24.0`。更新 `packages/desktop/static/locales/*.json` 的 `updates.highlights`，该内容编入应用，升级后首次打开时显示一次。
+2. 在构建进程中指定已有的 `MDRE_SIGNING_KEY`、`MDRE_7Z`，以及必要时的 `MDRE_PANDOC_WIN_X64_DIR`。执行 `node packages/desktop/src-tauri/scripts/windows.mjs --signed`。签名必须完整重建，不能搭配跳过步骤的选项。可用 `MDRE_TAURI_DIST` 把本次产物和解包测试指向独立输出目录，默认仍为仓库根目录的 `dist`。
+3. 在 GitHub Releases 保存草稿，标签严格使用 `v0.24.0` 这样的格式，上传同一次构建的 `mdRE-Tauri-0.24.0-win-x64-setup.exe`、`mdRE-Tauri-0.24.0-win-x64-portable.zip` 和 `latest.json`，核对版本和文件后发布为 Latest 正式版。不能在签名后再修改安装包。构建脚本只生成文件，不创建标签、不上传。
+
+客户端读取 [Latest 的签名清单](https://github.com/meidorei/mdRE/releases/latest/download/latest.json)。两个版本共用签名所绑定的 setup 包。便携版只借用它解压并核对文件，不创建卸载项、快捷方式或文件关联。ZIP 仍供首次手动解压使用。需要测试时先使用专用副本，参考[更新验收](../../../docs/TESTING.md#github-releases-更新)。
 
 ## 构建
 

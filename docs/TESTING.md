@@ -22,6 +22,7 @@
 | F12  | [导出](../packages/desktop/src-tauri/src/export.rs)                       | [菜单和文件](../packages/desktop/test/parity/commands.ts) · [格式转换](../packages/desktop/src-tauri/tests/pandoc.rs)                                 | 核对导出内容、原文件、相对媒体及取消结果。实物打印另验                                  |
 | F13  | [迁移](../packages/desktop/src-tauri/src/profile.rs)                      | [真实旧版样本](../packages/desktop/test/parity/migration.ts) · [迁移竞态](../packages/desktop/test/parity/instances.ts)                               | 比较旧目录前后摘要，新版偏好修改后重启不得被旧设置覆盖                                  |
 | F14  | [交付](../packages/desktop/src-tauri/scripts/windows.mjs)                 | [包清单](../packages/desktop/test/parity/package.ts) · [解压版运行](../packages/desktop/test/parity/editing.ts)                                       | 同时核对两个包的摘要，再运行解压副本。安装行为单独记录                                  |
+| F15  | [更新](../packages/desktop/src-tauri/src/updates/mod.rs)                  | [界面](../packages/desktop/test/unit/specs/updates.spec.ts) · [验收步骤](#github-releases-更新)                                                       | 检查签名、取消关闭、失败回滚与新版介绍                                                  |
 | Q01  | [文档完整性](../packages/desktop/src-tauri/src/documents.rs)              | [文档写入](../packages/desktop/test/unit/specs/document-writes.spec.ts) · [窗口检查点](../packages/desktop/test/unit/specs/window-checkpoint.spec.ts) | 重复或迟到的回执不能清除较新的未保存内容                                                |
 | Q02  | [视觉与焦点](../packages/desktop/src-tauri/src/chrome.rs)                 | [界面采集](../packages/desktop/test/parity/capture.ts) · [窗口边框](../packages/desktop/test/parity/frames.ts)                                        | 搭配[主题检查](../packages/desktop/test/parity/appearance.ts)，按同一配置对照截图及焦点 |
 | Q03  | [响应与内存](../packages/desktop/test/parity/bench.ts)                    | [可见搜索](../packages/desktop/test/parity/search.ts) · [长帧](../packages/desktop/test/parity/scroll.ts)                                             | 逐项对照[性能目标](#性能验收方法)，核对输入、保存、搜索命中和滚动位置                   |
@@ -1363,6 +1364,13 @@ Windows x64 同机交替运行原 Electron 与修复版 Tauri，各 10 轮。原
 - **连续输入**。交替 4 轮，千段重复输入串 6 次，万段重复 3 次。每个字符记录 `beforeinput`、`input` 的捕获与冒泡、字体就绪及两次帧回调。共 1,584 次输入、16 次保存。千段超过 150 ms 的输入在基线出现 4 次、候选出现 2 次。这 6 次从 `input` 捕获到冒泡后的微任务只用了 3.4–4.2 ms。事件前后及自动化往返也占用时间，尚无法确认停顿来源。
 - **浏览器跟踪**。另取 1 轮，用 `performance.mark` 与 Chromium 的 `Tracing` 对齐主线程事件。共 132 次输入、4 次保存。候选万段的 12 次 `TypingCommand::InsertText` 中位数为 13.32 ms，同一时间段内 13 次 `Editor::SyncSelection` 中位数为 6.31 ms。部分事件互相嵌套，不能相加。跟踪期间未重现超过 150 ms 的输入。
 - **文件复核**。逐字节比较三组试验保留的 60 份文件，同一试验、相同段落数下的两版文件全部一致。下一轮检查长停顿时应保留逐字时间线，分别核实浏览器原生编辑、Muya 处理、布局与自动化等待。
+
+## GitHub Releases 更新
+
+- 在仓库根目录运行 `node --test packages/desktop/src-tauri/scripts/release.test.mjs`，在宿主目录运行 `cargo test --locked --offline --bin mdre updates::`，在桌面端运行 `test/unit/specs/updates.spec.ts`。核对 Node.js 与 Windows CNG 的签名互通、错误密钥、内容篡改、版本比较、目录边界、文件冲突回滚、自动检查开关、首次升级提示和取消重启。
+- 在桌面目录运行 `node node_modules/tsx/dist/cli.mjs test/parity/updates.ts $results $windows`。使用未内置公钥的程序、仓库外的独立资料和文档，实际点击“帮助 → 检查更新”，在线检查 GitHub 版本信息。该用例不下载或运行安装程序。
+- 用同一 `MDRE_TAURI_DIST` 构建并运行 `test/parity/package.ts`，验证 ZIP 与 NSIS 内每个文件的摘要。此步骤只解包，不验证安装效果。
+- 真实升级需另行验证。使用专用测试机、独立资料目录、测试文档和两个同密钥签名的正式版本。安装版核对原路径、卸载项版本和快捷方式，便携版核对未新增系统登记。覆盖手动检查、计费网络、断网重试、关闭自动检查、取消未保存提示和多窗口退出。重启后核对文档内容、偏好以及新版亮点只弹一次。无密钥版本只应打开固定发行页。
 
 ## Windows 验收快照
 

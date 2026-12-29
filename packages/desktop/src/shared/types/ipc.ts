@@ -35,7 +35,22 @@ export type SaveDocumentResult =
 
 import type { StateIpcInvokeChannels, StateIpcMainEvents, WorkspaceDescriptor } from './applicationState'
 
+export interface UpdateStatus {
+  phase: 'idle' | 'checking' | 'current' | 'manual' | 'available' | 'downloading' | 'ready' | 'invalid' | 'error' | 'failed'
+  version: string | null
+  automatic: boolean
+  packaged: boolean
+  signed: boolean
+  progress: number
+}
+
 export interface IpcInvokeChannels extends StateIpcInvokeChannels {
+  'mt::updates::status': { args: []; ret: UpdateStatus }
+  'mt::updates::intro': { args: []; ret: boolean }
+  'mt::updates::automatic': { args: [on: boolean]; ret: UpdateStatus }
+  'mt::updates::check': { args: []; ret: UpdateStatus }
+  'mt::updates::download': { args: []; ret: UpdateStatus }
+  'mt::updates::restart': { args: []; ret: 'closing' | 'busy' | 'canceled' }
   'mt::get-recently-used-documents': { args: []; ret: RecentDocument[] }
   'mt::project-remove-root': { args: [key: string]; ret: boolean }
   'mt::project-retry-root': { args: [key: string]; ret: boolean }
@@ -221,6 +236,7 @@ export interface IpcSyncChannels {
 }
 
 export interface IpcMainEventChannels extends StateIpcMainEvents {
+  'mt::updates::changed': [status: UpdateStatus]
   'mt::toggle-read-only': []
   'language-changed': [language: string]
   'mt::about-dialog': []

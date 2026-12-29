@@ -1,4 +1,26 @@
 {
+  "updates": {
+    "check": "Nach Updates suchen",
+    "whatsNew": "Neu in dieser Version",
+    "highlights": "Das Hilfemenü sucht für die installierte und die portable Version nach Updates auf GitHub.\n\nmdRE prüft die Signatur und fragt nach ungespeicherten Änderungen. Einstellungen unter „Über mdRE“.",
+    "automatic": "Updates automatisch laden und beim Beenden installieren",
+    "notify": "Automatisch auf GitHub nach Updates suchen",
+    "checking": "GitHub wird geprüft…",
+    "current": "Keine Updates verfügbar.",
+    "available": "v{version} steht zum Download bereit.",
+    "manual": "v{version} von GitHub herunterladen.",
+    "downloading": "Download von v{version} · {progress}%",
+    "ready": "Zum Installieren von v{version} neu starten.",
+    "onExit": "v{version} wird beim Beenden installiert.",
+    "invalid": "Prüfung fehlgeschlagen. Installation blockiert.",
+    "error": "Update fehlgeschlagen. Netzwerk und Ordnerrechte prüfen.",
+    "failed": "Letztes Update unvollständig. Gesperrte Dateien und Schreibrechte prüfen.",
+    "busy": "Bitte warten, bis Exporte und Uploads fertig sind.",
+    "restart": "Neu starten und aktualisieren",
+    "later": "Später",
+    "download": "Update laden",
+    "releases": "Zu den Releases"
+  },
   "menu": {
     "counter": {
       "words": "Wörter",

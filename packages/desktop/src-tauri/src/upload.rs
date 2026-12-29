@@ -136,6 +136,7 @@ pub async fn desktop_image(window: WebviewWindow, request: Request<'_>) -> Resul
     tauri::async_runtime::spawn_blocking(move || {
         let (meta, bytes) = split(&data)?;
         let host = window.state::<Host>();
+        let _transfer = host.transfers.read().map_err(|_| "busy")?;
         host.session().editor(window.label())?;
         match meta["action"].as_str() {
             Some("copy") => Ok(json!(

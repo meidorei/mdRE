@@ -4,6 +4,8 @@
 
 Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。当前阶段集中降低[编辑和切换长文档的延迟](TESTING.md#编辑延迟与长文档)，涵盖打开文档、连续输入、分段与合并、切换源码、撤销和保存。上一阶段完成[列表缩进与中断](TESTING.md#列表缩进与中断)，默认配置下 54 份仓库文档中有 53 份可由 Rust 索引直接还原文档树。项目按场景验收，尚未定义整体重构百分比。
 
+Windows 安装版和便携版已接入 [GitHub Releases 更新](../packages/desktop/src-tauri/README.md#github-releases-更新)。空公钥构建只检查并打开发行页。首次正式签名、实际安装升级和公开发布需要单独安排，参见[更新验收](TESTING.md#github-releases-更新)。
+
 ## 接手检查
 
 | 提交      | 用途                                        | 对照记录                                                       |

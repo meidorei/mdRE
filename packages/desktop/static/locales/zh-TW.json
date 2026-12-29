@@ -1,4 +1,26 @@
 {
+  "updates": {
+    "check": "檢查更新",
+    "whatsNew": "新版亮點",
+    "highlights": "從「說明」選單檢查 GitHub 新版本，安裝版和免安裝版皆適用。\n\n更新前會驗證簽章，並讓你先處理未儲存的文件。可在「關於 mdRE」中管理更新。",
+    "automatic": "自動檢查並下載更新，結束時安裝",
+    "notify": "自動檢查 GitHub 新版本",
+    "checking": "正在檢查 GitHub 發行版本…",
+    "current": "目前沒有可用更新。",
+    "available": "發現 v{version}，可手動下載。",
+    "manual": "發現 v{version}，請前往 GitHub 下載。",
+    "downloading": "正在下載 v{version}，已完成 {progress}%",
+    "ready": "v{version} 已就緒，重新啟動即可安裝。",
+    "onExit": "v{version} 已就緒，將在完全結束後安裝。",
+    "invalid": "更新驗證失敗，已阻止安裝。",
+    "error": "更新失敗，請檢查網路或目錄權限後重試。",
+    "failed": "上次更新未完成，請檢查檔案占用與寫入權限。",
+    "busy": "請等匯出或上傳完成後再重新啟動。",
+    "restart": "重新啟動並更新",
+    "later": "稍後",
+    "download": "下載更新",
+    "releases": "前往發行頁"
+  },
   "menu": {
     "counter": {
       "words": "字數",

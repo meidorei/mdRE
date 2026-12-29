@@ -1,4 +1,26 @@
 {
+  "updates": {
+    "check": "检查更新",
+    "whatsNew": "新版亮点",
+    "highlights": "从“帮助”菜单检查 GitHub 新版本，安装版和便携版都能用。\n\n更新前会校验签名，并让你先处理未保存的文档。可在“关于 mdRE”中管理更新。",
+    "automatic": "自动检查并下载更新，退出时安装",
+    "notify": "自动检查 GitHub 新版本",
+    "checking": "正在检查 GitHub 发行版…",
+    "current": "暂无可用更新。",
+    "available": "发现 v{version}，可以手动下载。",
+    "manual": "发现 v{version}，请前往 GitHub 下载。",
+    "downloading": "正在下载 v{version}，已完成 {progress}%",
+    "ready": "v{version} 已就绪，重启即可安装。",
+    "onExit": "v{version} 已就绪，将在完全退出后安装。",
+    "invalid": "更新校验失败，已阻止安装。",
+    "error": "更新操作失败，请检查网络或目录权限后重试。",
+    "failed": "上次更新未完成，请检查文件占用和写入权限。",
+    "busy": "请等导出或上传完成后再重启。",
+    "restart": "重启并更新",
+    "later": "稍后",
+    "download": "下载更新",
+    "releases": "前往发行页"
+  },
   "menu": {
     "counter": {
       "words": "字数",

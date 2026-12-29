@@ -1,4 +1,26 @@
 {
+  "updates": {
+    "check": "Cerca aggiornamenti",
+    "whatsNew": "Novità",
+    "highlights": "Dal menu Aiuto puoi cercare nuove versioni su GitHub, sia per la versione installata che per quella portatile.\n\nmdRE verifica la firma e segnala le modifiche non salvate. Gestisci gli aggiornamenti in Informazioni su mdRE.",
+    "automatic": "Scarica automaticamente e installa alla chiusura",
+    "notify": "Cerca automaticamente aggiornamenti su GitHub",
+    "checking": "Verifica su GitHub…",
+    "current": "Nessun aggiornamento disponibile.",
+    "available": "v{version} è disponibile per il download.",
+    "manual": "Scarica v{version} da GitHub.",
+    "downloading": "Download di v{version} · {progress}%",
+    "ready": "Riavvia per installare v{version}.",
+    "onExit": "v{version} verrà installata alla chiusura.",
+    "invalid": "Verifica fallita. Installazione bloccata.",
+    "error": "Aggiornamento non riuscito. Controlla rete e permessi.",
+    "failed": "Aggiornamento incompleto. Controlla i file in uso e i permessi di scrittura.",
+    "busy": "Attendi la fine delle esportazioni e dei caricamenti.",
+    "restart": "Riavvia e aggiorna",
+    "later": "Più tardi",
+    "download": "Scarica",
+    "releases": "Vedi versioni"
+  },
   "menu": {
     "counter": {
       "words": "Parole",
