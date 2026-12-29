@@ -2,7 +2,7 @@
 
 **2026-12-30 · `codex/t` · 基于 `v0.24.0`（`0eb0238`）的工作区 · 列表项内 ATX 标题与围栏**
 
-Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。初次接手先看[架构与数据流](ARCHITECTURE.md)。主线已经合入原生文档转换、签名更新和[长文档输入与引用解析](TESTING.md#长文档输入与引用解析)。当前工作区在[列表项内分段与窗口启动](TESTING.md#列表项内分段与窗口启动)的基础上，将[列表项内的显式引用](TESTING.md#列表项内引用)接入 Rust。项目按场景验收，未定义整体重构百分比。
+Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。初次接手先看[架构与数据流](ARCHITECTURE.md)。主线已经合入原生文档转换、签名更新和[长文档输入与引用解析](TESTING.md#长文档输入与引用解析)。本分支将列表项内的多个段落、显式引用、闭合围栏和 ATX 标题接入 Rust，无法确定边界时沿用完整解析器。项目按场景验收，未定义整体重构百分比。
 
 **进度**　[本轮验证](#本轮验证)覆盖[列表项内 ATX 标题](TESTING.md#列表项内-atx-标题)、[列表项内围栏](TESTING.md#列表项内围栏)、引文、[连续保存和重开](TESTING.md#宿主处理和保存回执)、万段文档、[快速打开的结果归属](TESTING.md#快速打开的结果归属)、[宿主与页面分段计时](TESTING.md#宿主与页面分段计时)和[新窗口与重复输入](TESTING.md#新窗口与重复输入)。16 项迁移性能目标全部达到的结论来自[列表项分段版与原 Electron 的 10 轮对照](TESTING.md#列表项分段版与原-electron-对照)。[下一项](#下一项建议)复测当前普通程序的编辑和性能。
 
@@ -29,6 +29,7 @@ Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[�
 | `057d468` | 列表项内围栏、代码缩进与空行               | [列表项内围栏](TESTING.md#列表项内围栏)                       |
 | `4bf3bbc` | 列表项内 ATX 标题与大纲、源码往返           | [列表项内 ATX 标题](TESTING.md#列表项内-atx-标题)             |
 | `4179e8d` | 从保存快捷键到标签更新的分段复测            | [保存请求和页面更新](TESTING.md#保存请求和页面更新)           |
+| `1462c07` | Rust 和页面计时、逐次保存和重开           | [宿主处理和保存回执](TESTING.md#宿主处理和保存回执)           |
 
 本轮从 `0eb0238` 继续，重构分阶段提交到 `codex/t`。工作区另有未提交的文档、样式与偏好设置相关修改。继续开发前先核对提交、工作区和未跟踪文件。列表项内引用的对照程序为上一轮的 `dist/muya-rust-paragraphs-win-x64/mdRE-Tauri-win-x64/mdre.exe`（`1fce0606`）。正式版 `dist/releases/v0.24.0/`（`0e266d18`）与 `dist/update-validation/`（`f2591382`）用于复核历史数据。
 
@@ -41,7 +42,8 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 ```
 
 - 先读[项目约定](../AGENTS.md)，涉及引擎再读 [Muya 约定](../packages/muya/AGENTS.md)。核对 [Cargo.lock](../packages/desktop/src-tauri/Cargo.lock)、[构建脚本](../packages/desktop/src-tauri/scripts/windows.mjs)、[前端入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)及[对照用例](../packages/desktop/test/parity/)。
-- [快速打开的两次构建](TESTING.md#两种等待时间的实窗对照)在 `dist/muya-rust-quick-open-win-x64/`（`4313184a`）和 `dist/muya-rust-quick-local-win-x64/`（`9e5d24ec`）下，各核对 199 个应用文件。后续普通程序对照用后者的 `mdRE-Tauri-win-x64/mdre.exe`。另有 `dist/muya-rust-host-probe-win-x64/`（`f8b70505`），仅用于诊断。本轮未生成安装包或压缩包。
+- [项内标题版](TESTING.md#项内标题版验收与构建)在 `dist/muya-rust-item-headings-win-x64/`。普通程序、便携 ZIP 和安装包的 SHA-256 前缀分别为 `60fc0101`、`3abeef75` 和 `ff1bad40`。该版本含构建时工作区的界面修改。使用 `--user-data-dir` 指定仓库外专用资料目录，只编辑文档副本。
+- [快速打开的两次构建](TESTING.md#两种等待时间的实窗对照)在 `dist/muya-rust-quick-open-win-x64/`（`4313184a`）和 `dist/muya-rust-quick-local-win-x64/`（`9e5d24ec`）下，各核对 199 个应用文件。后续普通程序对照用后者的 `mdRE-Tauri-win-x64/mdre.exe`。`dist/muya-rust-host-probe-win-x64/`（`f8b70505`）和 `dist/muya-rust-save-probe-win-x64/`（`1a808239`）仅用于诊断。
 - [项内引用对照版](TESTING.md#项内引用版验证与构建)位于 `dist/muya-rust-item-quotes-win-x64/`（`64291cbc`）。两版使用同一份 WASM（`ea154647`）。各自的 `measurements/` 单独存放对照记录与校验结果。
 - [列表项分段版](TESTING.md#列表项分段版验证与构建)位于 `dist/muya-rust-paragraphs-win-x64/`，程序、便携包、安装包的 SHA-256 前缀分别为 `1fce0606`、`e8fc7b5b`、`be5ecb6a`。两个包各 199 个应用文件均已核对。启动时用 `--user-data-dir` 指定仓库外独立资料目录，只编辑文档副本。
 - [长文档输入阶段](TESTING.md#长文档输入与引用解析)的分支构建位于 `dist/muya-rust-input-win-x64/`，生成于合入主线原生转换功能之前。程序 SHA-256 前缀为 `8098500e`，便携包为 `31529019`，安装包为 `d1affd0a`。两包中的 203 个应用文件已逐项核对。未执行安装、升级或发布。核对合并后的原生转换和更新功能时，应在新的输出目录重新构建，并另指定专用资料目录。
@@ -70,6 +72,7 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 
 ## 本轮验证
 
+- [项内标题版验收](TESTING.md#项内标题版验收与构建)核对便携包和安装包各 199 个应用文件。调试程序的桌面实窗用例 377 项通过、2 项跳过。阅读模式下图表可见时仍记录了 Mermaid 错误，加入错误断言后原程序连续 3 次复现。
 - [宿主处理和保存回执](TESTING.md#宿主处理和保存回执)在隔离诊断程序 `1a808239` 上核对 128 次单次保存及 512 次连续保存。连续保存中有 3 次超过 100 毫秒。两次等待检查点回传，一次等待保存请求送达，均伴随长帧。原子写入分别约 4、9、3 毫秒。保持保存顺序与冲突保护。
 - [列表项内 ATX 标题](TESTING.md#列表项内-atx-标题)的正常构建在 `dist/muya-rust-item-headings-win-x64/`（`60fc0101`）。项内标题只保留在所属列表项，未进入文档大纲。两种文件格式、三种 WASM 路径下编辑标题及代码后都能保存重开，在源码和所见即所得之间往返。
 - [万段正文中的列表围栏](TESTING.md#万段正文中的列表围栏)由 `9e5d24ec` 对照 `2441ece1`，普通模式完整打开中位数 533.21 → 513.73 毫秒，32 对中 27 对更快。`--open` 下解析中位数 33.30 → 5.70 毫秒。普通保存 P95 从 52.20 增至 72.94 毫秒。[分段复测](TESTING.md#保存请求和页面更新)共 128 次保存，回执和字节一致。两次超过 100 毫秒的保存主要耗在检查点往返，同期帧回调间隔也超过 100 毫秒。

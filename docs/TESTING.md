@@ -106,6 +106,21 @@
 
 回退时先退出新版，保留其未保存内容和资料副本。具体路径见[资料与回退](user/APPLICATION_DATA_DIRECTORY.md)。应用资料分离无法撤回两版写入同一 Markdown 文件的修改。
 
+## 项内标题版验收与构建
+
+2026-12-30，Windows x64，`codex/t`。普通版对应[项内标题](#列表项内-atx-标题)阶段，包含工作区原有界面修改。后续的[页面和宿主计时](#宿主处理和保存回执)使用独立诊断版。全部测试沿用本机已有工具，采用仓库外独立资料目录和文档副本。
+
+- 生成 Muya 声明后，桌面类型检查通过。根目录 ESLint 报告 0 个错误、126 条警告。桌面单测 1,824 项通过、41 项跳过。单独复查侧栏移动，15 项通过，1 项因本机创建文件符号链接返回 `EPERM` 跳过。目录联接测试通过。
+- 用带 `parity-tests` 的调试程序串行运行 79 个桌面用例文件。实窗 377 项通过，项目原有的 macOS 专用快捷键和旧版插表对话框用例跳过。范围包括跨块选区、快速打开、外部重载、阅读模式、源码切换、恢复、未保存内容和大纲跳转。未运行依赖系统剪贴板或 Electron 主进程专用接口的用例。阅读模式图表虽然可见，仍有一条 Mermaid 的 `getAttribute` 错误。给该用例增加渲染器错误检查后，原调试程序连续 3 次失败。
+- Rust 宿主 `cargo test --locked --offline` 通过 98 项、忽略 22 项。转换测试的子进程另打印 1 项通过，不重复计数。单独运行全部词典测试通过。`mdre-convert` 通过 171 项。Rust 格式检查和 Clippy 通过，宿主另查了 `parity-tests` 特性。
+
+在 `dist/muya-rust-item-headings-win-x64/` 使用已有普通程序和资源制作以下两包。分别解包，按[包校验脚本](../packages/desktop/test/parity/package.ts)核对应用清单、文件内容及额外文件。每包 199 个文件均匹配。完整摘要在同目录的 `measurements/stage.json` 和 `measurements/verified.json`。本地包沿用版本号，未签名、运行安装器或发布。
+
+| 文件 | 字节 | SHA-256 前缀 |
+| --- | ---: | --- |
+| `mdRE-Tauri-0.24.0-win-x64-portable.zip` | 50,981,772 | `3abeef751d3388bd` |
+| `mdRE-Tauri-0.24.0-win-x64-setup.exe` | 48,185,387 | `ff1bad402f805e2e` |
+
 ## 保存请求和页面更新
 
 2026-12-30，Windows x64。为排查[列表围栏对照](#万段正文中的列表围栏)中较慢的保存，给 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 增加独立的 `--save` 选项。普通、`--open` 和 `--events` 都不接入[保存计时](../packages/desktop/test/parity/saveTimings.ts)。每组交替运行两版程序，各 8 轮，每轮四份万段文档。输入 12 个字符后用 `Ctrl+S` 保存，检查标签状态、页面收到的保存回执和磁盘上的完整内容。测试使用独立资料目录，记录中不保存回执正文。
