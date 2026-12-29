@@ -1,0 +1,43 @@
+name: Publish Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable version with v prefix
+        required: true
+        type: string
+      release_id:
+        description: Verified draft ID
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'meidorei/mdRE' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Read the release verifier from the exact main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth=1 --filter=blob:none --no-tags --branch main --no-checkout https://github.com/meidorei/mdRE.git .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git restore --source=HEAD --worktree -- packages/desktop/package.json \
+            packages/desktop/src-tauri/update-public.key \
+            packages/desktop/src-tauri/scripts/{release,release.test,github-release}.mjs
+          node --test packages/desktop/src-tauri/scripts/release.test.mjs
+      - name: Verify the signed downloads and publish Latest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_ID: ${{ inputs.release_id }}
+        run: node packages/desktop/src-tauri/scripts/github-release.mjs

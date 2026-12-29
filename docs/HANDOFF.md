@@ -4,7 +4,7 @@
 
 Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。本阶段继续优化[万段输入、窗口启动和引用解析](TESTING.md#长文档输入与引用解析)，修复跨段输入、粘贴和撤销可能改变正文的问题。上一阶段的[编辑延迟与长文档](TESTING.md#编辑延迟与长文档)和[列表缩进与中断](TESTING.md#列表缩进与中断)保留作对照。项目按场景验收，尚未定义整体重构百分比。
 
-Windows 安装版和便携版已接入 [GitHub Releases 更新](../packages/desktop/src-tauri/README.md#github-releases-更新)。空公钥构建只检查并打开发行页。首次正式签名、实际安装升级和公开发布需要单独安排，参见[更新验收](TESTING.md#github-releases-更新)。
+Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[本机签名与 GitHub 复核流程](../packages/desktop/src-tauri/README.md#每次发版)，保留现有密钥。此前空公钥构建只检查并打开发行页，需手动升级一次。见[更新验收](TESTING.md#github-releases-更新)。以下性能和构建记录仍对应开发版。
 
 ## 接手检查
 

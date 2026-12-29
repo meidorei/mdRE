@@ -1416,7 +1416,8 @@ Windows x64 同机交替运行原 Electron 与修复版 Tauri，各 10 轮。原
 ## GitHub Releases 更新
 
 - 在仓库根目录运行 `node --test packages/desktop/src-tauri/scripts/release.test.mjs`，在宿主目录运行 `cargo test --locked --offline --bin mdre updates::`，在桌面端运行 `test/unit/specs/updates.spec.ts`。核对 Node.js 与 Windows CNG 的签名互通、错误密钥、内容篡改、版本比较、目录边界、文件冲突回滚、自动检查开关、首次升级提示和取消重启。
-- 在桌面目录运行 `node node_modules/tsx/dist/cli.mjs test/parity/updates.ts $results $windows`。使用未内置公钥的程序、仓库外的独立资料和文档，实际点击“帮助 → 检查更新”，在线检查 GitHub 版本信息。该用例不下载或运行安装程序。
+- 在桌面目录运行 `node node_modules/tsx/dist/cli.mjs test/parity/updates.ts $results $windows --signed`。使用带正式公钥的候选版、仓库外的独立资料和文档，实际点击“帮助 → 检查更新”，在线检查 GitHub，验证新版亮点仅展示一次且自动更新关闭状态在重启后保留。旧版无公钥场景去掉 `--signed`，另测开关和手动下载提示。该用例不下载或运行安装程序。
+- [发版命令](../packages/desktop/src-tauri/README.md#每次发版)的 `--prepare` 运行签名、版本、草稿校验、界面、宿主更新、解包和窗口测试。正式发布后再核对 Latest 及标签指向，下载清单并用该版本公钥验证，比较两个公开附件和本机构建的 SHA-256。
 - 用同一 `MDRE_TAURI_DIST` 构建并运行 `test/parity/package.ts`，验证 ZIP 与 NSIS 内每个文件的摘要。此步骤只解包，不验证安装效果。
 - 真实升级需另行验证。使用专用测试机、独立资料目录、测试文档和两个同密钥签名的正式版本。安装版核对原路径、卸载项版本和快捷方式，便携版核对未新增系统登记。覆盖手动检查、计费网络、断网重试、关闭自动检查、取消未保存提示和多窗口退出。重启后核对文档内容、偏好以及新版亮点只弹一次。无密钥版本只应打开固定发行页。
 

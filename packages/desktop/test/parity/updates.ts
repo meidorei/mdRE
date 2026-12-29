@@ -1,5 +1,5 @@
-// Run only against the unkeyed package. Use the actual Help menu and GitHub
-// metadata endpoint. This test neither downloads nor installs a release.
+// Exercise both legacy and signed builds. Automatic updates stay off during
+// the online check. This test neither downloads nor installs a release.
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -9,7 +9,9 @@ import type { UpdateStatus } from '../../src/shared/types/ipc'
 import { launchWindows, markWindowsProfile } from './webview'
 
 async function run(): Promise<void> {
-  const [output, exe] = process.argv.slice(2)
+  const [output, exe, mode] = process.argv.slice(2)
+  assert(mode === undefined || mode === '--signed')
+  const signed = mode === '--signed'
   const outside = relative(resolve('../..'), output)
   assert(isAbsolute(output) && (outside.startsWith('..') || isAbsolute(outside)))
   assert(isAbsolute(exe))
@@ -43,7 +45,7 @@ async function run(): Promise<void> {
     }
     const first = await read()
     assert.equal(first.packaged, true)
-    assert.equal(first.signed, false)
+    assert.equal(first.signed, signed)
     assert.equal(first.automatic, false)
     const intro = page.getByRole('button', { name: '确定', exact: true })
     await intro.waitFor({ timeout: 8000 })
@@ -60,17 +62,20 @@ async function run(): Promise<void> {
     const checked = await waitFor(s => !['idle', 'checking'].includes(s.phase))
     console.log('GitHub check', checked.phase)
     await page.locator('.about-dialog .el-dialog').screenshot({ path: join(dir, 'check.png') })
-    await panel.locator('.el-switch').click()
-    await waitFor(s => s.automatic)
-    await panel.locator('.el-switch').click()
-    await waitFor(s => !s.automatic)
+    if (!signed) {
+      await panel.locator('.el-switch').click()
+      await waitFor(s => s.automatic)
+      await panel.locator('.el-switch').click()
+      await waitFor(s => !s.automatic)
+    }
     assert.equal(JSON.parse(readFileSync(state, 'utf8')).automatic, false)
     await panel.getByRole('button', { name: '新版亮点' }).click()
     await intro.waitFor()
     await page.locator('.about-dialog .el-dialog').screenshot({ path: join(dir, 'intro.png') })
     await intro.click()
     assert.equal(readFileSync(note, 'utf8'), '# Update check\n')
-    assert(['current', 'manual'].includes(checked.phase), 'Could not confirm GitHub metadata')
+    if (signed) assert.equal(checked.phase, 'current', 'Expected a signed candidate at or above Latest')
+    else assert(['current', 'manual'].includes(checked.phase), 'Could not confirm GitHub metadata')
     console.log('PASS Help, GitHub metadata, preferences, highlights and unchanged document')
   } finally {
     await host.close()

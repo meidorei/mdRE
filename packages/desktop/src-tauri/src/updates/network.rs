@@ -4,7 +4,12 @@ use super::{
     lock,
 };
 use mdre::storage::Result;
-use reqwest::{StatusCode, blocking::Client, header::RANGE, redirect::Policy};
+use reqwest::{
+    StatusCode,
+    blocking::Client,
+    header::{CONTENT_RANGE, RANGE},
+    redirect::Policy,
+};
 use serde::de::DeserializeOwned;
 use std::{
     fs::{self, File},
@@ -24,6 +29,26 @@ fn unmetered() -> bool {
                 .is_ok_and(|v| v == NetworkCostType::Unrestricted)
                 && !c.Roaming().unwrap_or(true)
         })
+}
+
+// A resumed response must start at the next byte indicated by the write
+// cursor and describe the signed installer size. A server may instead send
+// the whole file (200), in which case the previous prefix is discarded.
+fn valid_range(value: Option<&str>, offset: u64, size: u64) -> bool {
+    let Some((range, total)) = value
+        .and_then(|v| v.strip_prefix("bytes "))
+        .and_then(|v| v.split_once('/'))
+    else {
+        return false;
+    };
+    let Some((start, end)) = range.split_once('-') else {
+        return false;
+    };
+    start.parse::<u64>() == Ok(offset)
+        && total.parse::<u64>() == Ok(size)
+        && end
+            .parse::<u64>()
+            .is_ok_and(|n| (offset..size).contains(&n))
 }
 
 fn client() -> Result<Client> {
@@ -158,15 +183,26 @@ impl Host {
             let Ok(mut res) = request.send() else {
                 continue;
             };
-            match res.status() {
-                StatusCode::OK if offset > 0 => {
-                    file.set_len(0)
-                        .and_then(|_| file.rewind())
-                        .map_err(|_| "file")?;
-                    offset = 0;
+            let retry = match res.status() {
+                StatusCode::OK => false,
+                StatusCode::RANGE_NOT_SATISFIABLE => true,
+                StatusCode::PARTIAL_CONTENT => {
+                    let range = res
+                        .headers()
+                        .get(CONTENT_RANGE)
+                        .and_then(|v| v.to_str().ok());
+                    !valid_range(range, offset, info.size)
                 }
-                StatusCode::OK | StatusCode::PARTIAL_CONTENT => {}
                 _ => continue,
+            };
+            if retry || (res.status() == StatusCode::OK && offset > 0) {
+                file.set_len(0)
+                    .and_then(|_| file.rewind())
+                    .map_err(|_| "file")?;
+                offset = 0;
+                if retry {
+                    continue;
+                }
             }
             while let Ok(n) = res.read(&mut buf) {
                 if n == 0 {
@@ -203,5 +239,27 @@ impl Host {
             }
         }
         Err("network".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_range;
+
+    #[test]
+    fn resumes_only_at_the_requested_offset_for_the_signed_size() {
+        assert!(valid_range(Some("bytes 7-9/10"), 7, 10));
+        assert!(valid_range(Some("bytes 0-4/10"), 0, 10));
+        for header in [
+            None,
+            Some("bytes 0-9/10"),
+            Some("bytes 7-9/11"),
+            Some("bytes 7-10/10"),
+            Some("bytes 7-6/10"),
+            Some("bytes */10"),
+            Some("garbage"),
+        ] {
+            assert!(!valid_range(header, 7, 10));
+        }
     }
 }

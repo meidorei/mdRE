@@ -9,7 +9,7 @@ import {
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
-import { releaseKey, signedFeed, validateReleaseVersion } from './release.mjs'
+import { assetNames, releaseKey, signedFeed, validateReleaseVersion, verifyFeed } from './release.mjs'
 
 const native = fileURLToPath(new URL('..', import.meta.url))
 const desktop = dirname(native)
@@ -50,6 +50,12 @@ ensure(args.every(arg => ['--no-installer', '--stage-only', '--no-zip', '--no-ui
 const signing = args.includes('--signed')
 ensure(!signing || args.length === 1, 'Signing requires a full rebuild')
 if (signing) validateReleaseVersion(version)
+const revision = () => {
+  ensure(!run('git', ['status', '--porcelain', '--untracked-files=all'], root, true).trim(),
+    'Commit the release sources before signing')
+  return run('git', ['rev-parse', 'HEAD'], root, true).trim()
+}
+const commit = signing && revision()
 const key = signing && releaseKey()
 ensure(existsSync(cargo) && existsSync(temp), 'Set MDRE_TAURI_TOOLS to a prepared toolchain')
 const dictionaries = resolve(process.env.MDRE_DICTIONARIES || join(tools, 'downloads/hunspell/dictionaries'))
@@ -217,7 +223,10 @@ if (!args.includes('--no-installer')) {
     renameSync(archive, path)
     console.log(path, statSync(path).size, 'bytes', pathHash(path))
     if (key) {
-      const feed = signedFeed(key, version, readFileSync(path), readFileSync(join(stage, manifest)))
+      ensure(revision() === commit, 'Source changed during the build')
+      const portable = readFileSync(join(dist, assetNames(version)[1]))
+      const feed = signedFeed(key, version, readFileSync(path), readFileSync(join(stage, manifest)), portable, commit)
+      verifyFeed(feed, version, commit)
       const latest = join(dist, 'latest.json')
       writeFileSync(latest, JSON.stringify(feed, null, 2) + '\n')
       console.log('Upload setup.exe, portable.zip and', latest, 'to GitHub Release v' + version)

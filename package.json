@@ -1,6 +1,6 @@
 {
   "name": "mdre-monorepo",
-  "version": "0.24.0-dev",
+  "version": "0.24.0",
   "description": "mdRE monorepo root",
   "private": true,
   "packageManager": "pnpm@10.33.4",
@@ -19,6 +19,7 @@
     "build": "pnpm --filter mdre build",
     "build:unpack": "pnpm --filter mdre build:unpack",
     "build:tauri": "node packages/desktop/src-tauri/scripts/windows.mjs",
+    "release:windows": "node packages/desktop/src-tauri/scripts/publish.mjs",
     "build:win": "pnpm --filter mdre build:win",
     "build:win:x64": "pnpm --filter mdre build:win:x64",
     "build:win:arm64": "pnpm --filter mdre build:win:arm64",

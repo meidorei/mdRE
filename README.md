@@ -19,9 +19,11 @@ mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按�
 
 ## 选择运行版本
 
-**试用 Windows x64 新版**　运行需要 WebView2。请保留 `mdre.exe` 同目录的 `WebView2Loader.dll` 和 `resources/`。
+**[下载 Windows x64 最新版](https://github.com/meidorei/mdRE/releases/latest)**　运行需要 WebView2。打开发行页的 Assets，按使用方式选择一个文件。
 
+- 安装版运行 `mdRE-Tauri-<版本>-win-x64-setup.exe`。升级前请退出旧版。
 - 使用便携包时，将 `mdRE-Tauri-<版本>-win-x64-portable.zip` 完整解压到新目录，再运行 `mdre.exe`。
+- 从 v0.24.0 起，两种版本都可在“帮助 → 关于 mdRE”中管理[自动更新](docs/user/README.md#检查更新)。未内置更新公钥的开发版需要手动升级一次。
 - 从源码构建时，默认程序在 `dist/mdRE-Tauri-win-x64/mdre.exe`。本机留存的 [Muya 各阶段验收版](docs/TESTING.md#第二阶段修复复核)分目录存放，见[交接说明](docs/HANDOFF.md#接手检查)。
 
 首次启动前退出旧版，按[资料迁移说明](docs/user/APPLICATION_DATA_DIRECTORY.md#从-electron-版迁移到-rust-版)确认资料来源。两版各自保存设置和草稿，已保存的 Markdown 文档仍指向原文件。

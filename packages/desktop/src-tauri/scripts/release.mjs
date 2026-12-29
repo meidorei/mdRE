@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 const native = fileURLToPath(new URL('..', import.meta.url))
 const publicPath = join(native, 'update-public.key')
 const hash = data => createHash('sha256').update(data).digest('hex')
-const publicBytes = key => {
+export const publicBytes = key => {
   const { x, y } = createPublicKey(key).export({ format: 'jwk' })
   return Buffer.concat([Buffer.from(x, 'base64url'), Buffer.from(y, 'base64url')]).toString('base64')
 }
@@ -58,18 +58,29 @@ export function validateReleaseVersion (version) {
     version.split('.').some(n => Number(n) > 65535)) throw new Error('Use a stable X.Y.Z release')
 }
 
-export function signedFeed (key, version, setup, manifest) {
+export const repository = 'meidorei/mdRE'
+export const assetNames = version => {
+  validateReleaseVersion(version)
+  const prefix = 'mdRE-Tauri-' + version + '-win-x64-'
+  return [prefix + 'setup.exe', prefix + 'portable.zip', 'latest.json']
+}
+
+export function signedFeed (key, version, setup, manifest, portable, commit) {
   validateReleaseVersion(version)
   if (!setup.length || setup.length > 256 * 1024 * 1024) throw new Error('Invalid setup size')
+  if (!portable.length || !/^[0-9a-f]{40}$/.test(commit)) throw new Error('Missing portable package or commit')
   const pkg = JSON.parse(manifest)
   if (pkg.version !== version || pkg.arch !== 'x64') throw new Error('Package mismatch')
   const payload = JSON.stringify({
-    repo: 'meidorei/mdRE',
+    repo: repository,
     arch: 'x64',
     version,
     size: setup.length,
     sha256: hash(setup),
-    packageHash: hash(manifest)
+    packageHash: hash(manifest),
+    portableSize: portable.length,
+    portableSha256: hash(portable),
+    commit
   })
   const bytes = Buffer.from(payload)
   const signature = sign('sha256', bytes, { key, dsaEncoding: 'ieee-p1363' })
@@ -77,6 +88,49 @@ export function signedFeed (key, version, setup, manifest) {
     key: createPublicKey(key), dsaEncoding: 'ieee-p1363'
   }, signature)) throw new Error('Signature self-check failed')
   return { payload, signature: signature.toString('base64') }
+}
+
+// Verify the exact UTF-8 bytes consumed by Windows, including the commit and
+// both downloads. This check needs only the public key and also runs on GitHub.
+export function verifyFeed (envelope, version, commit, publicKey = readFileSync(publicPath, 'utf8').trim()) {
+  validateReleaseVersion(version)
+  const raw = Buffer.from(publicKey, 'base64')
+  const signature = Buffer.from(envelope.signature, 'base64')
+  if (raw.length !== 64 || signature.length !== 64 || typeof envelope.payload !== 'string') {
+    throw new Error('Invalid key or signature')
+  }
+  const key = createPublicKey({
+    key: {
+      kty: 'EC',
+      crv: 'P-256',
+      x: raw.subarray(0, 32).toString('base64url'),
+      y: raw.subarray(32).toString('base64url')
+    },
+    format: 'jwk'
+  })
+  if (!verify('sha256', Buffer.from(envelope.payload), { key, dsaEncoding: 'ieee-p1363' }, signature)) {
+    throw new Error('Invalid release signature')
+  }
+  const info = JSON.parse(envelope.payload)
+  if (info.repo !== repository || info.arch !== 'x64' || info.version !== version ||
+    !/^[0-9a-f]{40}$/.test(commit) || info.commit !== commit ||
+    ![info.sha256, info.portableSha256, info.packageHash].every(s => /^[0-9a-f]{64}$/.test(s)) ||
+    ![info.size, info.portableSize].every(s => Number.isSafeInteger(s) && s > 0) ||
+    info.size > 256 * 1024 * 1024) throw new Error('Release metadata mismatch')
+  return info
+}
+
+export function verifyAssets (info, assets) {
+  const names = assetNames(info.version)
+  if (assets.length !== names.length || !names.every(name => assets.some(a => a.name === name))) {
+    throw new Error('Expected exactly the installer, portable ZIP and latest.json')
+  }
+  for (const [name, size, sha] of [
+    [names[0], info.size, info.sha256], [names[1], info.portableSize, info.portableSha256]
+  ]) {
+    const asset = assets.find(a => a.name === name)
+    if (asset.size !== size || asset.digest !== 'sha256:' + sha) throw new Error('Invalid download: ' + name)
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

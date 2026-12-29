@@ -31,7 +31,7 @@
 
 ### 首次启用签名
 
-仅在决定启用正式签名时，在仓库根目录**手动执行一次**。把下面的示例路径换成你选定的仓库外私钥路径。日常构建、验证和下载更新都不运行 `init`。
+本仓库已配置正式更新公钥。**后续发版保留原密钥，直接跳到[每次发版](#每次发版)**。以下命令只用于首次初始化未设置公钥的独立项目。把示例路径换成仓库外私钥路径。日常构建、验证和下载更新都不运行 `init`。
 
 ```powershell
 $env:MDRE_SIGNING_KEY = 'C:\path\outside-repo\release.key.dpapi'
@@ -42,9 +42,19 @@ node packages/desktop/src-tauri/scripts/release.mjs init $env:MDRE_SIGNING_KEY
 
 ### 每次发版
 
-1. 同步 `packages/desktop/package.json`、`src-tauri/Cargo.toml` 和 `Cargo.lock` 中 mdre 的稳定版本，例如 `0.24.0`。更新 `packages/desktop/static/locales/*.json` 的 `updates.highlights`，该内容编入应用，升级后首次打开时显示一次。
-2. 在构建进程中指定已有的 `MDRE_SIGNING_KEY`、`MDRE_7Z`，以及必要时的 `MDRE_PANDOC_WIN_X64_DIR`。执行 `node packages/desktop/src-tauri/scripts/windows.mjs --signed`。签名必须完整重建，不能搭配跳过步骤的选项。可用 `MDRE_TAURI_DIST` 把本次产物和解包测试指向独立输出目录，默认仍为仓库根目录的 `dist`。
-3. 在 GitHub Releases 保存草稿，标签严格使用 `v0.24.0` 这样的格式，上传同一次构建的 `mdRE-Tauri-0.24.0-win-x64-setup.exe`、`mdRE-Tauri-0.24.0-win-x64-portable.zip` 和 `latest.json`，核对版本和文件后发布为 Latest 正式版。不能在签名后再修改安装包。构建脚本只生成文件，不创建标签、不上传。
+1. 同步根目录和桌面包的 `package.json`、`src-tauri/Cargo.toml` 和 `Cargo.lock` 中 mdre 的稳定版本。更新 `packages/desktop/static/locales/*.json` 的 `updates.highlights`，升级后首次打开显示一次，中文内容同时用于发行说明。完成审阅，将发版提交合入 `main`。
+2. 在原签名账户使用已准备的 Windows 构建工具、能显示窗口的桌面和现有 Git 凭据。工作区应干净且与远端 `main` 一致。确认有仓库内容和 Actions 写权限。只给当前进程指定密钥**文件路径**与 7-Zip 路径。下例中的版本换为本次版本。
+
+```powershell
+$env:MDRE_SIGNING_KEY = 'C:\path\outside-repo\release.key.dpapi'
+$env:MDRE_7Z = 'C:\path\to\7z.exe'
+node packages/desktop/src-tauri/scripts/publish.mjs v0.24.1
+```
+
+3. [发布脚本](scripts/publish.mjs)完整重建并签名，默认输出到 `dist/releases/v<版本>/`。本机运行签名、界面及 Rust 更新测试，逐文件对照 ZIP 和 NSIS，并从实际窗口检查 GitHub 更新。验证通过后创建草稿，上传安装包、便携包和 `latest.json`，校验远端摘要，再通过 API 触发 [GitHub Actions](https://github.com/meidorei/mdRE/actions/workflows/windows-release.yml)。普通提交和标签推送不会发版。
+4. [工作流](../../../.github/workflows/windows-release.yml)锁定 `main` 提交，用公钥验签，检查版本递增、草稿归属、附件清单及 GitHub 的 SHA-256，发布为 Latest 并由 GitHub 创建对应标签。确认工作流成功、发行页三项附件齐全、更新清单可读。工作流只使用临时的 `GITHUB_TOKEN`，签名私钥始终留在本机。
+
+需要先做隔离升级验收时，在命令末尾加 `--prepare`，只在本机准备和验证。通过后用同版本和目录运行 `--publish-prepared`，重新核验已签名的产物再上传。可用 `MDRE_TAURI_DIST` 指定全新目录。上传中断可沿用原文件和同提交草稿重试；脚本拒绝覆盖不同摘要的附件、已有正式版或其他提交的标签。工作流未通过时，先检查日志及草稿状态。不要重新生成密钥、修改签名后的文件或移动已发布的标签。
 
 客户端读取 [Latest 的签名清单](https://github.com/meidorei/mdRE/releases/latest/download/latest.json)。两个版本共用签名所绑定的 setup 包。便携版只借用它解压并核对文件，不创建卸载项、快捷方式或文件关联。ZIP 仍供首次手动解压使用。需要测试时先使用专用副本，参考[更新验收](../../../docs/TESTING.md#github-releases-更新)。
 

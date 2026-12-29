@@ -52,6 +52,7 @@ async function mount(host: boolean, intro = false) {
   await settle()
   return {
     invoke,
+    offer: (phase: 'available' | 'invalid') => push({ ...initial, signed: true, version: '1.2.3', phase }),
     ready: () => push({ ...initial, signed: true, version: '1.2.3', phase: 'ready', progress: 100 })
   }
 }
@@ -88,6 +89,23 @@ it('offers restart for a verified update, and keeps the dialog usable after canc
   await settle()
   expect(invoke).toHaveBeenCalledWith('mt::updates::restart')
   expect(button(en.updates.restart)?.disabled).toBe(false)
+})
+
+it('downloads from the signed channel and blocks installation after a failed verification', async() => {
+  const { invoke, offer } = await mount(true)
+  bus.emit('aboutDialog')
+  offer('available')
+  await settle()
+  expect(document.body.textContent).toContain(en.updates.automatic)
+  button(en.updates.download)?.click()
+  expect(invoke).toHaveBeenCalledWith('mt::updates::download')
+  await settle()
+  offer('invalid')
+  await settle()
+  expect(document.body.textContent).toContain(en.updates.invalid)
+  expect(button(en.updates.restart)).toBeUndefined()
+  expect(button(en.updates.download)).toBeUndefined()
+  expect(button(en.updates.check)).toBeDefined()
 })
 
 it('opens local release highlights only when the host grants the introduction', async() => {
