@@ -9,6 +9,7 @@ import type { RecentDocument } from '@shared/types/ipc'
 
 const SPECIAL_CHARS = /[\[\]\\^$.\|\?\*\+\(\)\/]{1}/g // eslint-disable-line no-useless-escape
 const PATH_SEPARATOR = /[\\/]/
+const WORKSPACE_SEARCH_DELAY_MS = 100
 
 interface QuickOpenSubcommand {
   id: string
@@ -60,18 +61,19 @@ class QuickOpenCommand {
     this._cancelFn = null
   }
 
-  search = async(query: string): Promise<QuickOpenSubcommand[]> => {
+  search = async(query: string, local = this.searchLocal(query)): Promise<QuickOpenSubcommand[]> => {
     const sequence = ++this._sequence
     this._cancelFn?.()
     this._cancelFn = null
-    if (!query) return this.subcommands.map(item => ({ ...item, ...this._getPath(item.id) }))
-    const timeout = delay(300)
+    if (!query || !this._roots().length) return local
+    const timeout = delay(WORKSPACE_SEARCH_DELAY_MS)
     this._cancelFn = () => timeout.cancel()
     await timeout
     if (sequence !== this._sequence) throw new Error('')
-    const result = await this._doSearch(query)
+    const result = await this._searchWorkspace(query, local)
     if (sequence !== this._sequence) throw new Error('')
-    return result
+    // A recent entry may have been removed while its workspace was being searched.
+    return result.filter(item => !item.removable || this._recentPaths.has(item.id))
   }
 
   run = async(): Promise<void> => {
@@ -154,14 +156,10 @@ class QuickOpenCommand {
     return items
   }
 
-  _doSearch = (query: string): QuickOpenSubcommand[] | Promise<QuickOpenSubcommand[]> => {
-    this._cancelFn = null
+  searchLocal = (query: string): QuickOpenSubcommand[] => {
+    if (!query) return this.subcommands.map(item => ({ ...item, ...this._getPath(item.id) }))
     const { _editorState } = this
-    const sequence = this._sequence
-    const rootPaths = this._roots()
-    const isRootDirOpened = !!rootPaths.length
     const recentGroup = t('commandPalette.recentlyOpened')
-    const fileGroup = t('commandPalette.fileResults')
     const re = this._createRegex(query)
     const matchPath = PATH_SEPARATOR.test(query)
     const items: QuickOpenSubcommand[] = []
@@ -196,10 +194,18 @@ class QuickOpenCommand {
     }
 
     pathMatches.forEach(({ pathname, removable }) => push(pathname, recentGroup, removable))
+    return items
+  }
 
-    if (!isRootDirOpened) {
-      return items
-    }
+  private _searchWorkspace = (query: string, local: QuickOpenSubcommand[]): Promise<QuickOpenSubcommand[]> => {
+    this._cancelFn = null
+    const sequence = this._sequence
+    const rootPaths = this._roots()
+    if (!rootPaths.length) return Promise.resolve(local)
+    const fileGroup = t('commandPalette.fileResults')
+    // Keep the visible local list separate from the incoming batches.
+    const items = [...local]
+    const seen = new Set(local.map(item => item.id))
 
     // Keep the original search handle. Chaining then/catch creates a plain
     // Promise without cancel(), so stale queries would keep scanning the tree.
@@ -208,7 +214,9 @@ class QuickOpenCommand {
     const running = this._directorySearcher.search(rootPaths, '', {
       didMatch: (result: unknown) => {
         if (canceled || sequence !== this._sequence) return
-        push(result as string, fileGroup, false)
+        if (typeof result !== 'string' || !result || seen.has(result)) return
+        seen.add(result)
+        items.push({ id: result, group: fileGroup, ...this._getPath(result) })
       },
       didSearchPaths: (count: unknown) => {
         if (sequence !== this._sequence || canceled || typeof count !== 'number' || count <= limit) return

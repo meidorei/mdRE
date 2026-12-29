@@ -144,12 +144,55 @@ describe('QuickOpenCommand recent files', () => {
     await command.run()
 
     const nameQuery = command.search('notes')
-    await vi.advanceTimersByTimeAsync(300)
+    expect(vi.getTimerCount()).toBe(0)
     expect((await nameQuery).map((item) => item.id)).toEqual([NAME_MATCH, RECENT])
 
     const pathQuery = command.search('notes/')
-    await vi.advanceTimersByTimeAsync(300)
     expect((await pathQuery).map((item) => item.id)).toEqual([RECENT])
+    expect(fileSearchMock).not.toHaveBeenCalled()
+  })
+
+  it('shows local matches immediately and starts only the last workspace query after 100 ms', async() => {
+    vi.useFakeTimers()
+    recentDocuments = [{ pathname: RECENT, isDirectory: false }]
+    const command = makeCommand({ projectTree: { pathname: FOLDER }, tabs: [TAB] })
+    await command.run()
+    const pending = pendingSearch()
+    fileSearchMock.mockReturnValue(Object.assign(pending.promise, { cancel: vi.fn() }))
+    const first = expect(command.search('n')).rejects.toBeUndefined()
+    await vi.advanceTimersByTimeAsync(80)
+    const local = command.searchLocal('notes')
+    expect(local.map(item => item.id)).toEqual([RECENT, TAB])
+    const next = command.search('notes', local)
+    await first
+    await vi.advanceTimersByTimeAsync(99)
+    expect(fileSearchMock).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fileSearchMock).toHaveBeenCalledTimes(1)
+    const [, , options] = fileSearchMock.mock.calls[0]
+    expect(options.inclusions).toEqual(['*notes*.md'])
+    const extra = FOLDER + '/notes-extra.md'
+    options.didMatch(TAB)
+    options.didMatch(extra)
+    expect(local.map(item => item.id)).toEqual([RECENT, TAB])
+    command.removeItem(RECENT)
+    pending.resolve()
+    expect((await next).map(item => item.id)).toEqual([TAB, extra])
+  })
+
+  it('cancels the debounce when the input is cleared or the palette closes', async() => {
+    vi.useFakeTimers()
+    const command = makeCommand({ projectTree: { pathname: FOLDER }, tabs: [TAB] })
+    await command.run()
+    const first = expect(command.search('note')).rejects.toBeUndefined()
+    await vi.advanceTimersByTimeAsync(99)
+    expect((await command.search('')).map(item => item.id)).toEqual([TAB])
+    await first
+    const next = expect(command.search('tab')).rejects.toBeUndefined()
+    command.unload()
+    await next
+    await vi.advanceTimersByTimeAsync(100)
+    expect(fileSearchMock).not.toHaveBeenCalled()
   })
 
   it('keeps the first 30 file matches and cancels only on the first extra path', async() => {
@@ -159,7 +202,7 @@ describe('QuickOpenCommand recent files', () => {
     fileSearchMock.mockReturnValue(Object.assign(pending.promise, { cancel }))
     const command = makeCommand({ projectTree: { pathname: FOLDER } })
     const search = command.search('notes')
-    await vi.advanceTimersByTimeAsync(299)
+    await vi.advanceTimersByTimeAsync(99)
     expect(fileSearchMock).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     const [, , options] = fileSearchMock.mock.calls[0]
@@ -189,10 +232,10 @@ describe('QuickOpenCommand recent files', () => {
     })
     const command = makeCommand({ projectTree: { pathname: FOLDER } })
     const first = expect(command.search('one')).rejects.toBeInstanceOf(Error)
-    await vi.advanceTimersByTimeAsync(300)
+    await vi.advanceTimersByTimeAsync(100)
     const next = expect(command.search('two')).rejects.toBeInstanceOf(Error)
     expect(running[0]).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(300)
+    await vi.advanceTimersByTimeAsync(100)
     command.unload()
     expect(running[1]).toHaveBeenCalledTimes(1)
     await Promise.all([first, next])
@@ -215,7 +258,7 @@ describe('QuickOpenCommand recent files', () => {
     await command.run()
 
     const search = command.search('todo')
-    await vi.advanceTimersByTimeAsync(300)
+    await vi.advanceTimersByTimeAsync(100)
     const results = await search
 
     expect(results.map((item) => ({ id: item.id, group: item.group }))).toEqual([

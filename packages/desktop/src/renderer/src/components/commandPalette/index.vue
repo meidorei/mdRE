@@ -21,7 +21,7 @@
               @keyup="handleInput"
             >
           </div>
-          <loading v-if="searcherBusy" />
+          <loading v-if="pendingSearch && !availableCommands.length" />
           <transition
             v-else
             name="fade"
@@ -100,7 +100,7 @@
 import { isReadingCommandAllowed } from 'common/commands/readingMode'
 import { useProjectStore } from '@/store/project'
 import { useEditorStore } from '@/store/editor'
-import { ref, onMounted, onBeforeUnmount, nextTick, onBeforeUpdate, computed, watch } from 'vue'
+import { ref, shallowRef, onMounted, onBeforeUnmount, nextTick, onBeforeUpdate, computed, watch } from 'vue'
 import { useCommandCenterStore } from '@/store/commandCenter'
 import log from 'electron-log'
 import bus from '../../bus'
@@ -120,7 +120,8 @@ interface CommandItem {
   shortcut?: string[]
   execute?: () => void
   run?: () => Promise<void>
-  search?: (q: string) => Promise<CommandItem[]>
+  searchLocal?: (q: string) => CommandItem[]
+  search?: (q: string, local?: CommandItem[]) => Promise<CommandItem[]>
   unload?: () => void
   subcommands?: CommandItem[]
   subcommandSelectedIndex?: number
@@ -151,7 +152,8 @@ const placeholderText = ref('')
 const query = ref('')
 const selectedCommandIndex = ref(-1)
 const availableCommands = ref<CommandItem[]>([])
-const searcherBusy = ref(false)
+const pendingSearch = shallowRef<Promise<CommandItem[]> | null>(null)
+let requestedQuery = ''
 
 const commandCenterStore = useCommandCenterStore()
 const editorStore = useEditorStore()
@@ -169,15 +171,19 @@ const showGroupHeader = (index: number): boolean => {
   return index === 0 || availableCommands.value[index - 1]?.group !== item.group
 }
 
+// A workspace batch or removal can shift the same file to a new row.
+const replaceResults = (items: CommandItem[], fallbackIndex: number): void => {
+  const selected = availableCommands.value[selectedCommandIndex.value]?.id
+  const index = selected === undefined ? -1 : items.findIndex(item => item.id === selected)
+  availableCommands.value = items
+  selectedCommandIndex.value = index >= 0 ? index : Math.min(fallbackIndex, items.length - 1)
+}
+
 const removeCommand = (item: CommandItem) => {
   const cmd = currentCommand.value
   if (!cmd?.removeItem) return
   cmd.removeItem(item.id)
-  availableCommands.value = availableCommands.value.filter((command) => command.id !== item.id)
-  selectedCommandIndex.value = Math.min(
-    selectedCommandIndex.value,
-    availableCommands.value.length - 1
-  )
+  replaceResults(availableCommands.value.filter(command => command.id !== item.id), selectedCommandIndex.value)
   nextTick(() => searchInput.value?.focus())
 }
 
@@ -188,6 +194,8 @@ onBeforeUpdate(() => {
 const handleShow = (command?: unknown) => {
   const next = ((command as CommandItem | undefined) ??
     (commandCenterStore.rootCommand as unknown as CommandItem)) as CommandItem
+  pendingSearch.value = null
+  requestedQuery = ''
   currentCommand.value = next
   const runPromise = next.run ? next.run() : Promise.resolve()
   runPromise
@@ -224,6 +232,7 @@ const handleShow = (command?: unknown) => {
 }
 
 const handleDialogClose = () => {
+  pendingSearch.value = null
   selectedCommandIndex.value = -1
   query.value = ''
   availableCommands.value = []
@@ -298,6 +307,13 @@ const handleInput = (event: KeyboardEvent) => {
 }
 
 const search = (commandId: string | null = null) => {
+  // Pasting with the mouse can change the input without a preceding keyup.
+  if (currentCommand.value?.search && query.value.trim() !== requestedQuery) {
+    updateCommands()
+    return
+  }
+  if (pendingSearch.value && !availableCommands.value.length) return
+
   if (commandId) {
     executeCommand(commandId)
     return
@@ -324,25 +340,25 @@ const updateCommands = () => {
   const cmd = currentCommand.value
   if (!cmd) return
 
-  // Allow to handle search result by command (e.g. quick search).
+  // Current local matches can be opened while the workspace search is pending.
   if (cmd.search) {
-    searcherBusy.value = true
-    cmd
-      .search(queryString)
+    const local = cmd.searchLocal?.(queryString)
+    availableCommands.value = local ?? []
+    selectedCommandIndex.value = availableCommands.value.length ? 0 : -1
+    requestedQuery = queryString
+    const request = cmd.search(queryString, local)
+    pendingSearch.value = request
+    request
       .then((result) => {
-        searcherBusy.value = false
-        availableCommands.value = result || []
-        selectedCommandIndex.value = availableCommands.value.length ? 0 : -1
+        if (pendingSearch.value !== request) return
+        pendingSearch.value = null
+        replaceResults(result, 0)
       })
       .catch((error: unknown) => {
-        // The query was cancel or restarted if `message` is null.
+        if (pendingSearch.value !== request) return
+        pendingSearch.value = null
         const err = error as { message?: string } | null | undefined
-        if (err && err.message) {
-          searcherBusy.value = false
-          availableCommands.value = []
-          selectedCommandIndex.value = -1
-          log.error(err)
-        }
+        if (err?.message) log.error(err)
       })
     return
   }
@@ -391,6 +407,7 @@ const handleLanguageChanged = () => {
   if (showCommandPalette.value && currentCommand.value) {
     const cmd = currentCommand.value
     cmd.run?.().then(() => {
+      if (currentCommand.value !== cmd) return
       availableCommands.value = cmd.subcommands ?? []
       updateCommands()
     })

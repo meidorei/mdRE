@@ -2,7 +2,122 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { expectNoRendererErrors, launchWithMarkdown, sendIpcToRenderer } from './helpers'
+import { expectNoRendererErrors, launchWithMarkdown, openProjectFolder, sendIpcToRenderer, writeTempMarkdown } from './helpers'
+
+test('quick open ignores Enter while a replacement search is pending', async() => {
+  const { app, page, filePath } = await launchWithMarkdown('# Search\n', {
+    windowLayout: { showSideBar: true },
+    preferences: { openFolderInNewWindow: false }
+  })
+  const input = page.locator('.command-palette input.search')
+  const selected = page.locator('.command-palette .command-item.active')
+  try {
+    await openProjectFolder(app, page, path.dirname(filePath), filePath)
+    await sendIpcToRenderer(app, 'mt::execute-command-by-id', 'file.quick-open')
+    await input.pressSequentially('note')
+    await expect(selected).toContainText(path.basename(filePath))
+
+    await input.press('x')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.command-palette .no-results')).toBeVisible()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('notex')
+
+    await input.press('Backspace')
+    await expect(selected).toContainText(path.basename(filePath))
+    // Like a paste from the context menu, fill changes the value without keyup.
+    await input.fill('missing-quick-open-document')
+    await input.press('Enter')
+    await expect(page.locator('.command-palette .no-results')).toBeVisible()
+    await expect(input).toBeFocused()
+
+    await input.fill('not')
+    await input.press('e')
+    await expect(selected).toContainText(path.basename(filePath))
+    await input.press('Enter')
+    await expect(input).toBeHidden()
+    await expectNoRendererErrors(app)
+  } finally {
+    await app.close()
+  }
+})
+
+test('closing quick open during a search restores recent files on reopen', async() => {
+  const { app, page, filePath } = await launchWithMarkdown('# Cancel\n', {
+    windowLayout: { showSideBar: true },
+    preferences: { openFolderInNewWindow: false }
+  })
+  const input = page.locator('.command-palette input.search')
+  try {
+    // A window without a workspace now has only synchronous local matches.
+    await openProjectFolder(app, page, path.dirname(filePath), filePath)
+    await sendIpcToRenderer(app, 'mt::execute-command-by-id', 'file.quick-open')
+    await input.fill('never-a-local-match')
+    await input.press('x')
+    await expect(page.locator('.command-palette .cpt-loading')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(input).toBeHidden()
+
+    await sendIpcToRenderer(app, 'mt::execute-command-by-id', 'file.quick-open')
+    await expect(input).toBeVisible()
+    await expect(input).toHaveValue('')
+    await expect(page.locator('.command-palette .command-item').first()).toContainText(path.basename(filePath))
+    await input.press('Escape')
+    await expectNoRendererErrors(app)
+  } finally {
+    await app.close()
+  }
+})
+
+test('quick open allows a local match before the workspace finishes and keeps it after merging', async() => {
+  const recent = writeTempMarkdown('# Recent\n')
+  const { app, page, filePath } = await launchWithMarkdown('# Open\n', {
+    windowLayout: { showSideBar: true },
+    preferences: { openFolderInNewWindow: false },
+    userDataFiles: { 'recently-used-documents.json': JSON.stringify([recent]) }
+  })
+  const input = page.locator('.command-palette input.search')
+  const items = page.locator('.command-palette .command-item')
+  try {
+    const folder = path.dirname(filePath)
+    const extra = path.join(folder, 'note-elsewhere.md')
+    fs.writeFileSync(extra, '# Workspace\n')
+    await openProjectFolder(app, page, folder, extra)
+    await sendIpcToRenderer(app, 'mt::execute-command-by-id', 'file.quick-open')
+    await input.fill('note')
+    // Read after Vue's DOM flush in the same task, before any debounce timer can run.
+    const local = await input.evaluate(async el => {
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: 'e', bubbles: true }))
+      await Promise.resolve()
+      const count = document.querySelectorAll('.command-palette .command-item').length
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      await Promise.resolve()
+      const selected = document.querySelector('.command-palette .command-item.active .title')?.textContent?.trim() ?? ''
+      return { count, selected }
+    })
+    expect(local.count).toBe(2)
+    expect(local.selected).toContain('note.md')
+    await expect(items).toHaveCount(3)
+    await expect(items.nth(1)).toHaveClass(/active/)
+    await expect(items.nth(1).locator('.title')).toHaveText(local.selected)
+    await expect(items.last()).toContainText('note-elsewhere.md')
+    // Removing an earlier recent result must not move Enter to the next file.
+    await items.first().locator('button.remove').click()
+    await expect(items).toHaveCount(2)
+    await expect(items.first()).toHaveClass(/active/)
+    await expect(items.first().locator('.title')).toHaveText(local.selected)
+    await input.fill('note.md')
+    await input.evaluate(async el => {
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: 'd', bubbles: true }))
+      await Promise.resolve()
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+    })
+    await expect(input).toBeHidden()
+    await expectNoRendererErrors(app)
+  } finally {
+    await app.close()
+  }
+})
 
 test('quick open lists recent files and the recent picker opens, filters and removes them (#1609)', async() => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-recent-folder-'))

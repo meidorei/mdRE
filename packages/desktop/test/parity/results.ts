@@ -156,9 +156,20 @@ if (startupOnly) {
     }, 'mean', frameRates(repetitions.frames))
   }
 
+  const quickWaits: Record<string, number> = {}
+  const recordedWaits = searches.some(row => row.quickWaitMs !== undefined)
   for (const row of searches) {
     const cap = row.mode === 'quick' ? 30 : 100
     assert.equal(row.count, row.query === 'limited' ? cap : row.query === 'none' ? 0 : 8)
+    if (row.mode === 'quick') {
+      const wait = recordedWaits ? row.quickWaitMs : 300
+      assert(wait === 300 || (wait === 100 && row.edition !== 'electron'), 'Missing or invalid quick search wait')
+      quickWaits[row.edition] ??= wait
+      assert.equal(quickWaits[row.edition], wait, 'Inconsistent quick search wait')
+      assert(row.elapsed >= wait - 5, 'Quick results preceded the workspace search')
+    } else {
+      assert.equal(row.quickWaitMs, undefined)
+    }
   }
   for (const mode of modes) {
     for (const query of [...queries, 'all']) {
@@ -191,12 +202,16 @@ if (startupOnly) {
     }
     const goals = Object.entries(minimumReductionPercent).map(([key, minimum]) => {
       const { delta, percent } = metrics[key]
-      const met = minimum === 0 ? delta <= 0 : percent !== null && percent <= -minimum
-      return { key, minimumReductionPercent: minimum, met }
+      // A shorter debounce changes the visible time even if every search
+      // takes just as long. Keep the measured time but withhold that goal.
+      if (key === 'quick-all' && quickWaits[baseline] !== quickWaits.tauri) {
+        return { key, minimumReductionPercent: minimum, met: false, reason: 'different-quick-waits' }
+      }
+      return { key, minimumReductionPercent: minimum, met: minimum === 0 ? delta <= 0 : percent !== null && percent <= -minimum }
     })
     const missed = goals.filter(goal => !goal.met).map(goal => goal.key)
     return { met: goals.length - missed.length, total: goals.length, missed, goals }
   }
   const acceptance = scrollFile ? migrationGoals(scrollFile) : undefined
-  console.log(JSON.stringify({ rounds, searchRounds, refreshHz, programs, metrics, acceptance }, null, 2))
+  console.log(JSON.stringify({ rounds, searchRounds, refreshHz, programs, quickWaits, metrics, acceptance }, null, 2))
 }

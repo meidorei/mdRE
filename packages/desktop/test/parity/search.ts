@@ -1,9 +1,9 @@
-// Compare the *visible* search results, including the existing 300ms wait
+// Compare the *visible* search results, including each build's debounce
 // in Quick Open. Run from packages/desktop against two portable builds.
-// tsx test/parity/search.ts <external dir> <baseline.exe> <mdre.exe> [rounds] [files] [--tauri-baseline]
+// tsx test/parity/search.ts <external dir> <baseline.exe> <mdre.exe> [rounds] [files] [--tauri-baseline] [--quick-waits=300,100]
 import { strict as assert } from 'node:assert'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
 import { sha256 } from './muyaComparison'
@@ -18,6 +18,8 @@ export interface Row {
   query: Query
   elapsed: number
   count: number
+  // Historical runs predate local matches and used 300 ms in both builds.
+  quickWaitMs?: number
 }
 
 function fixture(path: string, count: number): string[] {
@@ -32,7 +34,7 @@ function fixture(path: string, count: number): string[] {
   return names.sort()
 }
 
-async function run(page: Page, mode: Mode, query: Query, some: string[]) {
+async function run(page: Page, mode: Mode, query: Query, some: string[], quickWaitMs: number) {
   const quick = mode === 'quick'
   const field = page.locator(quick ? '.command-palette input.search:visible' : '.side-bar .search-input').first()
   const prefix = { limited: 'common', some: 'rare', none: 'unmatched', replaced: 'rare' }[query]
@@ -58,16 +60,17 @@ async function run(page: Page, mode: Mode, query: Query, some: string[]) {
         .filter(node => node.offsetWidth && node.offsetHeight)
         .map(node => node.textContent?.trim().split(/[\\/]/).at(-1) ?? '')
     ] as const
+    const empty = () => quick
+      ? !!document.querySelector<HTMLElement>('.command-palette .no-results')?.offsetHeight
+      : document.querySelector('.side-bar-search .search-message-section')?.textContent?.trim() === 'No results found.'
+    const ready = (items: string[]) => items.length === count && (count > 0 || empty())
     for (;;) {
       const items = names()
-      const empty = quick
-        ? !!document.querySelector<HTMLElement>('.command-palette .no-results')?.offsetHeight
-        : document.querySelector('.side-bar-search .search-message-section')?.textContent?.trim() === 'No results found.'
-      if (items.length === count && (count > 0 || empty)) {
+      if (ready(items)) {
         await frame()
         await frame()
         const current = names()
-        if (current.length === count) {
+        if (ready(current)) {
           return { elapsed: performance.now() - start, names: current }
         }
       }
@@ -77,7 +80,7 @@ async function run(page: Page, mode: Mode, query: Query, some: string[]) {
       await frame()
     }
   }, { quick, count })
-  if (quick) assert(result.elapsed >= 295, 'Missing quick search wait or stale results')
+  if (quick) assert(result.elapsed >= quickWaitMs - 5, 'Missing quick search wait or stale results')
   assert.equal(new Set(result.names).size, count)
   if (query === 'some' || query === 'replaced') assert.deepEqual(result.names.sort(), some)
   if (query === 'limited') assert(result.names.every(n => n.endsWith('-commonz.md')))
@@ -87,17 +90,22 @@ async function run(page: Page, mode: Mode, query: Query, some: string[]) {
     const names = await page.locator(selector).allTextContents()
     assert.deepEqual(names.map(n => n.trim().split(/[\\/]/).at(-1)).sort(), some)
   }
-  return { elapsed: result.elapsed, count }
+  return { elapsed: result.elapsed, count, ...(quick ? { quickWaitMs } : {}) }
 }
 
 async function main() {
   const args = process.argv.slice(2)
+  const waits = args.at(-1)?.startsWith('--quick-waits=') ? args.pop() : '--quick-waits=300,100'
+  assert(waits)
+  assert.match(waits, /^--quick-waits=(100|300),(100|300)$/)
+  const [beforeWait, afterWait] = waits.slice('--quick-waits='.length).split(',').map(Number)
   const baseline = args.at(-1) === '--tauri-baseline' ? 'baseline' : 'electron'
   if (baseline === 'baseline') args.pop()
+  if (baseline === 'electron') assert.equal(beforeWait, 300, 'The original Electron uses a 300 ms debounce')
   assert(args.length >= 3 && args.length <= 5)
   const [root, before, tauri, repeats = '10', size = '1000'] = args
   const outside = relative(resolve('../..'), root)
-  assert(isAbsolute(root) && (outside.startsWith('..') || isAbsolute(outside)))
+  assert(isAbsolute(root) && (outside.startsWith('..' + sep) || isAbsolute(outside)))
   assert(isAbsolute(before) && isAbsolute(tauri))
   assert(Number.isInteger(+repeats) && +repeats > 0 && Number.isInteger(+size) && +size >= 120)
   mkdirSync(root, { recursive: true })
@@ -148,7 +156,8 @@ async function main() {
             await page.locator('.side-bar .search-button').click()
           }
           for (const query of ['some', 'none', 'limited', 'replaced'] as const) {
-            const row = { round, edition, mode, query, ...await run(page, mode, query, some) }
+            const wait = edition === 'tauri' ? afterWait : beforeWait
+            const row = { round, edition, mode, query, ...await run(page, mode, query, some, wait) }
             rows.push(row)
             console.log(JSON.stringify(row))
             writeFileSync(join(directory, 'measurements.json'), JSON.stringify(rows, null, 2))

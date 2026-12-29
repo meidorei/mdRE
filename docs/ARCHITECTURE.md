@@ -181,6 +181,8 @@ Windows 端只在传输时压缩较大的检查点。[传输层](../packages/des
 
 ## 改动如何跨层传递
 
+**快速打开**　[命令面板](../packages/desktop/src/renderer/src/components/commandPalette/index.vue)管理输入框、选中项和当前搜索请求。[快速打开命令](../packages/desktop/src/renderer/src/commands/quickOpen.ts)立即筛选最近文件和已开标签，允许直接打开。仅当有可用工作区且输入非空时，停输 100 毫秒后才搜索目录。补齐结果时去重并按路径保留选中项。工作区查询由[搜索适配器](../packages/desktop/src/renderer/src/node/ripgrepSearcher.ts)按 `searchId` 区分，Windows 端[核对路径、发送匹配项并处理取消](../packages/desktop/src-tauri/src/ripgrep.rs)。换词使旧请求失效。按 Enter 时，若输入框内容已经改变，先发起新查询。按 Esc 关闭时解除面板与请求的关联，由命令取消等待或搜索。见[换词与重开验证](TESTING.md#快速打开的结果归属)。
+
 **新增 IPC**　先更新[通道类型](../packages/desktop/src/shared/types/ipc.ts)或[会话通道](../packages/desktop/src/shared/types/applicationState.ts)，再核对[共享接口](../packages/desktop/src/shared/host/bridge.ts)、[全局声明](../packages/desktop/src/types/global.d.ts)、调用方和宿主分发。TypeScript 类型不会自动校验 Rust 收到的参数。检查返回值、错误和事件订阅清理。Electron 侧对照 [preload](../packages/desktop/src/preload/index.ts) 和 [IPC 注册](../packages/desktop/src/main/ipc/index.ts)，保持 [窗口配置](../packages/desktop/src/main/config.ts) 中的 `contextIsolation: true`、`sandbox: true`、`nodeIntegration: false`。
 
 **调整偏好**　两版共用 [schema](../packages/desktop/src/shared/preferences/schema.json)、[内置偏好](../packages/desktop/static/preference.json)和[恢复默认值](../packages/desktop/src/shared/types/preferences.ts)。Windows 构建生成 `dist/tauri-ui/windows-defaults.json`，由 [settings.rs](../packages/desktop/src-tauri/src/settings.rs) 在编译时嵌入。修改默认值、主题或键位后，先重建前端再编译 Rust。对照 [Electron 偏好合并](../packages/desktop/src/main/preferences/preferenceFile.ts)，核对[设置搜索](../packages/desktop/src/renderer/src/prefComponents/registry.ts)、[分类](../packages/desktop/src/renderer/src/prefComponents/categories.ts)及本地化。桌面版和独立 Muya 的默认值可能不同。
