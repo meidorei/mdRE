@@ -74,6 +74,44 @@ test('quick open follows input without keyup when replacing and clearing a works
   }
 })
 
+test('quick open matches literal filename punctuation and a partial extension in the workspace', async() => {
+  const { app, page, filePath } = await launchWithMarkdown('# Current\n', {
+    windowLayout: { showSideBar: true },
+    preferences: { openFolderInNewWindow: false, openFilesInNewWindow: false }
+  })
+  try {
+    const root = path.dirname(filePath)
+    const directory = path.join(root, '记录')
+    fs.mkdirSync(directory)
+    for (const name of ['录音[01]', '录音0', '草稿{一,二}', '草稿一', '周报', '周报.m2']) {
+      fs.writeFileSync(path.join(directory, name + '.md'), '# ' + name + '\n', { flag: 'wx' })
+    }
+    await openProjectFolder(app, page, root, filePath)
+    await sendIpcToRenderer(app, 'mt::execute-command-by-id', 'file.quick-open')
+    const input = page.locator('.command-palette input.search')
+    const items = page.locator('.command-palette .command-item .title')
+    await input.fill('记录/录音[01].md')
+    await expect(items).toHaveCount(1)
+    await expect(items.first()).toContainText('录音[01].md')
+    await input.fill('草稿{一,二}')
+    await expect(items).toHaveCount(1)
+    await expect(items.first()).toContainText('草稿{一,二}.md')
+    await input.fill('周报.m')
+    await expect(items).toHaveCount(2)
+    await expect(items.filter({ hasText: '周报.md' })).toHaveCount(1)
+    await expect(items.filter({ hasText: '周报.m2.md' })).toHaveCount(1)
+    await input.fill('录音[')
+    await expect(items).toHaveCount(1)
+    await expect(items.first()).toContainText('录音[01].md')
+    await input.press('Enter')
+    await expect(input).toBeHidden()
+    await expect(page.locator('.editor-component')).toContainText('录音[01]')
+    await expectNoRendererErrors(app)
+  } finally {
+    await app.close()
+  }
+})
+
 test('quick open leaves arrows and the confirming Enter to the input method', async() => {
   const original = writeTempMarkdown('# Recent\n')
   const recent = path.join(path.dirname(original), 'note中文.md')

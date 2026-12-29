@@ -152,6 +152,38 @@ describe('QuickOpenCommand recent files', () => {
     expect(fileSearchMock).not.toHaveBeenCalled()
   })
 
+  it('treats brackets, braces and numeric quantifiers as filename characters', async() => {
+    const target = FOLDER + '/录音[01]{2}.md'
+    const command = makeCommand({ tabs: [target, FOLDER + '/录音0.md', FOLDER + '/录音[01]].md'] })
+    await command.run()
+    for (const query of ['录音[01]{2}.md', '{2}', '[01]{', '录*{2}.md']) {
+      expect(command.searchLocal(query).map(item => item.id), query).toEqual([target])
+    }
+    expect(command._getInclusions('录音[01]{2}.md')).toEqual(['*录音[[]01[]][{]2[}].md'])
+    expect(command._getInclusions('录音[')).toEqual(['*录音[[]*.md'])
+    expect(command._getInclusions('录*音')).toEqual(['*录*音*.md'])
+  })
+
+  it('matches either path separator in Windows recent files without changing the path', async() => {
+    Object.assign(window.path, { sep: '\\', basename: path.win32.basename })
+    const target = 'D:\\Notes\\录音[01].md'
+    recentDocuments = [{ pathname: target, isDirectory: false }]
+    const command = makeCommand({ tabs: ['D:\\Other\\录音[01].md'] })
+    await command.run()
+    for (const query of ['notes/录音[01]', 'Notes\\录音[01]']) {
+      expect(command.searchLocal(query).map(item => item.id), query).toEqual([target])
+    }
+  })
+
+  it('also matches a partially typed extension without losing filenames that contain it', () => {
+    const command = makeCommand()
+    expect(command._getInclusions('周报.m')).toEqual(['*周报.m*.md', '*周报.md'])
+    expect(command._getInclusions('周报.M')).toEqual(['*周报.M*.md', '*周报.Md'])
+    expect(command._getInclusions('周报.md')).toEqual(['*周报.md'])
+    expect(command._getInclusions('文件.夹/周报')).toEqual(['*文件.夹/周报*.md'])
+    expect(command._getInclusions('周报.xls')).toEqual(['*周报.xls*.md'])
+  })
+
   it('shows local matches immediately and starts only the last workspace query after 100 ms', async() => {
     vi.useFakeTimers()
     recentDocuments = [{ pathname: RECENT, isDirectory: false }]

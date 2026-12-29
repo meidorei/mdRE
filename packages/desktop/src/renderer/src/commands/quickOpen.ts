@@ -7,7 +7,7 @@ import notice from '@/services/notification'
 import { t } from '../i18n'
 import type { RecentDocument } from '@shared/types/ipc'
 
-const SPECIAL_CHARS = /[\[\]\\^$.\|\?\*\+\(\)\/]{1}/g // eslint-disable-line no-useless-escape
+const SPECIAL_CHARS = /[.*+?^${}()|[\]\\/]/g
 const PATH_SEPARATOR = /[\\/]/
 const WORKSPACE_SEARCH_DELAY_MS = 100
 
@@ -248,20 +248,25 @@ class QuickOpenCommand {
     new RegExp(
       query.replace(SPECIAL_CHARS, (p) => {
         if (p === '*') return '.*'
-        return p === '\\' ? '\\\\' : `\\${p}`
+        if (window.path.sep === '\\' && PATH_SEPARATOR.test(p)) return '[/\\\\]'
+        return `\\${p}`
       }),
       'i'
     )
 
   _getInclusions = (query: string): string[] => {
-    // NOTE: This will fail on `foo.m` because we search for `foo.m.md`.
-    if (window.fileUtils.hasMarkdownExtension(query)) {
-      return [`*${query}`]
-    }
+    // Both hosts normalize backslashes to slashes before passing globs to rg.
+    // Quote filename punctuation with character classes so [01] stays literal.
+    const pattern = '*' + query.replace(/[[\]{}]/g, '[$&]')
+    if (window.fileUtils.hasMarkdownExtension(query)) return [pattern]
 
+    // 'foo.m' can occur in the stem (foo.m2.md) or across the final dot (foo.md).
+    const dot = query.lastIndexOf('.')
+    const suffix = dot < 0 ? '' : query.slice(dot).toLowerCase()
     const inclusions: string[] = []
-    for (let i = 0; i < window.fileUtils.MARKDOWN_INCLUSIONS.length; ++i) {
-      inclusions[i] = `*${query}` + window.fileUtils.MARKDOWN_INCLUSIONS[i]
+    for (const glob of window.fileUtils.MARKDOWN_INCLUSIONS) {
+      inclusions.push(pattern + glob)
+      if (suffix && glob.startsWith('*' + suffix)) inclusions.push(pattern + glob.slice(suffix.length + 1))
     }
     return inclusions
   }
