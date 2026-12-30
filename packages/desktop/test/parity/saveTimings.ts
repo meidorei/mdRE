@@ -2,13 +2,15 @@
 // key dispatch, waiting for a clean tab, and the response to the driver.
 import { strict as assert } from 'node:assert'
 import type { Page } from 'playwright'
+import type { WindowCheckpointRequest } from '../../src/shared/types/applicationState'
 
 const observeSaving = (page: Page) => page.evaluateHandle(() => {
   const tab = document.querySelector('.tabs-container li.active.unsaved')
   if (!tab) throw new Error('Expected a dirty active tab')
   const ipc = window.electron.ipcRenderer
   const invoke = ipc.invoke
-  const checkpoints: { start: number; end?: number }[] = []
+  type Checkpoint = { start: number; end?: number; content?: string }
+  const checkpoints: Checkpoint[] = []
   const requests: number[] = []
   const receipts: number[] = []
   const frames: number[] = []
@@ -39,7 +41,9 @@ const observeSaving = (page: Page) => page.evaluateHandle(() => {
   ipc.invoke = new Proxy(invoke, {
     apply(target, receiver, args) {
       if (control !== undefined && args[0] === 'mt::state::checkpoint') {
-        const item: { start: number; end?: number } = { start: performance.now() }
+        const item: Checkpoint = { start: performance.now() }
+        const request = args[1] as WindowCheckpointRequest
+        item.content = request.dirtyContents.find(d => d.documentId === request.activeDocumentId)?.markdown
         checkpoints.push(item)
         const result: Promise<unknown> = Reflect.apply(target, receiver, args)
         // Preserve the original promise and the application's error handling.
@@ -65,8 +69,16 @@ const observeSaving = (page: Page) => page.evaluateHandle(() => {
     },
     finish(expected: string) {
       const checkpoint = checkpoints.filter(item => item.start <= requests[0]).at(-1)
+      // A previous automatic checkpoint may already have sent the last edit.
+      // Compare contents in the page and retain only the presence flag.
+      if (checkpoint?.content !== undefined && checkpoint.content !== expected) {
+        throw new Error('The checkpoint does not contain the expected active document')
+      }
       return {
-        control, checkpoint, requests, receipts, clean, polls, frames, timers, focused, visible,
+        control, requests, receipts, clean, polls, frames, timers, focused, visible,
+        checkpoint: checkpoint && {
+          start: checkpoint.start, end: checkpoint.end, activeContent: checkpoint.content !== undefined
+        },
         matches: markdown === expected
       }
     },
@@ -101,6 +113,7 @@ export const measureSave = async(page: Page, expected: string, trace: boolean) =
     }
     const saving = {
       controlAt: control,
+      activeContent: checkpoint.activeContent,
       toCheckpointMs: checkpoint.start - control,
       checkpointMs: checkpoint.end - checkpoint.start,
       toSaveMs: requests[0] - checkpoint.end,

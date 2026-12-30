@@ -58,7 +58,11 @@ const duration = (value: unknown, name: string) => {
 const savePhases = ['toCheckpointMs', 'checkpointMs', 'toSaveMs', 'receiptMs', 'domMs', 'detectMs'] as const
 const saveGaps = ['frameGapMs', 'timerGapMs', 'pollGapMs'] as const
 const saveFields = [...savePhases, ...saveGaps, 'pageMs'] as const
-type SaveProbe = Record<typeof saveFields[number], number> & { focused: boolean; visible: boolean }
+type SaveProbe = Record<typeof saveFields[number], number> & {
+  focused: boolean
+  visible: boolean
+  activeContent?: boolean
+}
 
 const checkSaving = (row: Row) => {
   const p = row.saving as SaveProbe
@@ -108,6 +112,10 @@ const measurements: Record<string, Record<string, Pair[]>> = {}
 const saveActivity = option === '--save'
   ? { before: { visible: 0, focused: 0 }, after: { visible: 0, focused: 0 } }
   : undefined
+// Older probes did not record whether the shortcut had to send the active
+// document. Never count an unobserved checkpoint as a metadata-only one.
+const contentCheckpoints: Record<string, { before: number; after: number }> | undefined =
+  saveActivity && (samples[0].saving as SaveProbe)?.activeContent !== undefined ? {} : undefined
 // Older --events files have phase timings only. Keep them readable, but
 // reject a partial set of focus, visibility or long-task observations.
 const activityCounts = () => ({ events: 0, visible: 0, focused: 0, withLongTask: 0, over100ms: 0, frameOver100ms: 0 })
@@ -189,6 +197,15 @@ for (let round = 0; round < rounds; round++) {
     if (saveActivity) {
       const b = checkSaving(before)
       const a = checkSaving(after)
+      if (contentCheckpoints) {
+        assert(typeof b.activeContent === 'boolean' && typeof a.activeContent === 'boolean',
+          'Missing checkpoint content flag')
+        const counts = contentCheckpoints[label] ??= { before: 0, after: 0 }
+        counts.before += Number(b.activeContent)
+        counts.after += Number(a.activeContent)
+      } else {
+        assert(!('activeContent' in b || 'activeContent' in a), 'Partial checkpoint observations')
+      }
       for (const key of saveFields) add(key, b[key], a[key])
       for (const key of ['visible', 'focused'] as const) {
         saveActivity.before[key] += Number(b[key])
@@ -240,4 +257,6 @@ for (let round = 0; round < rounds; round++) {
 
 const metrics = Object.fromEntries(Object.entries(measurements).map(([label, values]) =>
   [label, Object.fromEntries(Object.entries(values).map(([key, pairs]) => [key, compare(pairs)]))]))
-console.log(JSON.stringify({ scenario, option, hashes, rounds, initial, display, saved, activity, saveActivity, metrics }, null, 2))
+console.log(JSON.stringify({
+  scenario, option, hashes, rounds, initial, display, saved, activity, saveActivity, contentCheckpoints, metrics
+}, null, 2))
