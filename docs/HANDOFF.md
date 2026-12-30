@@ -1,12 +1,36 @@
 # Windows x64 重构交接
 
-**2026-12-30 · `codex/t` · 基于 `v0.24.0`（`0eb0238`）的工作区 · 长文档大纲、列表引文与快速打开**
+**2026-12-30 · `codex/t` · 基于 `v0.24.0`（`0eb0238`）· myRE 第三阶段已暂停**
 
-Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。初次接手先看[架构与数据流](ARCHITECTURE.md)。主线已经合入原生文档转换、签名更新和[长文档输入与引用解析](TESTING.md#长文档输入与引用解析)。本分支将列表项内的多个段落、显式引用及其后续正文、闭合围栏和 ATX 标题接入 Rust，无法确定边界时沿用完整解析器。项目按场景验收，未定义整体重构百分比。
+[暂停位置与恢复顺序](#暂停位置与恢复顺序) · [第三至第八阶段计划](REQUIREMENTS.md#myre-第三至第八阶段计划) · [本轮验证](#本轮验证)
+
+mdRE 是桌面应用，myRE（原名 Muya）是所见即所得编辑引擎。文档和示例使用新名称，代码仍使用 `packages/muya/`、`@muyajs/core`、`Muya` 类和 `muya-text`。
+
+Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、myRE 和 CodeMirror。初次接手先看[架构与数据流](ARCHITECTURE.md)。主线已经合入原生文档转换、签名更新和[长文档输入与引用解析](TESTING.md#长文档输入与引用解析)。本分支将列表项内的多个段落、显式引用及其后续正文、闭合围栏和 ATX 标题接入 Rust，无法确定边界时沿用完整解析器。项目按场景验收，未定义整体重构百分比。
 
 **进度**　当前[普通程序和两种本地包](TESTING.md#短章节版-windows-构建)已包含[长文档中的短章节](TESTING.md#长文档中的短章节)、[重名折叠修复](TESTING.md#折叠后改成重名标题)、[标题编辑优化](TESTING.md#修改标题时更新大纲)、[大纲折叠和方向键修复](TESTING.md#大纲折叠和方向键)、[大纲更新优化](TESTING.md#正文输入时更新大纲)、[列表项内引文后接正文](TESTING.md#列表项内引文后接正文)、[文件名匹配修复](TESTING.md#快速打开含括号的文件名)、[快速打开的粘贴与选词修复](TESTING.md#快速打开的粘贴与输入法选词)、[选区样式优化](TESTING.md#长文档选区颜色与样式计算)、[段落创建优化](TESTING.md#创建段落时复用空元素)和[图表预览修复](TESTING.md#切换文档时的图表预览)。[本轮验证](#本轮验证)还覆盖列表项内标题及围栏、引文、连续保存、快速打开与输入。[列表项分段版与原 Electron 的 10 轮对照](TESTING.md#列表项分段版与原-electron-对照)曾达到 16 项迁移性能目标。[选区样式版的 10 轮对照](TESTING.md#选区样式版与原-electron-对照)中 15 项达标。快速打开等待由 300 毫秒改为 100 毫秒，单独列出。两版 Tauri 均等待 100 毫秒，[轮换首个目录查询](TESTING.md#粘贴修复前后首个目录查询)后发现，列表更新后到帧回调完成仍有明显等待。
 
 Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[本机签名与 GitHub 复核流程](../packages/desktop/src-tauri/README.md#每次发版)，保留现有密钥。此前空公钥构建只检查并打开发行页，需手动升级一次。见[更新验收](TESTING.md#github-releases-更新)。本轮沿用版本号，本地构建未签名或发布。
+
+## 暂停位置与恢复顺序
+
+**开发已暂停。** 本轮性能诊断的代码基线为 `b8dec8c`。第一、第二阶段已接入 Rust 文本计算，当前事务、历史、选区和渲染仍由 TypeScript 管理。[myRE 第三至第八阶段计划](REQUIREMENTS.md#myre-第三至第八阶段计划)列出了后续分工和验收条件。第四至第八阶段尚未实施。
+
+**第三阶段的短章节对照已完成 1/12 组。** 每格独立跑 8 轮。常规组不加参数，其他各列每次只加一个参数。这里的分母只包含这两版程序的三种输入位置和四种测试方式。
+
+| 输入位置 | 常规 | `--open` | `--events` | `--save` |
+| --- | --- | --- | --- | --- |
+| `rename` 首个标题末尾 | [已归档](TESTING.md#短章节版与标题编辑版对照) | 中断，整组重跑 | 待测 | 待测 |
+| `outline` 首段末尾 | 待测 | 待测 | 待测 | 待测 |
+| `middle` 文中指定段落末尾 | 待测 | 待测 | 待测 | 待测 |
+
+恢复开发后按以下顺序继续。
+
+1. 先做[接手检查](#接手检查)。对照程序固定为标题编辑版 `5a765f60` 和短章节版 `ec906717`，按此顺序传入。两个版本号相同，按 SHA-256 核对。构建时已有的界面改动和本地测试产物不会随 Git 提交完整重现。若更换程序，另建一组记录。
+2. 从 [`8 rename --open`](TESTING.md#短章节版与标题编辑版对照) 的第 1 轮重新开始。完成本行剩余三组，再测 `outline`、`middle` 各四组。逐组校验、归档，保留原始记录。全部完成后应有 192 个窗口、768 份保存样本和 14,976 次输入，按文档和段号独立核对落点及保存字节。
+3. **多段粘贴只做过代码走查。** [`insertStatesAfter`](../packages/muya/src/clipboard/paste.ts) 逐块插入，[父块](../packages/muya/src/block/base/parent.ts)逐项提交操作，[事务队列](../packages/muya/src/editor/transactions/index.ts)将它们合并。尚未测定主要开销或修改实现。先用相同文档、选区和粘贴内容复测，保留[段中粘贴与撤销回归](TESTING.md#大纲和粘贴的宿主测试)，再判断是否批量插入。
+
+[其他验证建议](#下一项建议)中的同宿主综合对照和真实设备检查另计。每阶段更新验收记录与交接，分开提交。
 
 ## 接手检查
 
@@ -14,8 +38,8 @@ Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[�
 | --------- | ------------------------------------------- | -------------------------------------------------------------- |
 | `9fd0558` | Electron 版的代码基线                       | [原版与当前 Tauri 的综合对照](TESTING.md#修复版与原版综合对照) |
 | `f56d956` | Windows x64 的 Tauri 宿主、前端适配与测试   | [首次交付](TESTING.md#windows-验收快照)                        |
-| `65369d1` | Muya 第一阶段，含编辑与草稿恢复的序列化优化 | [同一宿主下的迁移验收](TESTING.md#muya-rust-对照)              |
-| `674d6ce` | Muya 第二阶段、文档重开与窗口恢复修复       | [第二阶段修复复核](TESTING.md#第二阶段修复复核)                |
+| `65369d1` | myRE 第一阶段，含编辑与草稿恢复的序列化优化 | [同一宿主下的迁移验收](TESTING.md#myre-rust-对照)              |
+| `674d6ce` | myRE 第二阶段、文档重开与窗口恢复修复       | [第二阶段修复复核](TESTING.md#第二阶段修复复核)                |
 | `ab09602` | 列表缩进、长文档切换与局部重绘              | [编辑延迟与长文档](TESTING.md#编辑延迟与长文档)                |
 | `82519b1` | 主线的 Windows 原生导入、导出及文档审阅    | [Windows 文档转换](TESTING.md#windows-文档转换)                 |
 | `935b6ce` | 更新功能、长文档输入、启动与引用解析       | [长文档输入与引用解析](TESTING.md#长文档输入与引用解析)         |
@@ -65,6 +89,7 @@ Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[�
 | `98dcf4e` | 在普通版设置窗口核对内置转换 | [转换菜单及旧版对照](TESTING.md#内置转换与旧版对照) |
 | `d92c5fc` | 测试程序启动前按需等待系统提交内存余量 | [对照环境](../packages/desktop/src-tauri/README.md) |
 | `b26ff2c` | 核对重复输入和保存，单独追踪首字符的编译 | [首次输入与脚本编译](TESTING.md#短章节版的首次输入与脚本编译) |
+| `b8dec8c` | 分开核对输入、连续保存和图形线程等待 | [帧间隔与垂直同步查询](TESTING.md#帧间隔与垂直同步查询) |
 
 本轮从 `0eb0238` 继续，重构分阶段提交到 `codex/t`。工作区另有未提交的文档、样式与偏好设置相关修改。继续开发前先核对提交、工作区和未跟踪文件。列表项内引用的对照程序为上一轮的 `dist/muya-rust-paragraphs-win-x64/mdRE-Tauri-win-x64/mdre.exe`（`1fce0606`）。正式版 `dist/releases/v0.24.0/`（`0e266d18`）与 `dist/update-validation/`（`f2591382`）用于复核历史数据。
 
@@ -76,7 +101,7 @@ git diff --stat v0.24.0 --
 git ls-files --others --exclude-standard -- packages/desktop packages/muya
 ```
 
-- 先读[项目约定](../AGENTS.md)，涉及引擎再读 [Muya 约定](../packages/muya/AGENTS.md)。核对 [Cargo.lock](../packages/desktop/src-tauri/Cargo.lock)、[构建脚本](../packages/desktop/src-tauri/scripts/windows.mjs)、[前端入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)及[对照用例](../packages/desktop/test/parity/)。
+- 先读[项目约定](../AGENTS.md)，涉及引擎再读 [myRE 约定](../packages/muya/AGENTS.md)。核对 [Cargo.lock](../packages/desktop/src-tauri/Cargo.lock)、[构建脚本](../packages/desktop/src-tauri/scripts/windows.mjs)、[前端入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)及[对照用例](../packages/desktop/test/parity/)。
 - [短章节版](TESTING.md#短章节版-windows-构建)在 `dist/muya-rust-short-chapters-win-x64/`。普通程序、便携包和安装包的 SHA-256 前缀分别为 `ec906717`、`70555af1`、`873f7009`。含构建时已有的界面修改，测试请用 `--user-data-dir` 指向仓库外专用资料目录，只编辑文档副本。
 - [标题编辑版](TESTING.md#标题编辑版-windows-构建)在 `dist/muya-rust-outline-rows-win-x64/`。普通程序、便携包和安装包的 SHA-256 前缀分别为 `5a765f60`、`74aece9b`、`bb4133ae`。用于对照改名、首段和文中输入。
 - [大纲文本版](TESTING.md#大纲文本版-windows-构建)在 `dist/muya-rust-outline-text-win-x64/`（`cbf3d370`），用于对照大纲折叠、方向键和标题密集文档。
@@ -103,12 +128,12 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 
 - **Rust 宿主**已接入窗口、文件读写、会话恢复、资料迁移、目录监听、搜索、菜单、拼写、剪贴板和导出。保留 rg 和离线词典。Windows 版通过 [mdre-convert](../packages/convert/README.md) 处理 9 个导出目标和 14 种导入扩展名，运行及打包均无需 Pandoc。迁移后两版分别保存设置和草稿，用户文件仍可能共用。
 - **文档转换**　普通导入和拖放生成定稿。“导入并保留修订和批注…”仅接受通过文件选择器选中的 DOCX 和 ODT，草稿会含删改原文及署名。两种模式共享同一套格式偏好。分节、浮动图表、旋转图组、字符格式修订、嵌套增删和 LaTeX 宏变更请按[转换验证](TESTING.md#windows-文档转换)回读，保留原件。开发对照可通过 `MARKTEXT_PANDOC` 使用外部参考程序。
-- **原前端**继续使用 Vue、Pinia、Muya 和 CodeMirror。编辑器保留 DOM、选区、事务、历史和 `flush()`。宿主中的 `markdown.rs` 负责文件编码与换行。
-- **编辑与显示**　[Muya](../packages/muya/src/editor/index.ts) 批量挂载块，复用已校验的普通段落、未激活的简单 ATX 标题和行内解析结果。替换整篇内容时校验文档代次，防止旧文档的拖拽、菜单、异步粘贴或图片回调写入新内容。延迟粘贴还会核对选区和目标文字。整篇重建时断开已卸载顶级块的前后连接，避免原生编辑记录保留整个文档。常规输入仍经事务更新选区和历史。
+- **原前端**继续使用 Vue、Pinia、myRE 和 CodeMirror。编辑器保留 DOM、选区、事务、历史和 `flush()`。宿主中的 `markdown.rs` 负责文件编码与换行。
+- **编辑与显示**　[myRE](../packages/muya/src/editor/index.ts) 批量挂载块，复用已校验的普通段落、未激活的简单 ATX 标题和行内解析结果。替换整篇内容时校验文档代次，防止旧文档的拖拽、菜单、异步粘贴或图片回调写入新内容。延迟粘贴还会核对选区和目标文字。整篇重建时断开已卸载顶级块的前后连接，避免原生编辑记录保留整个文档。常规输入仍经事务更新选区和历史。
 - **源码与会话**　[长源码](../packages/desktop/src/renderer/src/codeMirror/sourceViewport.ts)按可见范围渲染，保留外层滚动条。恢复记录增加可选的行号及行内像素偏移，旧记录仍按原滚动位置恢复。[检查点](../packages/desktop/src/renderer/src/store/checkpoint.ts)复用未变化的正文摘要，并校验标签、版本和保存格式。保留额外末尾换行的源码先恢复历史再设置光标。切标签前同步尚未派发滚动事件的位置。外部变更先与当前正文和格式比较，避免覆盖未保存的改动。已接受的磁盘摘要仅确认当次更新，文件恢复到相同字节仍按新的外部变更处理。窗口等待关闭时，暂缓仅记录光标移动的定时请求，让取消关闭后的新编辑能及时写入草稿。
 - **列表处理**　Rust 在原文 UTF-16 坐标上处理 Tab 缩进、空标记的首行续写、子项前空白与段落中断。[索引对照](../packages/muya/test/rust/blockBoundaries.spec.ts)验证全文、分段和万段文档。[写回](../packages/muya/src/state/stateToMarkdown.ts)保留字面复选框、缩进不足的续行和代码空白，避免同级列表合并或变成代码块。脚注中按四个空格保留续行，引用列表省略前缀时保留原正文列。歧义缩进或无效索引仍触发整篇回退。
-- **Muya 的 Rust 计算**已进入 Windows 正常编辑路径。[muya-text](../packages/muya/rust/src/lib.rs)供宿主和当前 WebView 复用。Rust 扫描常用块、嵌套列表、空列表项、相邻列表、带续行的任务项、含标题和列表的引用、表格与部分可选语法，标记行内纯文本并配对反引号，计算字数和已保存状态标识。复杂语法保留完整的 TypeScript 回退，详见[调用边界](ARCHITECTURE.md#muya-的-rust-计算)。修改 Rust 库后需要同时重建 Tauri 前端和宿主，按[对照检查](../packages/desktop/src-tauri/README.md#muya-对照检查)检查实际模块。
-- **序列化优化**　[Muya 序列化](../packages/muya/src/state/stateToMarkdown.ts)直接拼接顶层简单文本块，跳过无缩进代码、公式和图表的逐行拆分。正文可能提前关闭围栏时，由 [Rust](../packages/muya/rust/src/fence.rs) 计算安全长度，保留原有标记优先级。[Rust 草稿序列化](../packages/desktop/src-tauri/src/documents.rs)直接借用正文，保持原有恢复记录的字节格式。两项改动都没有改变编辑事务或新增跨进程调用。
+- **myRE 的 Rust 计算**已进入 Windows 正常编辑路径。[muya-text](../packages/muya/rust/src/lib.rs)供宿主和当前 WebView 复用。Rust 扫描常用块、嵌套列表、空列表项、相邻列表、带续行的任务项、含标题和列表的引用、表格与部分可选语法，标记行内纯文本并配对反引号，计算字数和已保存状态标识。复杂语法保留完整的 TypeScript 回退，详见[调用边界](ARCHITECTURE.md#myre-的-rust-计算)。修改 Rust 库后需要同时重建 Tauri 前端和宿主，按[对照检查](../packages/desktop/src-tauri/README.md#myre-对照检查)检查实际模块。
+- **序列化优化**　[myRE 序列化](../packages/muya/src/state/stateToMarkdown.ts)直接拼接顶层简单文本块，跳过无缩进代码、公式和图表的逐行拆分。正文可能提前关闭围栏时，由 [Rust](../packages/muya/rust/src/fence.rs) 计算安全长度，保留原有标记优先级。[Rust 草稿序列化](../packages/desktop/src-tauri/src/documents.rs)直接借用正文，保持原有恢复记录的字节格式。两项改动都没有改变编辑事务或新增跨进程调用。
 - **文档完整性**　[解析与重开](TESTING.md#解析异常与重开)覆盖 560,591 组输入与选项。之前的 113 次解析异常及 39,213 组重开不稳定问题已修复。另有 11 组在导出时自动加长代码围栏以保护正文，正文、语言及再次导出均一致。新增窗口在显示后核对实际前台窗口，修复[上次窗口恢复错位](TESTING.md#兼容性与测试环境)。Windows 大文档检查点按条件使用 gzip，并保留原有恢复、冲突与保存检查。
 - **历史对照范围**　在精确 100% 和 150% 下，第二阶段修复前后 Tauri 的 84 对页面布局、焦点和选区采样一致，整窗 PNG 全部逐字节相同。与原 Electron 对照，82 对采样一致，150% 下首次切入源码的两对相差约 3 个 CSS 像素，84 对均有像素差异。[页面对照](TESTING.md#修复版页面对照)保留不同缩放与重复绘制的记录。真实输入法候选、系统剪贴板、安装升级与多屏重连仍未覆盖。
 
@@ -153,7 +178,7 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 
 ## 长文档阶段的性能对照
 
-[长文档阶段与列表阶段对照](TESTING.md#实际按键与源码切换)使用同一台 Windows 电脑上的两版 Tauri 发布程序，系统缩放为 150%，Muya 按键和模式对照的目标像素比为 1，耗时单位为毫秒。除另行标注外，以下均使用万段普通正文。负数表示耗时降低。
+[长文档阶段与列表阶段对照](TESTING.md#实际按键与源码切换)使用同一台 Windows 电脑上的两版 Tauri 发布程序，系统缩放为 150%，myRE 按键和模式对照的目标像素比为 1，耗时单位为毫秒。除另行标注外，以下均使用万段普通正文。负数表示耗时降低。
 
 | 操作                  | 配对数 | 统计量 | 列表阶段 | 上一轮 |     变化 |
 | --------------------- | -----: | -----: | -------: | -----: | -------: |
@@ -206,6 +231,7 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 | 需要确认                   | 入口                                                                                  |
 | -------------------------- | ------------------------------------------------------------------------------------- |
 | 目标、范围及不可改变的行为 | [需求规格](REQUIREMENTS.md)                                                           |
+| myRE 后续工作及各阶段验收 | [第三至第八阶段计划](REQUIREMENTS.md#myre-第三至第八阶段计划) · [恢复顺序](#暂停位置与恢复顺序) |
 | 模块归属、接口、保存与恢复 | [架构与数据流](ARCHITECTURE.md) · [按现象定位](ARCHITECTURE.md#从现象定位入口)   |
 | 命令、工具、调试及打包     | [开发指南](DEVELOPMENT.md) · [Rust 构建说明](../packages/desktop/src-tauri/README.md) |
 | 需求对应的用例、性能与风险 | [测试与验收](TESTING.md)                                                              |

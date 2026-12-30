@@ -1,8 +1,8 @@
-<p align="center"><img src="./docs/logo.jpg" alt="muya" height="150"></p>
+# myRE
 
-# Muya
+myRE (formerly Muya) is the Markdown editing engine used by [mdRE](../../README.md). It grew out of [MarkText](https://github.com/marktext/marktext). The engine owns editing, history, selection, Markdown conversion and editor UI plugins. The desktop host owns files, windows, application commands and preferences.
 
-`@muyajs/core` is the TypeScript Markdown editor used by [mdRE](../../README.md). It grew out of [MarkText](https://github.com/marktext/marktext). The engine owns document editing, history, selection, Markdown conversion and editor UI plugins. The desktop host owns files, windows, application commands and preferences.
+The package name `@muyajs/core`, the `Muya` class and the `packages/muya/` directory stay the same. The Windows build runs selected [Rust text operations](#rust-text-operations-in-the-windows-host) through WebAssembly. See the [myRE roadmap](../../docs/REQUIREMENTS.md#myre-第三至第八阶段计划) for the remaining work.
 
 [Quick start](#quick-start) · [API at a glance](#api-at-a-glance) · [Architecture](#architecture) · [Development](#development) · [Package conventions](AGENTS.md)
 
@@ -39,7 +39,7 @@ if (!mount)
     throw new Error('Missing editor mount');
 
 const muya = new Muya(mount, {
-    markdown: '# Hello, Muya',
+    markdown: '# Hello, myRE',
     codeBlockLineNumbers: true,
     locale: zhCN,
 });
@@ -59,7 +59,7 @@ The workspace entry imports the editor CSS. The constructor replaces the origina
 ## Pasted link titles
 
 Normal paste can turn a bare HTTP(S) URL into a link labeled with the page title.
-Muya fetches and parses the HTML, decodes title entities, and falls back to the
+myRE fetches and parses the HTML, decodes title entities, and falls back to the
 URL if fetching fails or takes longer than 1.5 seconds. Plain-text paste skips
 this lookup.
 
@@ -75,12 +75,12 @@ const options = {
 
 The hook returns the HTML body, or an empty string for unsuccessful/non-HTML
 responses. It should enforce its own request timeout and response size limit.
-Muya's timeout stops waiting while a host request may still be running. See the mdRE
+The myRE timeout stops waiting while a host request may still be running. See the mdRE
 [preload bridge](../desktop/src/preload/index.ts) and [main-process handler](../desktop/src/main/ipc/linkHtml.ts).
 
 ## API at a glance
 
-The [Muya class](src/muya.ts) exposes the following methods.
+The [`Muya` class](src/muya.ts) exposes the following methods.
 
 | Method | Purpose |
 | --- | --- |
@@ -154,7 +154,7 @@ Table edits share [editRowOrColumn](src/ui/tableRowColumMenu/edit.ts) between th
 ## Architecture
 
 ```
-Muya
+myRE
 ├── EventCenter        custom pub/sub for editor-internal + user events
 ├── Editor             owns runtime modules and routes DOM events
 │   ├── JSONState      committed ot-json1 document, source of truth
@@ -199,7 +199,7 @@ The [local Rust library](rust/src/lib.rs) shares UTF-16 word counts between the 
 - [List boundaries](test/rust/blockBoundaries.spec.ts) use four-column tab stops for structural indentation and UTF-16 offsets for source ranges. A checkbox adds no indentation. A bare marker keeps its span when the first text is on the next line. The [list decoder](src/state/containerSpans.ts) keeps paragraphs in source order, including text that resumes in the parent item after a nested list. Blank lines between blocks can loosen the enclosing list. A nonempty bullet or literal `1.` or `1)` followed by a space can interrupt a paragraph. Ambiguous Setext underlines, possible indented code and tabs outside list indentation use the full lexer.
 - A list item can begin with a quote or introduce one after a paragraph. Each additional line of the quote repeats `> ` at the item's content column. A blank line followed by plain text at that column starts another paragraph in the item. The [decoder](src/state/containerSpans.ts) checks the markers, outer quote prefix, blank lines and indentation before building the tree. Ambiguous unmarked continuations use the full lexer.
 - [Validation](src/state/blockSpans.ts) checks the complete index before returning editor states. [Footnote reconstruction](src/state/footnoteSpans.ts) preserves labels, empty definitions and paragraph boundaries. Single-line definitions with matching single or double quotes around the title stay raw paragraphs. A leading emoji shortcode remains inline text. A table alignment row such as `:---:` cannot start a shortcode. Ambiguous continuations, nested footnote blocks, invalid spans and excessive nesting send the whole document to the existing lexer.
-- For long documents the [block lexer](src/utils/marked/lexBlock.ts) reuses the next interruption point for shrinking suffixes of one input. A nested lexer call gets its own search state. Muya parses inline content independently, so the block-only path retains just the two pending entries Marked needs to merge adjacent text. HTML and clipboard paths still require the complete queue.
+- For long documents the [block lexer](src/utils/marked/lexBlock.ts) reuses the next interruption point for shrinking suffixes of one input. A nested lexer call gets its own search state. myRE parses inline content independently, so the block-only path retains just the two pending entries Marked needs to merge adjacent text. HTML and clipboard paths still require the complete queue.
 - [Inline scanning](rust/src/inline.rs) identifies literal runs after the block prefix and pairs backtick runs by width. The [code span reader](src/inline/parser/codeSpan.ts) limits matches to the active child window. Existing token constructors preserve raw syntax, parents, ranges and whitespace. The original lexer handles delimiter precedence, nested content and ambiguous autolinks.
 - [Markdown export](src/state/stateToMarkdown.ts) joins simple top-level text blocks directly. When a code block contains a potential closing marker, [Rust](rust/src/fence.rs) computes a safe fence width using JavaScript whitespace rules. The writer keeps the original marker preference and minimum length. The writer tracks the active list and its direct siblings when choosing indentation and blank lines. Pass the same `frontMatter` and `fancyLists` options on both sides of a round trip.
 - [Text analysis](src/utils/text.ts) computes counts and the save identity together. Only trailing CR and LF are insignificant for the identity. Counts include the full original string.
@@ -246,7 +246,7 @@ Run from the mdRE workspace root. Root `dev`, `build` and `test` target the desk
 | --- | --- |
 | `pnpm -C packages/muya test` | Co-located unit tests under `src/**/__tests__/` |
 | `pnpm -C packages/muya test:spec` | CommonMark, GFM, the comparison harness and round trips |
-| `pnpm -C packages/muya test:rust` | [Build the Windows UI first](../desktop/src-tauri/README.md#muya-对照检查). Exercise the actual module, differential fixtures and existing conformance suites. Set `MARKTEXT_PANDOC` to an existing Pandoc executable for external list comparisons. An invalid explicit path fails the suite. |
+| `pnpm -C packages/muya test:rust` | [Build the Windows UI first](../desktop/src-tauri/README.md#myre-对照检查). Exercise the actual module, differential fixtures and existing conformance suites. Set `MARKTEXT_PANDOC` to an existing Pandoc executable for external list comparisons. An invalid explicit path fails the suite. |
 | `pnpm -C packages/muya test:inline-spec` | Live inline lexer against an independent baseline |
 | `pnpm -C packages/muya test:inline-spec:types` | Inline harness types |
 | `pnpm -C packages/muya lint` | ESLint over `src` and `test` |
@@ -255,7 +255,7 @@ Run from the mdRE workspace root. Root `dev`, `build` and `test` target the desk
 | `pnpm -C packages/muya check-circular` | Madge from the public entry point |
 | `pnpm -C packages/muya/e2e e2e:chromium` | Browser tests on the standalone host |
 
-For desktop integration, see the [architecture guide](../../docs/ARCHITECTURE.md) and [verification guide](../../docs/DEVELOPMENT.md#按改动验证). The root ESLint and Prettier configurations exclude Muya.
+For desktop integration, see the [architecture guide](../../docs/ARCHITECTURE.md) and [verification guide](../../docs/DEVELOPMENT.md#按改动验证). The root ESLint and Prettier configurations exclude myRE.
 
 ## Build
 
@@ -269,7 +269,7 @@ The development `exports` map resolves to `src/index.ts`. `publishConfig.exports
 
 **Which version identifies the engine?**
 
-Use the version in [Muya’s manifest](package.json). The [desktop manifest](../desktop/package.json) has its own version.
+Use the version in [the myRE manifest](package.json). The [desktop manifest](../desktop/package.json) has its own version.
 
 **Why did a spec test fail after a parser fix?**
 

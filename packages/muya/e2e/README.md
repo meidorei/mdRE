@@ -1,4 +1,4 @@
-# Muya browser tests
+# myRE browser tests
 
 The `muya-e2e` workspace uses Playwright to exercise the real contenteditable surface, selection, keyboard input, floating tools, diagrams and exports. For operating-system menus, source mode or file recovery, use the [desktop E2E tests](../../../docs/DEVELOPMENT.md#按改动验证).
 

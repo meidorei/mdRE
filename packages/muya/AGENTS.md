@@ -1,6 +1,6 @@
-# Muya engine conventions
+# myRE engine conventions
 
-`@muyajs/core` is the editor engine in the mdRE workspace. The root ESLint config excludes this package. Use its own [ESLint](eslint.config.mjs), Stylelint and TypeScript settings. Use four spaces and semicolons in Muya. Read the relevant [API](README.md#api-at-a-glance) and [architecture](README.md#architecture) sections as needed. Keep desktop integration and application policy in the host.
+`@muyajs/core` is the editor engine in the mdRE workspace. The root ESLint config excludes this package. Use its own [ESLint](eslint.config.mjs), Stylelint and TypeScript settings. Use four spaces and semicolons in myRE. Read the relevant [API](README.md#api-at-a-glance) and [architecture](README.md#architecture) sections as needed. Keep desktop integration and application policy in the host.
 
 ## Editing contracts
 

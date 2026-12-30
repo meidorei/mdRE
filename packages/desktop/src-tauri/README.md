@@ -1,6 +1,6 @@
 # mdRE 的 Windows x64 桌面版
 
-本目录实现 Tauri 2 和 Rust 桌面宿主。应用仍使用 `packages/desktop/src/renderer` 的 Vue 页面、Pinia、Muya 和 CodeMirror。Electron 入口保留用于对照和回退。Windows 版的日常运行需要 WebView2 Runtime，不需要 Node、Rust、Electron 或 Pandoc。文档转换由 [mdre-convert](../../convert/README.md) 在进程内完成。
+本目录实现 Tauri 2 和 Rust 桌面宿主。应用仍使用 `packages/desktop/src/renderer` 的 Vue 页面、Pinia、myRE 和 CodeMirror。Electron 入口保留用于对照和回退。Windows 版的日常运行需要 WebView2 Runtime，不需要 Node、Rust、Electron 或 Pandoc。文档转换由 [mdre-convert](../../convert/README.md) 在进程内完成。
 
 [分支交接](../../../docs/HANDOFF.md) · [接口契约](../../../docs/ARCHITECTURE.md#桌面接口与会话协议) · [验收标准](../../../docs/TESTING.md) · [构建](#构建) · [离线检查](#离线检查) · [发布程序验证](#发布程序验证) · [调试程序与桌面用例](#调试程序与桌面用例) · [性能对照](#重复性能对照)
 
@@ -85,11 +85,13 @@ node packages/desktop/src-tauri/scripts/windows.mjs --no-installer --no-zip
 - `--stage-only` 仅在已完成同一版源码和前端的发布构建后使用。分发包从专用临时目录生成，不包含便携资料或用户新增文件。若旧运行目录已有 `resources/pandoc`，构建会停止，避免混入旧文件。请先保留旧目录和用户资料，再选择干净的输出目录。
 - `--no-ui` 仅在前端已构建且未改动时使用。修改 `packages/muya/rust` 也要重建前端。构建时不应设置测试用的 `TAURI_CONFIG`。
 
-### Muya WebAssembly
+<a id="muya-webassembly"></a>
+
+### myRE WebAssembly
 
 [muya.ts](scripts/muya.ts) 使用 `MDRE_TAURI_TOOLS` 下的 Rust 1.100.1、`rust-lld` 和 `rust/lib/rustlib/wasm32-unknown-unknown/lib`。`rustc` 直接生成 `<MDRE_TAURI_TARGET>/muya-text/muya_text.wasm`，默认在仓库的 `temp/tauri-tools/target/` 下。构建检查模块没有外部导入，再由 [Vite](../tauri.vite.config.ts) 嵌入 Tauri 应用。页面仅在包含该模块时为 `script-src` 添加 `'wasm-unsafe-eval'`。运行时无需安装工具、获取网络资源或单独复制 WASM 文件。
 
-缺少目标库时保留 TypeScript 功能并打印警告。已有目标编译失败时应检查错误。该流程不会安装组件。原生编译只新增工作区内的 [muya-text](../../muya/rust/Cargo.toml) 路径依赖。功能范围见[Muya 的 Rust 计算](../../../docs/ARCHITECTURE.md#muya-的-rust-计算)。
+缺少目标库时保留 TypeScript 功能并打印警告。已有目标编译失败时应检查错误。该流程不会安装组件。原生编译只新增工作区内的 [muya-text](../../muya/rust/Cargo.toml) 路径依赖。功能范围见[myRE 的 Rust 计算](../../../docs/ARCHITECTURE.md#myre-的-rust-计算)。
 
 ## 实现与验证入口
 
@@ -140,7 +142,9 @@ cargo.exe clippy --locked --offline --all-targets -- -D warnings
 
 [桌面转换测试](../test/parity/nativeConversion.ts)使用 `parity-tests` 调试程序，覆盖两种编辑模式、全部目标、导入新草稿、取消和缺图错误。详见[转换验证](../../convert/README.md#验证)。
 
-### Muya 对照检查
+<a id="muya-对照检查"></a>
+
+### myRE 对照检查
 
 从仓库根目录执行，先用同一版源码生成模块再测试。默认路径下不需要设置 `MUYA_TEST_WASM`。使用其他编译目录时，对当前进程设置该变量为本次构建的 `muya_text.wasm` 绝对路径。
 
@@ -158,8 +162,8 @@ pnpm -C packages/muya test:rust
 
 - `node node_modules/tsx/dist/cli.mjs test/parity/muya.ts $results $windows` 在三个独立资料目录中打开同一内容，分别检查正常执行、模块加载被拒和编辑中模拟的运行时异常。最后一组还要确认同一窗口能继续编辑并停用出错的实例。核对块及行内解析、反引号配对、字数、撤销回已保存状态、重做与保存字节。随后打开含任务、嵌套列表、引用和表格的文档，再打开含续行、引用内标题、提示、相邻脚注、相对路径定义和代码围栏的文档。核对布局、编辑、撤销与保存。修改源码后立即切回所见即所得，保存并关闭标签，再重开文件核对内容。另对带空项、子项之间有空行、相邻列表切换标记的文档核对列表位置、子项编辑、撤销、重做和保存重开。在 LF 和带 BOM 的 CRLF 文件中，检查引文后对齐的正文能独立编辑，切换源码后引文和磁盘字节保持一致。用内存中的 `DataTransfer` 粘贴 GitHub 提示块，关闭并重新打开提示块渲染，逐步核对编辑器内容、未保存标记和磁盘原件，再保存重开。确认正常加载时确实调用了 Rust 解析器和 `fence_width`。探针只注入本次测试窗口。
 - 当前版本的三个运行模式还验证扩展列表与字面量 `>>>`、脚注后独立代码块、任务表格取消勾选与重开、JavaScript 与 Rust 代码高亮，以及包含中文和表情的大文档。正常启动时还检查 `modulepreload` 没有重复地址。校验磁盘原件、检查点正文、恢复摘要及最后一次输入后立即保存的文件内容，检查成功通知仅到达一次。这些新增场景不运行在无法解析相应输入的旧版上。
-- 对照 [Muya 的扩展列表用例](../../muya/src/state/__tests__/fancyLists.spec.ts)时，可在测试子进程里将 `MARKTEXT_PANDOC` 设为已有参考程序的绝对路径。未指定时查找已有的 `pandoc`，显式路径无效会报错。
-- 命令末尾可依次追加两份旧程序的绝对路径。第四组用迁移 Muya 前的 Tauri 程序，第五组用已经包含第一阶段 WebAssembly 的程序。运行五组对照时使用 `node node_modules/tsx/dist/cli.mjs test/parity/muya.ts $results $windows $preWasm $phaseOne`。保留各版的配套资源，避免不同程序共用同一套文件。
+- 对照 [myRE 的扩展列表用例](../../muya/src/state/__tests__/fancyLists.spec.ts)时，可在测试子进程里将 `MARKTEXT_PANDOC` 设为已有参考程序的绝对路径。未指定时查找已有的 `pandoc`，显式路径无效会报错。
+- 命令末尾可依次追加两份旧程序的绝对路径。第四组用迁移 myRE 前的 Tauri 程序，第五组用已经包含第一阶段 WebAssembly 的程序。运行五组对照时使用 `node node_modules/tsx/dist/cli.mjs test/parity/muya.ts $results $windows $preWasm $phaseOne`。保留各版的配套资源，避免不同程序共用同一套文件。
 - `node node_modules/tsx/dist/cli.mjs test/parity/muyaBench.ts $results $reference $windows 10` 交替启动两个 Tauri 版本。`$reference` 为改动前程序的绝对路径，参见[交接中的对照程序](../../../docs/HANDOFF.md#接手检查)。每轮每版分别打开千段和万段文档，然后将两份文档各自中间的一个段落换成带续行的列表项再测。每份文档逐字输入并按 `Ctrl+S`，检查未保存状态、回读内容以及同类样本的文件摘要。先记录原始窗口的 `initial`，再为两版固定 `1200 × 800`、100% 的测量视口，逐个文档复核尺寸。原始 `measurements.json` 包含程序摘要、两组视口、逐字分类、插入和两帧等待耗时、打开与保存时间。单独运行，避免同机并发压测。
 - `node node_modules/tsx/dist/cli.mjs test/parity/muyaBench.ts $results $reference $windows 8 lists` 单独测量万段文档中的空项、子项之间的空行、制表符分隔行和相邻列表。每两轮将第一份文档轮换到末尾，八轮覆盖每种文档位置和两个程序的启动先后顺序。核对文档中的段落数、列表项数、编辑后文本及文件字节。制表符分隔行按现有写入规则保存为空行。
 - `node node_modules/tsx/dist/cli.mjs test/parity/muyaGroups.ts $results $ungrouped $windows` 比较 1,200 段文档在两个版本及新版自定义 CSS 下的布局、跨段选区、两级全选、复制、专注模式、分段与保存重开。另用 12 章、2,112 个顶层块对照 7、8、9 和 15 段的分组边界，检查短段落编辑、撤销重做、选到文末、章节折叠与切换标签后的布局。这里的 `$ungrouped` 必须指向尚未引入段落分组的程序，例如[原始对照](../../../docs/TESTING.md#跨段编辑与撤销)中的 `dist/update-validation/mdRE-Tauri-win-x64/mdre.exe`（`f2591382`）的绝对路径。新版额外检查跨段打字、粘贴和合成输入的取消、提交、一次撤销与重做。复制粘贴使用内存中的 `DataTransfer`，合成输入由 CDP 驱动。

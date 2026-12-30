@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [需求规格](REQUIREMENTS.md) · [架构与数据流](ARCHITECTURE.md) · [测试与验收](TESTING.md) · [项目交接](HANDOFF.md) · [Rust 构建与测试](../packages/desktop/src-tauri/README.md) · [开发约定](../AGENTS.md)
 
-命令默认从仓库根目录运行。要复现已有问题，先记下操作系统、输入方式、编辑模式和出问题的最小文档，再选对应的测试。涉及 Muya 时同时阅读[引擎约定](../packages/muya/AGENTS.md)。
+命令默认从仓库根目录运行。要复现已有问题，先记下操作系统、输入方式、编辑模式和出问题的最小文档，再选对应的测试。涉及 myRE 时同时阅读[引擎约定](../packages/muya/AGENTS.md)。
 
 ## 环境与依赖
 
@@ -38,7 +38,7 @@ Test-Path packages/muya/lib/types/index.d.ts
 1. 若缺少可选依赖 `native-keymap` 的源码，脚本可能再次调用包管理器补齐源码。
 2. 检查 Electron，必要时移除不完整的分发目录并重新下载、解压。直接下载失败时脚本会尝试镜像。
 3. 在桌面包应用 [patch-package 补丁](../packages/desktop/patches/) 并强制重建 Electron 原生模块。
-4. 校验并压缩语言资源，生成 Muya 类型声明。
+4. 校验并压缩语言资源，生成 myRE 类型声明。
 
 安装可能访问网络、包管理器存储和平台缓存。浏览器测试依赖的浏览器组件单独核实。日常改文档无需重跑安装脚本。
 
@@ -46,7 +46,7 @@ Test-Path packages/muya/lib/types/index.d.ts
 
 ### Windows x64 Rust 版
 
-修改 [Muya Rust 源码](../packages/muya/rust/src/)后需要重建 **Tauri 前端与宿主**。Vite 会调用已备好的项目内 `rustc` 编译 `wasm32-unknown-unknown`，再把模块嵌入前端。缺少此目标时构建会警告并沿用 TypeScript。核实新计算已启用时，按[离线检查](../packages/desktop/src-tauri/README.md#离线检查)运行原生和 WebAssembly 对照测试，再用[发布程序验证](../packages/desktop/src-tauri/README.md#发布程序验证)确认真实窗口的调用。
+修改 [myRE Rust 源码](../packages/muya/rust/src/)后需要重建 **Tauri 前端与宿主**。Vite 会调用已备好的项目内 `rustc` 编译 `wasm32-unknown-unknown`，再把模块嵌入前端。缺少此目标时构建会警告并沿用 TypeScript。核实新计算已启用时，按[离线检查](../packages/desktop/src-tauri/README.md#离线检查)运行原生和 WebAssembly 对照测试，再用[发布程序验证](../packages/desktop/src-tauri/README.md#发布程序验证)确认真实窗口的调用。
 
 在依赖和工具已就绪的工作区，以下 PowerShell 示例从共享页面构建前端，离线编译 Rust，将程序和配套资源放进 `dist/mdRE-Tauri-win-x64/`。构建成功后用临时目录下的新路径试运行。先确认临时目录在仓库外且可用于测试。使用自建样本，避免试写真实文档。
 
@@ -84,20 +84,20 @@ Windows Tauri 版使用 [mdre-convert](../packages/convert/README.md)，构建�
 
 从[需求与测试对照](TESTING.md#需求与测试对照)选择受影响的用例。修改共享前端时同时检查两个宿主，保留迁移前的程序作为固定对照。记录[实际验证范围](TESTING.md#记录一次验证)，包括无法运行的用例和原因。
 
-根 `test` 和 `test:unit` 都走桌面 [Vitest 配置](../packages/desktop/vitest.config.ts)。根 `check` 仅串行执行 `lint` 和 `typecheck`。Rust 和 Muya 的检查分别在各自包中运行。
+根 `test` 和 `test:unit` 都走桌面 [Vitest 配置](../packages/desktop/vitest.config.ts)。根 `check` 仅串行执行 `lint` 和 `typecheck`。Rust 和 myRE 的检查分别在各自包中运行。
 
 | 范围            | 入口                                                                                                     | 检查重点                                                                                                                                                                                             |
 | --------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 桌面逻辑        | `pnpm run test:unit`                                                                                     | [单测](../packages/desktop/test/unit/specs/)使用 jsdom，按场景检查状态、文件和 IPC 契约                                                                                                              |
-| 桌面静态检查    | `pnpm run lint`、`pnpm run typecheck`                                                                    | ESLint 使用缓存。类型检查先构建 Muya 声明，再运行 `vue-tsc --noEmit`                                                                                                                                 |
+| 桌面静态检查    | `pnpm run lint`、`pnpm run typecheck`                                                                    | ESLint 使用缓存。类型检查先构建 myRE 声明，再运行 `vue-tsc --noEmit`                                                                                                                                 |
 | Rust 逻辑       | [离线检查](../packages/desktop/src-tauri/README.md#离线检查)                                             | 先生成普通前端，再跑宿主和转换库的格式、测试及 Clippy。完整词典检查和旧版 Pandoc 对照需显式启用                                                                                                    |
 | Rust 真实程序   | [专项脚本](../packages/desktop/test/parity/)                                                             | 传入独立测试目录和新版程序的绝对路径。命令与可用参数见[发布程序验证](../packages/desktop/src-tauri/README.md#发布程序验证)                                                                           |
 | 桌面真实交互    | `pnpm run test:e2e`                                                                                      | [Playwright](../packages/desktop/playwright.config.ts) 默认启动 Electron 并读取 `out/`。经共享辅助函数运行的用例可切换到 [Rust 调试程序](../packages/desktop/src-tauri/README.md#调试程序与桌面用例) |
-| Muya 编辑行为   | `pnpm -C packages/muya test`                                                                             | 运行 `src/**/__tests__/` 中的用例，另查选区、历史和输入法                                                                                                                                            |
+| myRE 编辑行为   | `pnpm -C packages/muya test`                                                                             | 运行 `src/**/__tests__/` 中的用例，另查选区、历史和输入法                                                                                                                                            |
 | 解析与往返      | `pnpm -C packages/muya test:spec`                                                                        | [CommonMark 与 GFM 基线](../packages/muya/test/spec/conformance.md)、比较器和 Markdown 往返样本                                                                                                      |
 | 实时行内解析    | `pnpm -C packages/muya test:inline-spec`                                                                 | [独立差异基线](../packages/muya/test/inline-spec/README.md)，测试工具改动另跑 `test:inline-spec:types`                                                                                               |
-| Muya 静态检查   | `pnpm -C packages/muya lint`、`lint:types`、`lint:css`、`check-circular`                                 | 后三项也在 `packages/muya` 包内执行                                                                                                                                                                  |
-| Muya 浏览器交互 | `pnpm -C packages/muya exec tsc --noEmit -p e2e/tsconfig.json`、`pnpm -C packages/muya/e2e e2e:chromium` | 需要可用的本地浏览器。多引擎覆盖和跳过项见[浏览器测试说明](../packages/muya/e2e/README.md)                                                                                                           |
+| myRE 静态检查   | `pnpm -C packages/muya lint`、`lint:types`、`lint:css`、`check-circular`                                 | 后三项也在 `packages/muya` 包内执行                                                                                                                                                                  |
+| myRE 浏览器交互 | `pnpm -C packages/muya exec tsc --noEmit -p e2e/tsconfig.json`、`pnpm -C packages/muya/e2e e2e:chromium` | 需要可用的本地浏览器。多引擎覆盖和跳过项见[浏览器测试说明](../packages/muya/e2e/README.md)                                                                                                           |
 
 ### 定向复现
 

@@ -2,7 +2,7 @@
     "name": "muya-examples",
     "version": "0.0.1",
     "private": true,
-    "description": "Muya vanilla ts demo project",
+    "description": "myRE editor demo in TypeScript",
     "author": "jocs <ransixi@gmail.com>",
     "license": "MIT",
     "keywords": [],

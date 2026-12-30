@@ -6,7 +6,7 @@
 export const DEFAULT_STATE = [
     {
         name: 'frontmatter',
-        text: 'title: muya',
+        text: 'title: myRE',
         meta: {
             lang: 'yaml', // yaml | toml | json
             style: '-', // `-` for yaml | `+` for toml | `;;;` and `{}` for json
@@ -128,9 +128,9 @@ export const DEFAULT_STATE = [
 // chapter targets one category of supported features; remove a chapter only
 // if you also remove the corresponding feature from packages/core.
 export const DEFAULT_MARKDOWN = `---
-title: Muya Playground
+title: myRE Playground
 description: Demo coverage for every supported block and inline format
-tags: [muya, editor, demo]
+tags: [myRE, editor, demo]
 ---
 
 # 1. Headings
@@ -369,7 +369,7 @@ Mermaid mindmap:
 
 \`\`\`mermaid
 mindmap
-  root((Muya))
+  root((myRE))
     Block
       Headings
       Lists
@@ -419,7 +419,7 @@ Vega-Lite bar chart (swap \`vegaTheme\` in the sidebar to restyle):
 
 # 15. Footnotes
 
-Footnotes require \`footnote: true\` in the Muya options. A paragraph can reference a footnote[^note] and another one[^pandoc].
+Footnotes require \`footnote: true\` in the myRE options. A paragraph can reference a footnote[^note] and another one[^pandoc].
 
 [^note]: First footnote definition. It can span multiple
     lines when continuation lines are indented by four spaces.
