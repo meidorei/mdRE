@@ -163,6 +163,7 @@ Windows x64，`0.24.0`，本机 `dist/muya-rust-short-chapters-win-x64/`。含�
 - Windows 版通过[宿主](../packages/desktop/src-tauri/src/conversion.rs)直接调用 [`mdre-convert`](../packages/convert/README.md)。[兼容通道](../packages/desktop/src-tauri/src/files.rs) `mt::pandoc::command` 返回 `{ command: null, native: true }`。普通程序和两种分发包均没有 `pandoc.exe`。[旧版读写对照](../packages/desktop/src-tauri/tests/conversion/quality.rs)可在测试子进程中另行指定参考程序。
 - 以下两组都没有设置 `MARKTEXT_PANDOC`，系统搜索路径中也没有 Pandoc。Windows 测试宿主（`966eb072`）通过[真实拖放和菜单](../packages/desktop/test/parity/nativeConversion.ts)的 9 种导出、14 种导入、两种编辑模式、取消、缺图、损坏文件及复杂文档往返检查。另解开 DOCX、ODT、EPUB 各两份，直接解析 10 个正文 XML 或 XHTML 文件，核对 51 处文字，包括尚未保存的修改。
 - 普通程序从文件副本拖入 17 份样本，覆盖 14 种扩展名。3 份复杂文档另核对合并单元格、图片内容与环绕、组合图形、文字框、公式、分节和页眉页脚。全部生成未保存的新标签，底稿及源文件字节不变。初测脚本漏了图片数据常量，退出时又因未处理保存提示而超时。复测仅在独立测试进程的提示中放弃测试草稿，程序正常退出。结果见本机 `measurements/native-imports.json`。
+- [普通程序的设置窗口](../packages/desktop/test/parity/native.ts)从“图片与导出”进入，复核内置转换说明、开关和宿主返回值。另按[14 种语言](../packages/desktop/src-tauri/conversion-locales.json)在独立资料目录逐个复测，7 组使用新资料默认值，另 7 组沿用关闭菜单的配置。切换两次、切走再返回后，选择与宿主一致，未显示外部程序路径或检测按钮。记录见本机 `measurements/conversion-labels.json`。共享控件测试里的 `/test/pandoc` 是模拟返回值。
 
 ## 折叠后改成重名标题
 
