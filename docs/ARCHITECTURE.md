@@ -4,6 +4,27 @@
 
 mdRE 在一个窗口中管理多个标签。每个标签有独立的文档标识、内容、保存格式、阅读状态和视图。所见即所得与源码视图共享该文档，两套编辑器各自管理选区和历史。排查丢字、错存或撤销跳转时，先确认操作针对的文档 ID、当前模式和最后一次同步的时机。
 
+## 模块导览
+
+`packages/` 下有三个源码目录。[`desktop`](../packages/desktop/) 组装应用，[`myre`](../packages/myre/) 提供所见即所得编辑引擎，[`convert`](../packages/convert/) 提供原生文档转换库。[pnpm 工作区](../pnpm-workspace.yaml)还包含 myRE 示例和浏览器测试。[Windows 宿主的 Cargo 清单](../packages/desktop/src-tauri/Cargo.toml)引入两个本地 Rust 库，分别是 `myre-text` 和 `mdre-convert`。
+
+| 模块 | 运行位置与职责 | 读代码的起点 |
+| --- | --- | --- |
+| 桌面界面 | 两个宿主共用 Vue 和 Pinia。窗口管理标签、当前文档、阅读模式、命令与偏好，协调 myRE 和 CodeMirror 的内容及视图交接。 | [编辑器容器](../packages/desktop/src/renderer/src/components/editorWithTabs/index.vue) · [标签状态](../packages/desktop/src/renderer/src/store/editor.ts) · [模式切换](../packages/desktop/src/renderer/src/services/documentMode.ts) |
+| myRE 编辑引擎 | 在窗口内解析 Markdown、维护已提交的块树，将编辑事务同步到 DOM、选区和撤销历史。源码模式由桌面层接入 CodeMirror。 | [公开 API](../packages/myre/src/myre.ts) · [事务](../packages/myre/src/editor/transactions/index.ts) · [块树与渲染](../packages/myre/src/block/scrollPage/index.ts) |
+| myRE 文本计算 | Windows 宿主原生调用 `myre-text` 统计文档字数。Tauri 构建还把同一库编译成 WASM，供窗口同步扫描块和行内文本、计算围栏宽度等。遇到不支持的语法，myRE 沿用原解析器。 | [原生调用](../packages/desktop/src-tauri/src/documents.rs) · [WASM 适配](../packages/myre/src/utils/rustText.ts) · [解析与回退](#myre-的-rust-计算) |
+| 桌面接口 | 页面通过共享接口发送 `mt::` 消息。Tauri 适配器转交 Rust 命令，Electron 对照版通过 preload 转交主进程。 | [接口](../packages/desktop/src/shared/host/bridge.ts) · [Tauri 传输](../packages/desktop/src/renderer/src/host/transport.ts) · [Electron preload](../packages/desktop/src/preload/index.ts) |
+| Windows 宿主 | Rust 负责窗口与路径授权、文档版本、文件读写、草稿恢复、工作区搜索和系统集成。关闭窗口或重启后需要保留的状态由宿主管理。 | [启动](../packages/desktop/src-tauri/src/main.rs) · [消息分发](../packages/desktop/src-tauri/src/desktop.rs) · [原生服务](../packages/desktop/src-tauri/src/lib.rs) |
+| 文档转换 | `mdre-convert` 在宿主进程内处理 DOCX、ODT、EPUB 等格式。转换库接收内容与资源，宿主核对路径、读取附件并提交文件。 | [格式与限制](../packages/convert/README.md) · [转换库](../packages/convert/src/lib.rs) · [宿主接入](../packages/desktop/src-tauri/src/conversion.rs) |
+
+**沿着一次输入后立即保存读代码**
+
+1. [当前编辑器](#一次编辑如何进入文档)先提交末次编辑。正文模式调用 `myRE.flush()`，源码模式从 CodeMirror 读取当前内容。
+2. [桌面层](#桌面接口与会话协议)将内容关联到当前标签和文档版本。切换标签时，先完成旧标签的同步，再替换当前文档。
+3. [Windows 文件服务](#保存恢复与外部修改)核对文档、目标文件和外部变化，按编码、BOM 与换行规则写盘。这里的 [markdown.rs](../packages/desktop/src-tauri/src/markdown.rs) 处理文件格式。要改 Markdown 语法或其他格式的导出，先确认[具体处理路径](#markdown-的三条处理路径)。
+
+按功能找文件可查[场景与入口对照](#从现象定位入口)，按需求选回归用例可查[需求与测试对照](TESTING.md#需求与测试对照)。[重构交接](HANDOFF.md)记录当前进度和未完成项。
+
 ## 系统边界与设计决策
 
 ```text
@@ -52,13 +73,14 @@ mdRE 在一个窗口中管理多个标签。每个标签有独立的文档标识
 
 ## 从现象定位入口
 
-Windows x64 新版用 Tauri 2 创建窗口，WebView2 加载和原版共用的 Vue 页面。Electron 版保留自己的主进程和 preload。myRE 在窗口内同步调用 [Rust 文本计算](#myre-的-rust-计算)，继续管理编辑事务、选区、历史和渲染。宿主的 [markdown.rs](../packages/desktop/src-tauri/src/markdown.rs) 处理文件编码、BOM 和换行，Markdown 语法的入口见[三条处理路径](#markdown-的三条处理路径)。
-
 | 场景                           | 共享或前端入口                                                                                                                                                                    | Windows Rust 入口                                                                                                                                                                                                              |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 启动、资料迁移、多窗口         | [Windows 启动适配](../packages/desktop/src/renderer/src/host/tauri-entry.ts)                                                                                                      | [程序入口](../packages/desktop/src-tauri/src/main.rs)、[资料目录](../packages/desktop/src-tauri/src/profile.rs)、[单实例](../packages/desktop/src-tauri/src/instance.rs)、[窗口](../packages/desktop/src-tauri/src/windows.rs) |
 | 标签、阅读与模式切换           | [编辑器状态](../packages/desktop/src/renderer/src/store/editor.ts)、[编辑器容器](../packages/desktop/src/renderer/src/components/editorWithTabs/index.vue)                        | [会话](../packages/desktop/src-tauri/src/session.rs)、[文档版本](../packages/desktop/src-tauri/src/documents.rs)                                                                                                               |
 | 输入、跨块操作、撤销           | [myRE 接入](../packages/desktop/src/renderer/src/components/editorWithTabs/editor.vue)、[源码接入](../packages/desktop/src/renderer/src/components/editorWithTabs/sourceCode.vue) | 编辑在前端完成，检查[事务](../packages/myre/src/editor/transactions/index.ts)和[选区](../packages/myre/src/selection/types.ts)                                                                                                 |
+| 保存、关闭、草稿与冲突         | [提交当前编辑](../packages/desktop/src/renderer/src/store/editor.ts)、[标签快照](../packages/desktop/src/renderer/src/store/checkpoint.ts) | [保存和关闭](../packages/desktop/src-tauri/src/lifecycle.rs)、[检查点](../packages/desktop/src-tauri/src/checkpoint.rs)、[文件写入](../packages/desktop/src-tauri/src/storage.rs) |
+| 命令、菜单与快捷键             | [命令中心](../packages/desktop/src/renderer/src/store/commandCenter.ts)、[菜单状态](../packages/desktop/src/renderer/src/host/menuState.ts)、[Windows 键盘事件](../packages/desktop/src/renderer/src/host/shortcuts.ts) | [系统键盘布局](../packages/desktop/src-tauri/src/input.rs)、[快捷键配置](../packages/desktop/src-tauri/src/settings.rs) |
+| 偏好设置与更新                 | [偏好状态](../packages/desktop/src/renderer/src/store/preferences.ts)、[设置控件](../packages/desktop/src/renderer/src/prefComponents/)、[关于窗口](../packages/desktop/src/renderer/src/components/about/index.vue) | [配置读写](../packages/desktop/src-tauri/src/settings.rs)、[更新检查](../packages/desktop/src-tauri/src/updates/mod.rs)、[安装与回退流程](#windows-更新) |
 | 文件树、多根目录、移动         | [项目状态](../packages/desktop/src/renderer/src/store/project.ts)                                                                                                                 | [根目录](../packages/desktop/src-tauri/src/projects.rs)、[移动](../packages/desktop/src-tauri/src/relocate.rs)、[监控](../packages/desktop/src-tauri/src/monitor.rs)                                                           |
 | 正文查找、快速打开、工作区搜索 | [文档内查找](../packages/myre/src/search/)、[快速打开](../packages/desktop/src/renderer/src/commands/quickOpen.ts)                                                                | [查询与取消](../packages/desktop/src-tauri/src/ripgrep.rs)、[目录和正文匹配](../packages/desktop/src-tauri/src/search/native.rs)                                                                                               |
 | 大纲、锚点、折叠、滚动         | [标题提取](../packages/myre/src/state/getTOC.ts)、[大纲组件](../packages/desktop/src/renderer/src/components/editorWithTabs/outline.vue)                                          | 前端[映射源码位置](../packages/desktop/src/renderer/src/util/sourceModeToc.ts)和[恢复视图](../packages/desktop/src/renderer/src/services/documentViewState.ts)，会话保留视图快照                                               |
