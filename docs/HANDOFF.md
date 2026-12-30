@@ -61,6 +61,9 @@ Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[�
 | `e9b9521` | 确认空列表粘贴和删除，隔离表情退格用例 | [列表和粘贴](TESTING.md#大纲和粘贴的宿主测试) |
 | `fba790f` | 选择短章节分组下限并复核跨段编辑 | [长文档中的短章节](TESTING.md#长文档中的短章节) |
 | `f239f5d` | 核对段中富文本粘贴和跨段移动前后的完整正文 | [大纲和粘贴的宿主测试](TESTING.md#大纲和粘贴的宿主测试) |
+| `a819168` | 核对短章节版两种分发包与实际导入 | [短章节版 Windows 构建](TESTING.md#短章节版-windows-构建) |
+| `98dcf4e` | 在普通版设置窗口核对内置转换 | [转换菜单及旧版对照](TESTING.md#内置转换与旧版对照) |
+| `d92c5fc` | 测试程序启动前按需等待系统提交内存余量 | [对照环境](../packages/desktop/src-tauri/README.md) |
 
 本轮从 `0eb0238` 继续，重构分阶段提交到 `codex/t`。工作区另有未提交的文档、样式与偏好设置相关修改。继续开发前先核对提交、工作区和未跟踪文件。列表项内引用的对照程序为上一轮的 `dist/muya-rust-paragraphs-win-x64/mdRE-Tauri-win-x64/mdre.exe`（`1fce0606`）。正式版 `dist/releases/v0.24.0/`（`0e266d18`）与 `dist/update-validation/`（`f2591382`）用于复核历史数据。
 
@@ -191,7 +194,7 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 ## 下一项建议
 
 1. **万段文档显示**　[布局触发点](TESTING.md#万段文档的选区读取)已定位。后续比较同样内容的编辑树创建、样式和布局用时，保留跨段选区、文首文末、行内语法和自定义样式回归。如遇[秒级打开](TESTING.md#缩进样本的慢打开)，同时核对系统资源、窗口可见性与焦点。
-2. **输入与帧等待**　[最新 16 个窗口](TESTING.md#粘贴修复版连续输入)的首字处理都比同窗重复输入多用 7.40 至 9.30 毫秒。继续区分事件处理、浏览器编辑和表情后的帧等待。换显示环境复查[约五秒间隔的长帧](TESTING.md#普通正文与帧回调)。缩小编辑区域曾破坏[跨段选区与文首文末跳转](TESTING.md#限制可编辑区域的实验)，保留这两项回归。
+2. **输入与帧等待**　[首次输入与脚本编译](TESTING.md#短章节版的首次输入与脚本编译)分开核对了 32 个窗口。首字约有 5 毫秒与编译重合，重复输入时未观测到首字编译。后续分别检查其余事件处理、表情的浏览器编辑和紧接其后的帧等待。换显示环境复查[约五秒间隔的长帧](TESTING.md#普通正文与帧回调)。缩小编辑区域曾破坏[跨段选区与文首文末跳转](TESTING.md#限制可编辑区域的实验)，保留这两项回归。
 3. **保存耗时**　[宿主与页面对照](TESTING.md#宿主处理和保存回执)中长帧伴随两种方向的传输延迟。换显示环境时用 `hostTimings.ts` 的 `save 8 16` 对照帧、定时器及每次请求。保留[项内标题](TESTING.md#列表项内-atx-标题)、引文、段落和围栏回归。默认配置下剩余的[混合 HTML 样本](../packages/desktop/test/e2e/data/xss.md)继续交给完整解析器。
 4. **保留对照**　按[性能验收方法](TESTING.md#性能验收方法)运行 `muyaBench.ts` 的 `10 standard`、`8 lists`、`8 indent`、`8 quotes`、`8 loose`、`8 item-quotes`、`8 item-fences`、`8 item-headings`、`8 after-quote`、`8 outline`、`8 rename` 和 `8 middle`，分开比较普通、`--open` 及 `--events` 模式。用 `muyaKeys.ts` 复测输入、分段和合并，另加 `--arrows` 测连续移动。`muyaViews.ts` 测源码切换，另加 `--sections` 测带标题的正文。用 [muyaResults.ts](../packages/desktop/test/parity/muyaResults.ts) 核对每组样本与程序摘要，复算配对结果。
 5. **环境验证**　在具备既有权限的测试机补测原生文件符号链接。真实输入法候选、跨应用剪贴板、跨显示器缩放、远程桌面重连和安装升级等见[待验证项](TESTING.md#已知问题与测试边界)。

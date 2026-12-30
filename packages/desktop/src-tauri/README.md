@@ -279,6 +279,8 @@ node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe sa
 
 要复测新窗口和已输入过表情的窗口，用普通程序运行 `node node_modules/tsx/dist/cli.mjs test/parity/inputTimings.ts $results $windows 8 1000`，再把最后一项改为 `10000`。每窗重复同一序列四次，逐次按 `Ctrl+S`，核对保存事件与磁盘字节，最后关闭并重新打开。每窗写入同一份 `timings.json`。其中 `markers` 依次为 `beforeinput` 捕获与冒泡、`input` 捕获、处理后的微任务、字体就绪和两次帧回调。时间戳与帧、定时器、焦点、字体和保存事件使用同一页面时钟。外部调用只记录时长。按窗口配对比较时须取同一序列位置。这项诊断使用文本插入，不覆盖真实输入法候选。
 
+在上述命令末尾加 `--compile`，可单独复查首字事件处理中的脚本编译。千段文档可运行 `node node_modules/tsx/dist/cli.mjs test/parity/inputTimings.ts $results $windows 8 1000 --compile`。[计时器](../test/parity/inputCompilation.ts)用首尾两个页面标记对齐 WebView2 的追踪时钟，保留该渲染线程的 `V8.CompileCode` 区间（`compilation.spans`，单位为毫秒）。`compileEvents` 是与当前字符处理重合的编译事件数，`handlerCompileMs` 是这些区间在 `markers[2]` 和 `markers[3]` 之间的并集时长。追踪有额外开销，结果存放在独立的 `input-compile-*` 目录中，与常规时序分开比较。
+
 单独测启动时，在 `bench.ts` 的参数末尾加 `--startup-only`。同为 Tauri 时先写 `--tauri-baseline`。照常等到正文可编辑，结束计时后再读取导航、首页响应、DOM 就绪、宿主调用及焦点。用 `node node_modules/tsx/dist/cli.mjs test/parity/results.ts <startup.json>` 复算。保留同目录的 `programs.json`。普通综合对照和搜索也会记录程序摘要，复算时两份摘要必须一致。历史 Electron 对照若两边都没有摘要，仍可读取。
 
 保存计时结束后，[bench.ts](../test/parity/bench.ts) 按 UTF-8 回读样本，把 CRLF 统一为 LF 并去掉末尾空白，再比较正文。要验证文件字节、BOM 和换行，另跑[编码往返测试](tests/encoding.rs)，并对比目标格式下的预期字节与实际文件。
