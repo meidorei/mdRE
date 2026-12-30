@@ -28,8 +28,9 @@ const { t } = useI18n()
 .selected-theme {
   width: 100%;
   padding: 0;
-  border: 1px solid var(--editorColor10);
-  border-radius: 5px;
+  border: 1px solid var(--floatBorderColor);
+  border-radius: 10px;
+  overflow: hidden;
   background: transparent;
   color: var(--editorColor);
   cursor: pointer;
@@ -41,7 +42,20 @@ const { t } = useI18n()
   outline-offset: 2px;
 }
 .selected-theme-label {
-  display: block;
-  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  background: var(--pref-control-fill);
+  font-size: 13px;
+  line-height: 20px;
+}
+.selected-theme-label::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-top: 1.5px solid currentColor;
+  transform: rotate(45deg);
 }
 </style>

@@ -181,14 +181,9 @@ const dumpKeyboardInformation = (): void => {
   margin-bottom: var(--shortcut-footer-height);
   color: var(--editorColor);
 }
-.shortcut-introduction { margin: 20px 0 28px; }
+.pref-keybindings .notes.shortcut-introduction { margin: 8px 0 24px; }
 .shortcut-content { container-type: inline-size; }
 .shortcut-group + .shortcut-group { margin-top: 28px; }
-.shortcut-group h5 {
-  margin: 0 0 8px;
-  color: var(--editorColor80);
-  font-size: 14px;
-}
 .shortcut-list {
   list-style: none;
   margin: 0;
@@ -199,11 +194,16 @@ const dumpKeyboardInformation = (): void => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 52px;
-  border-bottom: 1px solid var(--editorColor10);
   font-size: 14px;
+  min-height: 46px;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: 7px;
 }
-.shortcut-row:last-child { border-bottom: none; }
+.shortcut-row:hover,
+.shortcut-row:focus-within {
+  background: var(--pref-control-fill);
+}
 .shortcut-command {
   display: flex;
   align-items: center;
@@ -228,11 +228,12 @@ const dumpKeyboardInformation = (): void => {
   min-height: 36px;
   padding: 6px 12px;
   border: none;
-  border-radius: 999px;
+  border-radius: 7px;
   background: transparent;
   color: var(--editorColor80);
   cursor: pointer;
   font: inherit;
+  font-size: 13px;
   text-align: center;
   transition: background-color 120ms ease;
 }
@@ -245,7 +246,12 @@ const dumpKeyboardInformation = (): void => {
   font: inherit;
   white-space: nowrap;
 }
-.shortcut-accelerator.is-unbound { color: var(--editorColor50); }
+.shortcut-accelerator:not(.is-unbound) kbd {
+  padding: 4px 9px;
+  background: var(--pref-control-fill);
+  border-radius: 5px;
+}
+.shortcut-accelerator.is-unbound { color: var(--pref-text-muted); }
 .shortcut-accelerator:not(:disabled):hover { background: var(--editorColor10); }
 .shortcut-accelerator:focus-visible {
   outline: 2px solid var(--themeColor);
@@ -263,9 +269,8 @@ const dumpKeyboardInformation = (): void => {
   display: flex;
   justify-content: flex-end;
   flex-shrink: 0;
-  padding: 16px 40px;
+  padding: 16px var(--pref-inset);
   background: var(--editorBgColor);
-  border-top: 1px solid var(--editorColor10);
 }
 .keyboard-debug {
   margin-top: 28px;
@@ -277,5 +282,21 @@ const dumpKeyboardInformation = (): void => {
   .shortcut-row { gap: 8px; }
   .shortcut-row-controls { gap: 0; }
   .shortcut-accelerator { min-width: 44px; padding: 6px 10px; }
+}
+@media (max-width: 720px) {
+  .shortcut-row {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+}
+@media (max-width: 570px) {
+  .shortcut-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding-block: 5px;
+  }
+  .shortcut-row-controls {
+    margin-left: auto;
+  }
 }
 </style>

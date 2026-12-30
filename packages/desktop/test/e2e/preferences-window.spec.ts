@@ -41,6 +41,67 @@ test('the full settings window indexes searchable controls without renderer exce
   }
 })
 
+test('window switches keep the ink and thumb in sync through reversals and reduced motion', async() => {
+  const { app, page } = await launchWithMarkdown('# Window settings\n', {
+    preferences: { openFilesInNewWindow: false }, suppressErrorDialog: true
+  })
+  try {
+    const settings = await openSettings(app, page)
+    await settings.emulateMedia({ reducedMotion: 'no-preference' })
+    const row = settings.locator('#setting-openFilesInNewWindow')
+    const input = row.getByRole('switch')
+    const track = row.locator('.el-switch__core')
+    // Collect actual transitions without depending on a particular frame rate.
+    const motion = await track.evaluateHandle(core => {
+      const seen = { ink: false, thumb: false }
+      core.addEventListener('transitionrun', event => {
+        if (!(event instanceof TransitionEvent) || event.propertyName !== 'transform') return
+        if (event.target === core && event.pseudoElement === '::before') seen.ink = true
+        if (event.target === core.querySelector('.el-switch__action')) seen.thumb = true
+      })
+      return seen
+    })
+    const appearance = () => track.evaluate(core => {
+      const ink = getComputedStyle(core, '::before')
+      const knob = core.querySelector('.el-switch__action')
+      if (!knob) throw new Error('Missing switch thumb')
+      const bounds = core.getBoundingClientRect()
+      const radius = parseFloat(ink.width) / 2
+      const inkCenter = parseFloat(ink.left) + radius
+      const inkRadius = radius * new DOMMatrixReadOnly(ink.transform).a
+      return {
+        clipped: getComputedStyle(core).overflow === 'hidden',
+        filled: inkCenter + inkRadius >= core.clientWidth,
+        right: knob.getBoundingClientRect().left > bounds.left + bounds.width / 2,
+        moving: core.getAnimations({ subtree: true }).length > 0
+      }
+    })
+
+    await expect(input).not.toBeChecked()
+    const off = { clipped: true, filled: false, right: false, moving: false }
+    expect(await appearance()).toEqual(off)
+    await track.click()
+    await expect(input).toBeChecked()
+    await input.press('Space')
+    await expect(input).not.toBeChecked()
+    await input.press('Enter')
+    await expect(input).toBeChecked()
+    await expect(input).toBeFocused()
+    await expect.poll(appearance).toEqual({ clipped: true, filled: true, right: true, moving: false })
+    expect(await motion.jsonValue()).toEqual({ ink: true, thumb: true })
+    await expect.poll(async() => (await preferences(app)).openFilesInNewWindow).toBe(true)
+
+    await settings.emulateMedia({ reducedMotion: 'reduce' })
+    await input.press('Space')
+    await expect(input).not.toBeChecked()
+    await expect(input).toHaveAttribute('aria-checked', 'false')
+    expect(await appearance()).toEqual(off)
+    await expectNoRendererErrors(app)
+  } finally {
+    await app.close()
+  }
+})
+
 test('settings search focuses the exact control, including repeated selections', async() => {
   const { app, page } = await launchWithMarkdown('# Search preferences\n', {
     preferences: { language: 'en' }, suppressErrorDialog: true

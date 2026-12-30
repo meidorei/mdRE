@@ -247,6 +247,78 @@ body {
   background-color: var(--themeColor);
 }
 
+.el-switch .el-switch__label {
+  color: var(--editorColor50);
+}
+
+/* An inset stroke lets the ink cover the track right up to its rounded edge. */
+.el-switch .el-switch__core,
+.el-switch.is-checked .el-switch__core {
+  overflow: hidden;
+  border: 0;
+  background-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--iconColor);
+  transition: none;
+}
+
+.el-switch .el-switch__input:focus-visible ~ .el-switch__core {
+  outline-color: var(--sideBarTitleColor);
+}
+
+/* The ink starts under the thumb and expands in place inside the 40 × 20 track. */
+.el-switch .el-switch__core::before,
+.el-switch .el-switch__core .el-switch__action {
+  position: absolute;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  transition: transform 550ms cubic-bezier(.25, .86, .3, 1.2);
+}
+
+.el-switch__core::before {
+  content: '';
+  background-color: var(--themeColor);
+  transform: scale(.85);
+}
+
+.el-switch .el-switch__core .el-switch__action {
+  color: var(--editorBgColor);
+  background-color: var(--editorBgColor);
+}
+
+/* Fade the thumb face so changing themes alone never starts a transition. */
+.el-switch__action::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--editorColor);
+  transition: opacity 300ms;
+}
+
+.el-switch.is-checked .el-switch__core::before {
+  transform: scale(5);
+}
+
+.el-switch.is-checked .el-switch__core .el-switch__action {
+  left: 3px;
+  color: var(--themeColor);
+  transform: translateX(20px);
+}
+
+.el-switch.is-checked .el-switch__action::before {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .el-switch .el-switch__core::before,
+  .el-switch__action::before,
+  .el-switch .el-switch__core .el-switch__action {
+    transition: none;
+  }
+}
+
 .el-radio__input.is-checked .el-radio__inner {
   border-color: var(--themeColor);
   background-color: var(--themeColor);
