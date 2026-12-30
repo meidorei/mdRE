@@ -257,14 +257,23 @@ const exercise = async(page: Page, file: string, variant: string) => {
 const exerciseSections = async(page: Page, file: string, previous: string, grouped: boolean) => {
   await page.keyboard.press('Control+w')
   await until(page, 'close previous document', s => !s.tabs.includes(previous))
-  const markdown = Array.from({ length: 8 }, (_, chapter) => [
+  const shortRun = (chapter: number, count: number) =>
+    Array.from({ length: count }, (_, i) => `section ${chapter} run ${count} line ${i}`)
+  const chapters = 12
+  const markdown = Array.from({ length: chapters }, (_, chapter) => [
     '## Section ' + chapter,
     ...Array.from({ length: 132 }, (_, i) => i === 95 || i === 96
       ? '段落 ' + chapter + '-' + i + ' **粗体** 和 `code`，跨行内容📝。'.repeat(5)
       : 'paragraph ' + chapter + '-' + i),
-    '> ## 引用\n> 正文\n> - 子项',
+    // Use the serializer's spacing so undo must restore a clean tab and identical bytes.
+    '> ## 引用\n>\n> 正文\n>\n> - 子项',
+    ...shortRun(chapter, 7),
     '- [x] 已完成\n- [ ] 待完成',
-    '| A | B |\n| --- | --- |\n| 甲 | 乙 |'
+    ...shortRun(chapter, 8),
+    '| A   | B   |\n| --- | --- |\n| 甲  | 乙  |',
+    ...shortRun(chapter, 9),
+    '***',
+    ...shortRun(chapter, 15)
   ].join('\n\n')).join('\n\n')
   writeFileSync(file, markdown, { flag: 'wx' })
   await openBenchmarkFile(page, file)
@@ -274,10 +283,42 @@ const exerciseSections = async(page: Page, file: string, previous: string, group
   await verify('open sections')
   const root = page.locator('.editor-component .mu-container')
   const headings = root.locator(':scope > h2')
-  await headings.nth(7).waitFor()
-  assert.equal(await headings.count(), 8)
-  assert.equal(await root.locator(':scope > figure.mu-table').count(), 8)
-  assert.equal(await root.locator('.mu-paragraph-group').count() > 0, grouped)
+  await headings.nth(chapters - 1).waitFor()
+  assert.equal(await headings.count(), chapters)
+  assert.equal(await root.locator(':scope > figure.mu-table').count(), chapters)
+  const groupSizes = await root.locator(':scope > .mu-paragraph-group')
+    .evaluateAll(nodes => nodes.map(node => node.childElementCount))
+  assert.equal(await root.locator('.mu-paragraph-group').count(), groupSizes.length)
+  assert.deepEqual(groupSizes, grouped ? Array.from({ length: chapters }, () => [96, 36, 8, 9, 15]).flat() : [])
+  const edit = shortRun(0, 8)[0]
+  const line = root.locator('.mu-paragraph-content').filter({ hasText: edit })
+  const index = await line.evaluate((node, selector) => Array.from(document.querySelectorAll(selector)).indexOf(node), paragraphs)
+  assert(index >= 0)
+  await line.click()
+  await page.keyboard.press('End')
+  const updated = edit + '更新📝'
+  const changed = markdown.replace(edit, updated)
+  for (const action of ['insert', 'Control+z', 'Control+y', 'Control+z']) {
+    if (action === 'insert') await page.keyboard.insertText('更新📝')
+    else await page.keyboard.press(action)
+    const undo = action === 'Control+z'
+    if (undo) await verify('undo short section')
+    else await until(page, 'edit short section', s => s.name === file && s.dirty && s.text === changed)
+    const position = [index, (undo ? edit : updated).length]
+    assert.deepEqual(await caret(page), { anchor: position, focus: position, text: '' })
+  }
+  await line.click()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Control+Shift+End')
+  await settle(page)
+  const selected = await caret(page)
+  const end = 'section ' + (chapters - 1) + ' run 15 line 14'
+  assert.deepEqual(selected.anchor, [index, 0])
+  assert.deepEqual(selected.focus, [await page.locator(paragraphs).count() - 1, end.length])
+  assert(selected.text.startsWith(edit) && selected.text.trimEnd().endsWith(end))
+  // Compare geometry at the same scroll position, including after unfolding.
+  await page.keyboard.press('Control+Home')
+  await settle(page)
   const layout = async() => {
     await settle(page)
     return root.evaluate(container => {
@@ -295,7 +336,7 @@ const exerciseSections = async(page: Page, file: string, previous: string, group
   await root.locator('p.mu-folded-content').first().waitFor({ state: 'attached' })
   const folded = await layout()
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
-  assert.equal(folded.filter(row => !row[4]).length, 135)
+  assert.equal(folded.filter(row => !row[4]).length, 175)
   await openBenchmarkFile(page, previous)
   await until(page, 'switch to another document', s => s.name === previous && !s.dirty)
   await page.keyboard.press('Control+w')
@@ -306,7 +347,7 @@ const exerciseSections = async(page: Page, file: string, previous: string, group
   await root.locator('p.mu-folded-content').first().waitFor({ state: 'detached' })
   assert.deepEqual(await layout(), expanded)
   assert.equal(readFileSync(file, 'utf8'), markdown)
-  return { expanded, folded }
+  return { expanded, folded, selected }
 }
 
 const exerciseDocuments = async(page: Page, root: string, name: string) => {

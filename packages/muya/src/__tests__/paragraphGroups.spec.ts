@@ -54,6 +54,40 @@ describe('long document paragraph layout', () => {
         expect(short.domNode.querySelectorAll('.mu-container > p')).toHaveLength(2);
     });
 
+    it.each([2047, 2048])('keeps short chapter paths stable across headings at %i top-level blocks', (size) => {
+        const lengths = [7, 8, 9, 15, 16];
+        const chapters = lengths.flatMap(count => [
+            `## Chapter ${count}`,
+            ...Array.from({ length: count }, (_, i) => `Line ${count}-${i}`),
+        ]);
+        const rest = Array.from({ length: size - chapters.length - 1 }, (_, i) => `Line ${i}`);
+        const markdown = [...chapters, '## End', ...rest].join('\n\n');
+        const muya = open(markdown);
+        const expected = `${markdown}\n`;
+        expect(muya.getMarkdown()).toBe(expected);
+        expect(muya.getState()).toHaveLength(size);
+        const root = muya.editor.scrollPage!.domNode!;
+        const headings = root.querySelectorAll(':scope > h2');
+        expect(headings).toHaveLength(lengths.length + 1);
+        lengths.forEach((count, index) => {
+            const next = headings[index].nextElementSibling!;
+            if (count === 16 || (size === 2048 && count >= 8)) {
+                expect(next.classList.contains('mu-paragraph-group')).toBe(true);
+                expect(next.childElementCount).toBe(count);
+            }
+            else {
+                expect(next.tagName).toBe('P');
+            }
+        });
+        checkOrder(muya);
+        const selection = select(muya, 9, 2, 7);
+        muya.setOptions({ groupParagraphs: false });
+        expect(root.querySelector('.mu-paragraph-group')).toBeNull();
+        expect(muya.getSelectionState()).toEqual(selection);
+        expect(muya.getMarkdown()).toBe(expected);
+        checkOrder(muya);
+    });
+
     it('keeps the same logical paths and history for edits on either side of a group boundary', () => {
         const muya = open();
         const edge = muya.domNode.querySelector('.mu-paragraph-group')!.childElementCount;

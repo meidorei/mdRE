@@ -14,6 +14,9 @@ function createGroup(root: HTMLElement): HTMLDivElement {
 }
 
 export function mountGroupedBlocks(root: HTMLElement, blocks: readonly Parent[]): void {
+    // Grouping short runs reduces layout work in heading-heavy documents.
+    // Smaller documents get little typing benefit from the extra wrappers.
+    const minimumGroupSize = blocks.length >= 2048 ? 8 : 16;
     const fragment = root.ownerDocument.createDocumentFragment();
     for (let i = 0; i < blocks.length;) {
         const start = i;
@@ -25,7 +28,7 @@ export function mountGroupedBlocks(root: HTMLElement, blocks: readonly Parent[])
         }
         // Leave short runs and all non-paragraph blocks (especially TOC
         // headings and lists) as direct children of the document.
-        const target = i - start < 16 ? fragment : fragment.appendChild(createGroup(root));
+        const target = i - start < minimumGroupSize ? fragment : fragment.appendChild(createGroup(root));
         for (let j = start; j < i; j++)
             target.appendChild(blocks[j].domNode!);
     }
