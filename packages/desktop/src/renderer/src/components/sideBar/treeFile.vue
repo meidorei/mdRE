@@ -120,6 +120,10 @@ onMounted(() => {
 
 <style scoped>
 .side-bar-file {
+  color: var(--editorColor);
+  margin-inline: 7px;
+  border-radius: 7px;
+  font-size: 13px;
   display: flex;
   position: relative;
   align-items: center;
@@ -136,41 +140,30 @@ onMounted(() => {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  &::before {
-    content: '';
-    position: absolute;
-    display: block;
-    left: 0;
-    background: var(--themeColor);
-    width: 2px;
-    height: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    transition: all 0.2s ease;
-  }
 }
-.side-bar-file.current::before {
-  height: 100%;
-}
-.side-bar-file.current > span {
-  color: var(--themeColor);
+.side-bar-file.current {
+  color: var(--ui-ink);
+  font-weight: 600;
+  background: var(--ui-selected);
 }
 /* After :hover so the selection stays visible while the pointer is over it. */
 .side-bar-file.active {
-  background: var(--themeColor20);
+  background: var(--ui-active);
+  color: var(--ui-ink);
 }
-.side-bar-file.active > span {
-  color: var(--sideBarTitleColor);
+.tree-wrapper:focus-within .side-bar-file.active {
+  outline: 1.5px solid var(--ui-focus);
+  outline-offset: -1.5px;
 }
 input.rename {
   height: 22px;
   outline: none;
   margin: 5px 0;
   padding: 0 8px;
-  color: var(--sideBarColor);
+  color: var(--ui-ink);
   border: 1px solid var(--focusColor);
-  background: var(--floatBorderColor);
+  background: var(--editorBgColor);
   width: 100%;
-  border-radius: 3px;
+  border-radius: 6px;
 }
 </style>

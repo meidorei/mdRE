@@ -654,3 +654,19 @@ onBeforeUnmount(() => {
   opacity: 0.65;
 }
 </style>
+
+<style>
+.document-body .source-code .CodeMirror .CodeMirror-linenumber {
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-secondary);
+}
+.document-body .source-code .CodeMirror .CodeMirror-activeline-gutter .CodeMirror-linenumber {
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+.document-body .source-code :is(.CodeMirror-activeline-background,.CodeMirror-activeline-gutter) {
+  background: var(--ui-rest);
+}
+.document-body .source-code .CodeMirror.cm-s-default .cm-quote { color: var(--ui-secondary); }
+.document-body .source-code .CodeMirror.cm-s-default .cm-link { color: var(--ui-focus); }
+</style>

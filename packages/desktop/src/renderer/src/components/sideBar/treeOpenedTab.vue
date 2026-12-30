@@ -61,16 +61,19 @@ const removeFileInTab = (file: TabDescriptor): void => {
 .opened-file {
   /* The section chevron is inset 15px and 12px wide; both row indicators
      share its center line. */
-  --indicator-center: 21px;
+  --indicator-center: 14px;
+  color: var(--editorColor);
+  margin-inline: 7px;
+  border-radius: 7px;
+  font-size: 13px;
   display: flex;
   box-sizing: border-box;
   min-width: 0;
   user-select: none;
   height: 28px;
   line-height: 28px;
-  padding: 0 15px 0 35px;
+  padding: 0 15px 0 28px;
   position: relative;
-  color: var(--sideBarColor);
   /* Clipped rather than `display: none` while the row is not hovered, so the
      button stays reachable with Tab and shows itself once focused. */
   & > .close-icon {
@@ -103,7 +106,9 @@ const removeFileInTab = (file: TabDescriptor): void => {
   }
 }
 .opened-file.active {
-  color: var(--highlightThemeColor);
+  color: var(--ui-ink);
+  font-weight: 600;
+  background: var(--ui-selected);
 }
 .opened-file.preview > .name {
   font-style: italic;

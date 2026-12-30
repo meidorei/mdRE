@@ -1,6 +1,7 @@
 <template>
   <div
     class="editor-with-tabs"
+    :class="{ 'has-tabs': showTabBar }"
     :style="{ 'max-width': `calc(100vw - ${effectiveSideBarWidth}px)`, '--editor-min-width': `${MIN_EDITOR_WIDTH}px` }"
   >
     <tabs v-show="showTabBar" />
@@ -55,7 +56,7 @@ const { effectiveSideBarWidth } = storeToRefs(useLayoutStore())
   height: 100%;
   flex: 1;
   min-width: 0;
-  container-type: inline-size;
+  container: mdre-pane / inline-size;
   display: flex;
   flex-direction: column;
 
@@ -81,5 +82,34 @@ const { effectiveSideBarWidth } = storeToRefs(useLayoutStore())
 .container:has(.is-resizing) {
   cursor: col-resize;
   user-select: none;
+}
+</style>
+
+<style>
+/* Keep the search controls on screen when the document itself must scroll sideways. */
+@container mdre-pane (max-width: 660px) {
+  .editor-with-tabs .container .document-body:has(.search-bar:not([hidden])) { z-index: 7; }
+  .editor-with-tabs .document-body .editor-wrapper .search-bar {
+    position: fixed;
+    top: calc(var(--titleBarHeight) + 9px);
+    width: min(432px, calc(100vw - 20px));
+    right: 10px;
+    max-width: none;
+    left: auto;
+    z-index: 10;
+  }
+  .editor-with-tabs.has-tabs .document-body .editor-wrapper .search-bar {
+    top: calc(var(--titleBarHeight) + 43px);
+  }
+  .editor-with-tabs .document-body .search-bar .input-wrapper input { flex-basis: 0; }
+  .editor-with-tabs .document-body .search-bar .input-wrapper .controls { padding: 0; }
+  .editor-with-tabs .document-body .search-bar .search-result { max-width: none; }
+  .editor-with-tabs > .container:has(.search-bar:not([hidden])) {
+    padding-top: 55px;
+    box-sizing: border-box;
+  }
+  .editor-with-tabs > .container:has(.search-bar:not([hidden]) .replace) {
+    padding-top: 93px;
+  }
 }
 </style>

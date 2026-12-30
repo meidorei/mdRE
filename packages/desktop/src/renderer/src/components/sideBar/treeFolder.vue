@@ -150,6 +150,10 @@ onMounted(() => {
 <style scoped>
 .side-bar-folder {
   & > .folder-name {
+    color: var(--editorColor);
+    margin-inline: 7px;
+    border-radius: 7px;
+    font-size: 13px;
     cursor: default;
     user-select: none;
     display: flex;
@@ -171,9 +175,14 @@ onMounted(() => {
     }
     /* After :hover so the selection stays visible while the pointer is over it. */
     &.active {
-      background: var(--themeColor20);
+      background: var(--ui-active);
+      color: var(--ui-ink);
     }
   }
+}
+.tree-wrapper:focus-within .folder-name.active {
+  outline: 1.5px solid var(--ui-focus);
+  outline-offset: -1.5px;
 }
 .new-input,
 input.rename {
@@ -181,10 +190,10 @@ input.rename {
   height: 22px;
   margin: 5px 0;
   padding: 0 6px;
-  color: var(--sideBarColor);
+  color: var(--ui-ink);
   border: 1px solid var(--focusColor);
-  background: var(--floatBorderColor);
+  background: var(--editorBgColor);
   width: 70%;
-  border-radius: 3px;
+  border-radius: 6px;
 }
 </style>

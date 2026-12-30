@@ -177,11 +177,9 @@ onBeforeUnmount(() => {
   flex-direction: row;
   height: 28px;
   user-select: none;
-  box-shadow: 0px 0px 9px 2px rgba(0, 0, 0, 0.1);
+  padding: 3px 9px;
+  flex-shrink: 0;
   overflow: hidden;
-  &:hover > .new-file {
-    opacity: 1 !important;
-  }
 }
 .scrollable-tabs {
   flex: 0 1 auto;
@@ -190,6 +188,7 @@ onBeforeUnmount(() => {
 }
 .tabs-container {
   min-width: min-content;
+  gap: 3px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -203,12 +202,13 @@ onBeforeUnmount(() => {
     display: none;
   }
   & > li {
-    transition: all 0.15s ease-in-out;
+    transition: color 120ms ease, background-color 120ms ease;
+    border-radius: 7px;
     position: relative;
-    padding: 0 28px 0 8px;
+    padding: 0 28px 0 12px;
     cursor: pointer;
-    color: var(--editorColor50);
-    font-size: 12px;
+    color: var(--ui-secondary);
+    font-size: 13px;
     line-height: 28px;
     height: 28px;
     max-width: 280px;
@@ -227,11 +227,13 @@ onBeforeUnmount(() => {
       box-sizing: border-box;
       opacity: 0;
     }
-    &:focus {
-      outline: none;
+    &:focus-visible {
+      outline: 2px solid var(--ui-focus);
+      outline-offset: -2px;
     }
-    &:hover {
-      background: var(--floatBgColor) !important;
+    &:not(.active):hover {
+      color: var(--ui-ink);
+      background: var(--ui-rest);
     }
     &:hover > .close-icon,
     & > .close-icon:focus-visible {
@@ -271,17 +273,10 @@ onBeforeUnmount(() => {
     }
   }
   & > li.active {
-    background: var(--itemBgColor);
+    background: var(--ui-selected);
+    color: var(--ui-ink);
+    font-weight: 600;
     z-index: 3;
-    &:after {
-      content: '';
-      position: absolute;
-      left: 0;
-      bottom: 0;
-      right: 0;
-      height: 2px;
-      background: var(--themeColor);
-    }
   }
   & > li.preview > span {
     font-style: italic;
@@ -297,19 +292,15 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-around;
   cursor: pointer;
-  color: var(--editorColor50);
-  opacity: 0;
-  &.always-visible,
-  &:focus-visible {
-    opacity: 1;
-  }
+  color: var(--ui-secondary);
+  margin-inline: 3px;
+  border-radius: 7px;
+  transition: background-color 120ms ease;
 }
-
 .editor-tabs > .new-file:hover {
-  transition: all 0.15s ease-in-out;
+  background: var(--ui-rest);
   & > svg {
     fill: var(--focusColor);
   }
 }
-
 </style>

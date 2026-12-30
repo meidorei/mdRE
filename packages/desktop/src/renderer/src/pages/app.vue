@@ -272,3 +272,118 @@ onMounted(async () => {
   }
 }
 </style>
+
+<style>
+/* The statistics popover and Element Plus overlays are mounted outside the editor. */
+:root {
+  --ui-ink: color-mix(in srgb, var(--sideBarTitleColor) 66%, var(--editorColor));
+  --ui-secondary: color-mix(in srgb, var(--editorColor) 86%, var(--editorBgColor));
+  --ui-rest: color-mix(in srgb, var(--editorColor) 6%, transparent);
+  --ui-selected: color-mix(in srgb, var(--sideBarTitleColor) 8%, transparent);
+  --ui-active: color-mix(in srgb, var(--sideBarTitleColor) 13%, transparent);
+  --ui-focus: color-mix(in srgb, var(--themeColor) 55%, var(--editorColor));
+  --ui-shadow: 0 1px 4px rgb(0 0 0 / 5%), 0 12px 38px rgb(0 0 0 / 11%), 0 0 0 1px var(--floatBorderColor);
+  --ui-scrim: rgb(20 22 25 / 18%);
+}
+body.dark {
+  --ui-rest: color-mix(in srgb, var(--editorColor) 10%, transparent);
+  --ui-selected: color-mix(in srgb, var(--sideBarTitleColor) 14%, transparent);
+  --ui-active: color-mix(in srgb, var(--sideBarTitleColor) 19%, transparent);
+  --ui-scrim: rgb(0 0 0 / 33%);
+}
+
+:is(.command-palette, .print-settings-dialog, .rename, .about-dialog, .import-dialog) .el-overlay {
+  background-color: var(--ui-scrim);
+}
+.editor-middle :is(.print-settings-dialog, .about-dialog, .rename, .import-dialog) .el-dialog {
+  color: var(--editorColor);
+  background: var(--floatBgColor);
+  border: 0;
+  border-radius: 16px;
+  box-shadow: var(--ui-shadow);
+  margin: max(16px, min(12vh, (100vh - 510px) / 2)) auto;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  --el-dialog-padding-primary: 20px;
+  --el-dialog-title-font-size: 18px;
+  --el-text-color-regular: var(--editorColor);
+  --el-text-color-primary: var(--ui-ink);
+  --el-color-primary: var(--ui-focus);
+}
+
+:is(.command-palette, .search-bar, .side-bar-search, .rename) input::placeholder {
+  color: var(--ui-secondary);
+  opacity: 1;
+}
+
+:is(.search-bar, .side-bar-search) .controls button {
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+}
+:is(.search-bar, .side-bar-search) button:not(:disabled):hover { background: var(--ui-rest); }
+:is(.search-bar, .side-bar-search) .controls button.active {
+  background: color-mix(in srgb, var(--themeColor) 17%, transparent);
+}
+:is(.search-bar, .side-bar-search) .controls button.active svg {
+  fill: var(--ui-focus);
+}
+:is(.search-bar, .side-bar-search) .input-focus-border:has(> input:focus):not(.error) {
+  border-color: var(--ui-focus);
+}
+
+.editor-middle .recent-files-projects .centered-group {
+  color: var(--ui-secondary);
+  font-size: 15px;
+}
+.side-bar :is(.open-project, .empty-project, .no-data) .el-button.is-text.is-has-bg,
+.recent-files-projects .centered-group .el-button.is-text.is-has-bg,
+.editor-middle .print-settings-dialog .button-controlls .button-primary {
+  font-size: 14px;
+  padding-inline: 20px;
+  height: 36px;
+  border: none;
+  border-radius: 9px;
+  box-shadow: none;
+  font-weight: 500;
+}
+.editor-middle .print-settings-dialog .button-controlls .button-primary {
+  color: var(--editorBgColor);
+  background: var(--ui-ink);
+}
+.editor-middle .print-settings-dialog .button-controlls .button-primary:hover {
+  background: var(--editorColor);
+}
+
+:is(.editor-container, .document-statistics-popover) :is(button, .button, [role="tab"]):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+}
+.editor-container :is(.editor-component, .source-code, .opened-files-list, .tree-wrapper, .project-trees, .search-result, .el-tabs__content)::-webkit-scrollbar,
+.document-statistics-popover::-webkit-scrollbar {
+  background: transparent;
+}
+.editor-container :is(.editor-component, .source-code, .opened-files-list, .tree-wrapper, .project-trees, .search-result, .el-tabs__content)::-webkit-scrollbar-thumb,
+.document-statistics-popover::-webkit-scrollbar-thumb {
+  border-radius: 10px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-container .title-bar :is(.title, .filename),
+  .editor-tabs .tabs-container > li,
+  .editor-tabs .new-file {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .command-palette .command-item.active,
+  .editor-tabs .tabs-container > li.active,
+  .side-bar-toc .el-tree-node.is-current > .el-tree-node__content,
+  .side-bar-file.current {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+</style>

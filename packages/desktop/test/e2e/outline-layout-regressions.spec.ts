@@ -19,6 +19,25 @@ test.beforeEach(async() => {
 })
 test.afterEach(async() => { await app?.close() })
 
+test('find and replace stay reachable with both navigation panes open', async() => {
+  await sizeEditor(app, page, 550, 350)
+  const workspace = page.locator('.editor-with-tabs > .container')
+  await expect.poll(() => workspace.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0)
+  const top = await page.locator('.document-body').evaluate(el => el.getBoundingClientRect().top)
+  await sendIpcToRenderer(app, 'mt::editor-edit-action', 'find')
+  const bar = page.locator('.search-bar')
+  await expect(bar.locator('.search input')).toBeFocused()
+  await expect(bar).toBeInViewport({ ratio: 1 })
+  await bar.locator('.left-arrow').click()
+  await expect(bar.locator('.replace input')).toBeVisible()
+  await expect(bar).toBeInViewport({ ratio: 1 })
+  await workspace.evaluate(el => { el.scrollLeft = el.scrollWidth })
+  await expect(bar.locator('.close-search')).toBeInViewport({ ratio: 1 })
+  await bar.locator('.close-search').click()
+  await expect(bar).toBeHidden()
+  await expect.poll(() => page.locator('.document-body').evaluate(el => el.getBoundingClientRect().top)).toBe(top)
+})
+
 for (const position of ['left', 'right']) {
   test(`${position} outline preserves readable content at the minimum window width`, async() => {
     await page.evaluate(tocPosition => {

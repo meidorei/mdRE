@@ -186,6 +186,9 @@ const handleSearchResultClick = (searchMatch: SearchMatch): void => {
   overflow: hidden;
 }
 .search-result-item .title .filename {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink);
   font-size: 12px;
   text-overflow: ellipsis;
   overflow: hidden;
@@ -193,10 +196,15 @@ const handleSearchResultClick = (searchMatch: SearchMatch): void => {
   padding-right: 8px;
 }
 .search-result-item .matches ul {
+  margin-block: 4px;
   padding-left: 0;
   list-style-type: none;
 }
 .search-result-item .matches ul li {
+  line-height: 24px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  border-radius: 6px;
   display: block;
   padding: 2px 16px;
   padding-right: 0;
@@ -205,12 +213,12 @@ const handleSearchResultClick = (searchMatch: SearchMatch): void => {
   font-size: 0;
 }
 .search-result-item .matches ul li .highlight {
-  background: var(--highlightColor);
   line-height: 16px;
   height: 16px;
   display: inline-block;
-  color: var(--sideBarTextColor);
-  border-radius: 1px;
+  color: var(--ui-ink);
+  background: color-mix(in srgb, var(--themeColor) 19%, transparent);
+  border-radius: 3px;
 }
 .search-result-item .matches ul li:hover {
   background: var(--sideBarItemHoverBgColor);
@@ -236,27 +244,27 @@ const handleSearchResultClick = (searchMatch: SearchMatch): void => {
 .title {
   display: flex;
   align-items: center;
-  color: var(--sideBarTextColor);
+  color: var(--ui-secondary);
 }
 .title .filename {
   flex: 1;
 }
 .title .filename .extension {
-  color: var(--sideBarTextColor);
+  color: var(--ui-secondary);
   font-size: 12px;
 }
 .title .match-count {
   display: inline-block;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 16px;
   text-align: center;
   min-width: 16px;
   height: 16px;
-  padding: 0 5px;
-  border-radius: 3px;
+  padding: 1px 4px;
+  border-radius: 5px;
   flex-shrink: 0;
-  background: var(--itemBgColor);
-  color: var(--sideBarTextColor);
+  background: var(--ui-rest);
+  color: var(--ui-secondary);
 }
 
 .folder-path {
@@ -270,13 +278,13 @@ const handleSearchResultClick = (searchMatch: SearchMatch): void => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--sideBarTextColor);
+  color: var(--ui-secondary);
 }
 
 .icon-arrow {
   transition: transform 0.25s ease-out;
   transform: rotate(90deg);
-  color: var(--sideBarTextColor);
+  color: var(--ui-secondary);
   cursor: pointer;
 }
 .icon-arrow.fold {

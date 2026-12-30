@@ -159,10 +159,9 @@ const returnToFiles = (restoreFocus = true): void => {
   padding-top: 32px;
   box-sizing: border-box;
   position: relative;
-  color: var(--sideBarColor);
   user-select: none;
-  background: var(--sideBarBgColor);
-  border-right: 1px solid var(--itemBgColor);
+  background: color-mix(in srgb, var(--sideBarBgColor) 72%, var(--editorBgColor));
+  color: var(--editorColor);
 }
 
 .sidebar-header,
@@ -170,9 +169,11 @@ const returnToFiles = (restoreFocus = true): void => {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  padding: 4px 8px;
   -webkit-app-region: no-drag;
 }
+
+.sidebar-header { padding: 12px 12px 9px; }
+.sidebar-footer { padding: 8px 12px 12px; }
 
 .add-folder-button {
   margin-left: auto;
@@ -181,7 +182,9 @@ const returnToFiles = (restoreFocus = true): void => {
 .sidebar-title {
   flex: 1;
   padding-left: 7px;
-  font-size: 13px;
+  color: var(--ui-ink);
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .sidebar-header button,
@@ -189,15 +192,16 @@ const returnToFiles = (restoreFocus = true): void => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 4px;
-  color: var(--sideBarIconColor);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--ui-secondary);
 }
 
 .sidebar-header button:hover,
 .sidebar-footer button:hover {
-  background: var(--sideBarItemHoverBgColor);
+  background: var(--ui-rest);
+  color: var(--ui-ink);
 }
 
 .sidebar-header svg,

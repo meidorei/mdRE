@@ -5,7 +5,7 @@
       :show-close="false"
       :modal="true"
       custom-class="ag-dialog-table"
-      width="500px"
+      width="min(560px, calc(100vw - 48px))"
       @close="handleDialogClose"
     >
       <template #header>
@@ -422,42 +422,53 @@ onBeforeUnmount(() => {
 }
 
 .search-wrapper {
-  position: absolute;
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 500px;
-  height: auto;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 8px;
-  margin: 0 auto;
-  margin-top: 8px;
   box-sizing: border-box;
   color: var(--editorColor);
+  width: 100%;
+  border: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  padding: 12px;
   background: var(--floatBgColor);
-  border: 1px solid var(--floatBorderColor);
-  border-radius: 4px;
-  box-shadow: 0 3px 8px 3px var(--floatShadow);
-  z-index: 10000;
+  box-shadow: var(--ui-shadow);
 }
 .input-wrapper {
-  display: block;
   width: 100%;
-  border: 1px solid var(--inputBgColor);
-  background: var(--inputBgColor);
-  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  color: var(--ui-secondary);
+  border-radius: 9px;
+  border: 0;
+  padding-inline: 14px;
+  background: var(--ui-rest);
+}
+.input-wrapper::before {
+  content: '';
+  height: 18px;
+  width: 18px;
+  flex: none;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.2' cy='10.2' r='7.3'/%3E%3Cpath d='m16 16 5 5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.input-wrapper:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--editorColor) 24%, transparent);
 }
 input.search {
-  width: 100%;
-  height: 30px;
-  margin: 0 10px;
-  font-size: 14px;
-  color: var(--editorColor);
   background: transparent;
   outline: none;
   border: none;
+  color: var(--ui-ink);
+  padding: 0;
+  height: 42px;
+  font-size: 15px;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
 }
 .cpt-loading {
   position: relative;
@@ -473,51 +484,61 @@ ul.commands {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-height: 300px;
+  max-height: min(370px, 78vh - 80px);
   padding: 0;
   margin: 8px 0 0 0;
   box-sizing: border-box;
   list-style: none;
-  overflow: hidden;
-  overflow-y: scroll;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .no-results {
-  padding: 14px 8px;
-  font-size: 13px;
+  padding: 26px 12px 18px;
   text-align: center;
-  opacity: 0.6;
+  font-size: 13px;
+  color: var(--ui-secondary);
 }
-ul.commands li {
-  position: relative;
+.command-item {
   display: flex;
-  flex-direction: row;
-  justify-content: space-between;
   align-items: center;
-  max-width: 100%;
-  height: 35px;
-  padding: 0 8px;
-  font-size: 14px;
-  line-height: 35px;
-  text-overflow: ellipsis;
   cursor: pointer;
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 12px;
+  font-size: 14px;
+  border-radius: 8px;
+  height: 37px;
+  line-height: 37px;
+  gap: 14px;
+  color: var(--editorColor);
 }
-ul.commands li:hover {
-  background: var(--floatHoverColor);
-  opacity: 0.9;
+.command-item:not(.active):hover {
+  background: color-mix(in srgb, var(--editorColor) 5%, transparent);
 }
-ul.commands li.active {
-  background: var(--floatHoverColor);
+/* Enter follows the keyboard selection, even while the pointer is on another row. */
+.command-item.active {
+  background: var(--ui-active);
+  color: var(--ui-ink);
 }
-ul.commands li.group-header {
+.command-item.disabled.active { background: var(--ui-selected); }
+.command-item.disabled .title { color: var(--ui-secondary); }
+.command-item.active > .title { font-weight: 600; }
+.command-item.active:not(.disabled)::after {
+  content: '';
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-linejoin='round' stroke-linecap='round' stroke-width='1.7'%3E%3Cpath d='M16 4v6a2 2 0 0 1-2 2H3m4-4-4 4 4 4'/%3E%3C/svg%3E") center / contain no-repeat;
+  flex: 0 0 16px;
+  height: 16px;
+}
+.group-header {
+  flex-shrink: 0;
   height: 24px;
-  padding-top: 4px;
-  font-size: 12px;
+  padding: 6px 12px 3px;
   line-height: 24px;
-  opacity: 0.6;
-  cursor: default;
-}
-ul.commands li.group-header:hover {
-  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-secondary);
 }
 ul.commands li span {
   text-overflow: ellipsis;
@@ -526,14 +547,18 @@ ul.commands li span {
 }
 ul.commands li span.detail {
   margin-left: 8px;
-  font-size: 12px;
-  opacity: 0.6;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ui-secondary);
 }
 ul.commands li span.right {
+  margin-left: auto;
+  flex: none;
   display: flex;
   align-items: center;
 }
 ul.commands li button.remove {
+  border-radius: 5px;
   padding: 0 6px;
   font-size: 16px;
   line-height: 1;
@@ -547,6 +572,8 @@ ul.commands li:hover button.remove,
 ul.commands li.active button.remove {
   opacity: 0.7;
 }
+ul.commands li button.remove:hover { background: var(--ui-rest); }
+ul.commands li button.remove:focus-visible { opacity: 1; }
 ul.commands li span.shortcut {
   font-size: 12px;
   line-height: 20px;
@@ -554,16 +581,16 @@ ul.commands li span.shortcut {
 ul.commands li span.shortcut > kbd {
   display: inline-block;
   margin-left: 4px;
-  padding: 1px 7px;
   min-width: 10px;
   text-align: center;
   font-family: inherit;
-  font-size: 12px;
-  line-height: 18px;
+  border: none;
+  border-radius: 5px;
+  background: var(--ui-rest);
   color: var(--editorColor);
-  background: var(--floatBgColor);
-  border: 1px solid var(--floatBorderColor);
-  border-radius: 4px;
+  font-size: 12px;
+  line-height: 19px;
+  padding: 1px 6px;
 }
 
 .fade-enter-active,
@@ -581,15 +608,17 @@ ul.commands li span.shortcut > kbd {
 
 .command-palette .el-dialog,
 .command-palette .el-dialog.ag-dialog-table {
-  box-shadow: none !important;
-  border: none !important;
-  background: none !important;
+  margin: clamp(42px, 14vh, 132px) auto 0;
+  padding: 0;
+  box-shadow: none;
+  border: none;
+  background: transparent;
 }
 .command-palette .el-dialog__header {
-  margin-bottom: 20px;
-  padding: 0 !important;
+  margin: 0;
+  padding: 0;
 }
 .command-palette .el-dialog__body {
-  display: none !important;
+  display: none;
 }
 </style>

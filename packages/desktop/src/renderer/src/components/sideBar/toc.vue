@@ -284,7 +284,7 @@ const handleClick = (data: { slug?: unknown }): void => {
 }
 
 .side-bar-toc .el-tree-node {
-  margin-top: 8px;
+  margin-top: 3px;
 }
 
 .side-bar-toc .el-tree {
@@ -305,6 +305,7 @@ const handleClick = (data: { slug?: unknown }): void => {
    truncation is re-declared here. `color: inherit` overrides the gray that
    `el-text` imposed, which beat the themed color from `.el-tree` (#5094). */
 .side-bar-toc .el-tree-node__label {
+  line-height: 1.55;
   display: inline-block;
   max-width: 100%;
   overflow: hidden;
@@ -319,19 +320,26 @@ const handleClick = (data: { slug?: unknown }): void => {
   color: var(--sideBarIconColor);
 }
 
-.side-bar-toc .el-tree-node:focus > .el-tree-node__content {
-  background-color: var(--sideBarItemHoverBgColor);
+.side-bar-toc .el-tree-node__content {
+  border-radius: 7px;
+  min-height: 31px;
+  font-size: 14px;
+  padding-right: 8px;
+  color: var(--editorColor);
 }
-
-.side-bar-toc .el-tree-node__content:hover {
-  background: var(--sideBarItemHoverBgColor);
+.side-bar-toc .el-tree > .el-tree-node > .el-tree-node__content {
+  font-weight: 600;
+  color: var(--ui-ink);
 }
-
-/* Element Plus paints `.is-current` from a selector carrying
-   `.el-tree--highlight-current`, so overriding it needs that class too. */
 .side-bar-toc .el-tree--highlight-current .el-tree-node.is-current > .el-tree-node__content {
-  background-color: var(--sideBarItemHoverBgColor);
-  color: var(--themeColor);
+  background: var(--ui-selected);
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+.side-bar-toc .el-tree-node__content:hover { background: var(--ui-rest); }
+.side-bar-toc .el-tree-node:focus-visible > .el-tree-node__content {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
 }
 
 .side-bar-toc > li {
@@ -350,7 +358,7 @@ const handleClick = (data: { slug?: unknown }): void => {
 .side-bar-toc-wordwrap .el-tree-node__content {
   white-space: normal;
   height: auto;
-  min-height: 26px;
+  min-height: 31px;
 }
 
 .side-bar-toc-wordwrap .el-tree-node__content .el-tree-node__label {

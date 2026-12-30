@@ -238,13 +238,15 @@ watch(
 </script>
 
 <style scoped>
-.document-statistics-trigger {
+.document-statistics-trigger.el-button {
   -webkit-app-region: no-drag;
-  height: 24px;
-  margin-right: 10px;
-  padding: 0 8px;
+  padding: 0 7px;
   border-radius: 6px;
-  color: var(--editorColor50);
+  color: var(--ui-secondary);
+  margin-right: 0;
+  font-variant-numeric: tabular-nums;
+  height: 26px;
+  font-weight: 400;
   font-size: 13px;
   line-height: 24px;
   transition: background-color 0.2s ease-in-out;
@@ -263,8 +265,8 @@ watch(
 .document-statistics-trigger.el-button.is-text:hover,
 .document-statistics-trigger.el-button.is-text:focus-visible,
 .document-statistics-trigger.el-button.is-text:active {
-  background: var(--sideBarBgColor);
-  color: var(--sideBarTitleColor);
+  background: var(--ui-rest);
+  color: var(--ui-ink);
 }
 
 .document-statistics-trigger.el-button.is-text:focus-visible {
@@ -289,12 +291,11 @@ watch(
 }
 
 .document-statistics__heading {
-  margin-bottom: 10px;
-  color: var(--editorColor50);
-  font-size: 12px;
+  font-size: 14px;
+  line-height: 22px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  color: var(--ui-ink);
+  margin: 0 0 7px;
   white-space: nowrap;
 }
 
@@ -307,8 +308,9 @@ watch(
 
 .document-statistics__metric {
   width: 100%;
-  height: 38px;
-  padding: 0 8px;
+  padding: 0;
+  height: 28px;
+  justify-content: space-between;
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -318,9 +320,9 @@ watch(
 
 .document-statistics__icon {
   flex: none;
-  margin-right: 12px;
+  margin-right: 7px;
   color: var(--editorColor50);
-  font-size: 18px;
+  font-size: 15px;
 }
 
 .document-statistics__label {
@@ -334,13 +336,15 @@ watch(
   flex: none;
   margin-left: auto;
   padding-left: 12px;
-  color: var(--editorColor);
+  font-weight: 600;
+  color: var(--ui-ink);
   font-variant-numeric: tabular-nums;
 }
 
 .document-statistics__divider {
-  margin: 12px 0;
-  border-color: var(--editorColor10);
+  border: 0;
+  margin: 14px 0;
+  height: 0;
 }
 
 .document-statistics__file-row {
@@ -354,6 +358,13 @@ watch(
 .document-statistics__mode-switch {
   margin-left: auto;
   flex: none;
+}
+
+.document-statistics__reading-mode {
+  background: var(--ui-rest);
+  border-radius: 9px;
+  padding: 5px 10px;
+  margin-inline: -8px;
 }
 
 .document-statistics__reading-mode .document-statistics__file-label {
@@ -371,9 +382,9 @@ watch(
 }
 
 .document-statistics__file-info .document-statistics__file-row {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 
 .document-statistics__file-label {
@@ -396,17 +407,38 @@ watch(
 
 .document-statistics__file-info .document-statistics__file-value {
   margin-left: 0;
-  padding-left: 30px;
+  color: var(--ui-secondary);
 }
 </style>
 
 <style>
+.editor-middle:has(.mu-read-only) .document-statistics-trigger.el-button::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: 5px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.8'%3E%3Crect x='3.8' y='8.2' width='12.4' height='9' rx='2.4'/%3E%3Cpath d='M6 8V6a4 4 0 0 1 8 0v2M10 11v3'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+@media (max-width: 685px) {
+  .editor-container .title-bar .document-statistics-trigger.el-button { padding-inline: 3px; font-size: 12px; }
+  .editor-container .title-bar .document-statistics-trigger__label { margin-right: 3px; }
+  .editor-container .title-bar .document-statistics-trigger__value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 84px;
+  }
+}
 .document-statistics-popover.el-popover.el-popper {
-  padding: 18px;
-  border: 1px solid var(--floatBorderColor);
-  border-radius: 14px;
+  border-radius: 15px;
+  border: 0;
+  padding: 18px 20px;
+  box-shadow: var(--ui-shadow);
+  max-height: calc(100vh - 68px);
+  box-sizing: border-box;
+  overflow-y: auto;
   background: var(--floatBgColor);
-  box-shadow: var(--floatShadow);
   color: var(--editorColor);
 }
 </style>

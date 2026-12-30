@@ -1,6 +1,7 @@
 <template>
   <div
     class="editor-wrapper"
+    :data-document-theme="preferencesStore.customCss ? undefined : theme"
     :class="[
       { typewriter: typewriter, focus: focus, source: sourceCode, 'viewer-open': viewerOpen }
     ]"
@@ -2283,6 +2284,52 @@ onBeforeUnmount(() => {
 }
 
 @media screen {
+  /* Screen typography only. Custom styles and exported documents keep their own layout. */
+  .editor-wrapper[data-document-theme] .mu-container {
+    --blockquote-border-color: color-mix(in srgb, var(--editorColor) 32%, transparent);
+    --blockquote-text-color: var(--ui-secondary);
+    --table-border-color: color-mix(in srgb, var(--editorColor) 16%, transparent);
+  }
+  .editor-wrapper[data-document-theme="light"] .mu-container {
+    --link-color: #126949;
+    --h1-color: #222427;
+    --h2-color: #26292c;
+    --h3-color: #2e3034;
+    --strong-color: #27292d;
+    --editor-color: #37393e;
+  }
+  .editor-wrapper[data-document-theme="dark"] .mu-container {
+    --link-color: #83bcff;
+  }
+  .editor-wrapper[data-document-theme] .mu-container :is(a.mu-inline-rule,span.mu-inline-rule.mu-link) {
+    text-decoration-line: underline;
+    text-decoration-color: color-mix(in srgb,currentColor 58%,transparent);
+    text-underline-offset: .21em;
+    text-decoration-thickness: 1px;
+  }
+  .editor-wrapper[data-document-theme] .mu-container > h1 {
+    font-size: 2em;
+    margin-block: .53em .72em;
+  }
+  .editor-wrapper[data-document-theme] .mu-container > h2 {
+    font-size: 1.48em;
+    margin-block: 1.24em .52em;
+  }
+  .editor-wrapper[data-document-theme] .mu-container > h3 {
+    font-size: 1.21em;
+    margin-block: 1.2em .6em;
+  }
+  .editor-wrapper[data-document-theme] .mu-container > :is(p, blockquote, ul, ol),
+  .editor-wrapper[data-document-theme] .mu-paragraph-group > p {
+    margin-block: .76em;
+  }
+  .editor-wrapper[data-document-theme] .mu-container > blockquote {
+    padding-block: .12em;
+  }
+  .editor-wrapper[data-document-theme] .mu-container .mu-table-inner tr th {
+    background: var(--ui-rest);
+  }
+
   /* Do not clip handles or skip layout of off-screen rows. */
   :where(html[data-webview2]:not(:has(> head > #custom-styles))) .editor-component .mu-container > figure.mu-table {
     contain: layout;
@@ -2299,5 +2346,47 @@ onBeforeUnmount(() => {
 .typewriter .editor-component {
   padding-top: calc(50vh - 136px);
   padding-bottom: calc(50vh - 54px);
+}
+
+.editor-middle .ag-insert-table-dialog.el-dialog {
+  border-radius: 15px;
+  border: 0;
+  box-shadow: var(--ui-shadow);
+  width: min(452px, 90vw) !important;
+  max-height: calc(100vh - 42px);
+  margin: max(16px, 15vh) auto 16px;
+  overflow: auto;
+  padding: 22px;
+  color: var(--editorColor);
+  --el-text-color-regular: var(--editorColor);
+  --el-text-color-primary: var(--ui-ink);
+}
+.editor-middle .ag-insert-table-dialog .el-dialog__header {
+  padding: 0 0 16px;
+}
+.ag-insert-table-dialog .dialog-title {
+  color: var(--ui-ink);
+  font-weight: 600;
+  font-size: 17px;
+}
+.editor-middle .ag-insert-table-dialog .el-input-number .el-input,
+.editor-middle .ag-insert-table-dialog .el-input-number input {
+  background: transparent;
+  color: var(--editorColor);
+}
+.editor-middle .ag-insert-table-dialog .el-input__wrapper {
+  background: var(--ui-rest);
+  border-radius: 8px;
+  box-shadow: none;
+}
+.editor-middle .ag-insert-table-dialog .el-input__wrapper.is-focus {
+  box-shadow: inset 0 0 0 1.5px var(--ui-focus);
+}
+.editor-middle .ag-insert-table-dialog .el-button { border-radius: 8px; }
+.editor-middle .ag-insert-table-dialog .el-button--primary {
+  color: var(--editorBgColor);
+  background: var(--ui-ink);
+  box-shadow: none;
+  border: none;
 }
 </style>

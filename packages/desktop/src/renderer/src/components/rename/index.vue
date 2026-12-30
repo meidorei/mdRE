@@ -80,7 +80,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style>
+.editor-middle .rename .el-dialog { margin: 15vh auto 18px; padding: 10px; }
 .rename .el-dialog__header {
+  margin: 0;
+  padding: 0;
   box-sizing: border-box;
 }
 .rename .el-dialog__body {
@@ -89,32 +92,18 @@ onBeforeUnmount(() => {
 </style>
 
 <style scoped>
-.search-wrapper {
-  margin-top: 8px;
-  z-index: 10000;
-  position: relative;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 410px;
-  box-sizing: border-box;
+.search-wrapper .input-wrapper {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  box-shadow: none;
+  box-sizing: border-box;
   border: none;
-  border-radius: 3px;
-  margin: 0;
-  padding: 0 8px;
-
-  & .input-wrapper {
-    display: flex;
-    width: 100%;
-    border: 1px solid var(--inputBgColor);
-    border-radius: 3px;
-    & input {
-      background: transparent;
-    }
-  }
+  align-items: center;
+  background: var(--ui-rest);
+  color: var(--ui-ink);
+  border-radius: 9px;
+  padding: 5px;
+}
+.search-wrapper .input-wrapper:focus-within {
+  box-shadow: inset 0 0 0 1px var(--ui-focus);
 }
 .search {
   width: 100%;
@@ -123,8 +112,10 @@ onBeforeUnmount(() => {
   border: none;
   font-size: 14px;
   padding: 0 8px;
-  margin: 0 10px;
-  color: var(--sideBarColor);
+  margin: 0;
+  min-width: 0;
+  background: transparent;
+  color: var(--ui-ink);
 }
 .search-wrapper svg {
   margin: 0 5px;
