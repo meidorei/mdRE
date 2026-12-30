@@ -227,7 +227,12 @@ node node_modules/tsx/dist/cli.mjs test/parity/scroll.ts $results $electron $win
 
 要单独检查代码改动对滚动的影响，把 `$previous` 设为上一个 Tauri 发布程序的绝对路径，执行 `node node_modules/tsx/dist/cli.mjs test/parity/scroll.ts $results $previous $windows 10 165 --tauri-baseline`。两版都走 WebView2，分别使用自己的临时资料目录。按 `programs.json` 中的摘要确认程序，结果中 `baseline` 是上一版，`tauri` 是待测版。与 Electron 比较时省略此选项。
 
-逐条执行，期间避免运行构建或其他界面测试。在共用的 Windows 桌面测试时，可只对当前测试进程设置 `MDRE_PARITY_IDLE_SECONDS`（1 至 3600 秒）。每次启动便携程序前会等待桌面空闲，减少测试窗口打断输入的机会。此选项只查询距上次输入的时间，等待和查询耗时均不计入启动时间。它无法阻止测试过程中途切换焦点。每条命令在开头打印本次数据目录，样本分别写入其中的 `measurements.json`。将 `bench.ts` 和 `search.ts` 生成的两个 JSON 文件的绝对路径依次传给 `node node_modules/tsx/dist/cli.mjs test/parity/results.ts`，可重新汇总配对样本。脚本检查轮次、运行顺序、事件数与搜索命中数，缺失或多出的样本会报错。综合滚动固定每轮 120 个间隔。脚本从逐帧记录重新计数，核对三个阈值的每轮占比，再按总次数计算平均占比，避免相同的长帧总数因浮点累加顺序不同而产生差值。
+逐条执行，期间避免运行构建或其他界面测试。需要在共用的 Windows 桌面上运行时，可在测试子进程中单独或同时设置以下选项。[启动脚本](../test/parity/webview.ts)在每次启动便携程序之前[等待](../test/parity/idle.ps1)，等待和查询均不计入启动时间。
+
+- `MDRE_PARITY_IDLE_SECONDS` 指定距上次桌面输入的秒数（1 至 3,600），只读取经过的时间。用户中途操作仍可能改变窗口焦点。
+- `MDRE_PARITY_MIN_COMMIT_MIB` 指定 Windows 系统提交限额所需的剩余空间，取正整数，单位为 MiB。例如设为 `1536` 时，`CommitLimit - CommittedBytes` 低于 1,536 MiB 就等 5 秒再查。物理内存仍有空余时，系统提交量也可能接近上限。检查不会预留内存，若其他进程在启动后大量申请内存，测试仍可能中断。
+
+每条命令在开头打印本次数据目录，样本分别写入其中的 `measurements.json`。将 `bench.ts` 和 `search.ts` 生成的两个 JSON 文件的绝对路径依次传给 `node node_modules/tsx/dist/cli.mjs test/parity/results.ts`，可重新汇总配对样本。脚本检查轮次、运行顺序、事件数与搜索命中数，缺失或多出的样本会报错。综合滚动固定每轮 120 个间隔。脚本从逐帧记录重新计数，核对三个阈值的每轮占比，再按总次数计算平均占比，避免相同的长帧总数因浮点累加顺序不同而产生差值。
 
 启动从创建进程计至正文可编辑，分别使用新建测试资料和第二次启动。内存统计整个进程树，以 MiB 为单位。输入、切换和文档打开等待字体及两次动画帧回调。汇总保留中位数、P95、均值和极值，差值按新版减旧版计算。长帧比例用均值，输入和帧耗时用合并样本的 P95，其余主要指标用中位数。
 

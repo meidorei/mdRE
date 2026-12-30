@@ -211,12 +211,14 @@ export const startPortable = async(
   exe: string, edition: 'electron' | 'tauri', dir: string, files: string[] = []
 ) => {
   assert(isAbsolute(exe) && isAbsolute(dir))
-  // Keep the idle check outside both the startup timer and the port race.
+  // Keep desktop and memory checks outside both the startup timer and the port race.
   const quiet = process.env.MDRE_PARITY_IDLE_SECONDS
-  if (quiet) {
-    assert(/^\d+$/.test(quiet) && Number(quiet) >= 1 && Number(quiet) <= 3600)
+  const margin = process.env.MDRE_PARITY_MIN_COMMIT_MIB
+  if (quiet || margin) {
+    if (quiet) assert(/^\d+$/.test(quiet) && Number(quiet) >= 1 && Number(quiet) <= 3600)
+    if (margin) assert(/^\d+$/.test(margin) && Number(margin) >= 1 && Number(margin) <= 2147483647)
     await promisify(execFile)('pwsh.exe', [
-      '-NoProfile', '-NonInteractive', '-File', resolve('test/parity/idle.ps1'), quiet
+      '-NoProfile', '-NonInteractive', '-File', resolve('test/parity/idle.ps1'), quiet || '0', margin || '0'
     ], { windowsHide: true })
   }
   const connect = debugEndpoint(dir, edition)
