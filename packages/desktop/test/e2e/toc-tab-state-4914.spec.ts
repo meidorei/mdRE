@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { clickMenuById, launchWithMarkdown, makeRoomForOutline, sendIpcToRenderer } from './helpers'
+import { clickMenuById, launchWithMarkdown, makeRoomForOutline, pressHistoryShortcut, sendIpcToRenderer } from './helpers'
 
 const MARKDOWN = '# A\n\n## B\n\n### B1\n\n#### B2\n\n## C\n\n### C1\n'
 const ALL_LABELS = ['A', 'B', 'B1', 'B2', 'C', 'C1']
@@ -78,10 +78,10 @@ test.describe('TOC state belongs to each open tab (#4914)', () => {
     await expect(labels.nth(1)).toHaveAttribute('title', 'B2 计划')
     await expect(labels.nth(1)).toHaveAttribute('data-toc-key', '["b2-计划",0]')
     expect(await row.evaluate(el => el.isConnected && el.textContent)).toBe('B2 计划')
-    await page.keyboard.press('ControlOrMeta+z')
+    await pressHistoryShortcut(app, page, 'undo')
     await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
     await expect(labels.nth(1)).toHaveAttribute('data-toc-key', '["b",0]')
-    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y')
+    await pressHistoryShortcut(app, page, 'redo')
     await expect.poll(() => visibleLabels(page)).toEqual(renamed)
     expect(await row.evaluate(el => el.isConnected && el.textContent)).toBe('B2 计划')
     await row.dispose()
@@ -115,9 +115,9 @@ test.describe('TOC state belongs to each open tab (#4914)', () => {
       await expect(headings.last()).toHaveAttribute('data-toc-key', '["c",1]')
       await expect.poll(() => visibleLabels(page)).toEqual(renamed)
 
-      await page.keyboard.press('ControlOrMeta+z')
+      await pressHistoryShortcut(app, page, 'undo')
       await expect.poll(() => visibleLabels(page)).toEqual(before)
-      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y')
+      await pressHistoryShortcut(app, page, 'redo')
       await expect.poll(() => visibleLabels(page)).toEqual(renamed)
       await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, MARKDOWN)
       await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)

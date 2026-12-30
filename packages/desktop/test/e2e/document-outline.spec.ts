@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { launchWithMarkdown, clickMenuById, waitForEditor, profilePath, readApplicationMenu, sendIpcToRenderer, sizeEditor } from './helpers'
+import { launchWithMarkdown, clickMenuById, waitForEditor, profilePath, readApplicationMenu, pressHistoryShortcut, sendIpcToRenderer, sizeEditor } from './helpers'
 
 const markdown = Array.from({ length: 45 }, (_, i) =>
   `# Section ${i + 1}\n\n${('Body text for this section.\n\n').repeat(12)}`
@@ -72,7 +72,7 @@ test('editing body text, headings and reference definitions keeps the live outli
   await page.keyboard.press('End')
   await page.keyboard.insertText('📝')
   await expect(labels).toHaveText(['计划📝', '记录', '说明'])
-  await page.keyboard.press('ControlOrMeta+z')
+  await pressHistoryShortcut(app, page, 'undo')
   await expect(labels).toHaveText(original)
 
   // Only the definition changes. The heading containing the link stays put.
@@ -80,9 +80,9 @@ test('editing body text, headings and reference definitions keeps the live outli
   await page.keyboard.press('Home')
   await page.keyboard.insertText('x')
   await expect(labels).toHaveText(['计划', '记录', '[说明][guide]'])
-  await page.keyboard.press('ControlOrMeta+z')
+  await pressHistoryShortcut(app, page, 'undo')
   await expect(labels).toHaveText(original)
-  await page.keyboard.press('ControlOrMeta+z')
+  await pressHistoryShortcut(app, page, 'undo')
   await expect(paragraphs.first()).toHaveText('正文')
   await page.locator('.editor-tabs li').filter({ hasText: 'note.md' }).click()
   await expect(labels).toHaveCount(45)

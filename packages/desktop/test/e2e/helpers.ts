@@ -725,6 +725,16 @@ export const pressHostKey = async(
   }, { keyCode, modifiers })
 }
 
+// CDP keyboard events can skip Electron's native menu accelerators.
+export const pressHistoryShortcut = async(
+  app: ElectronApplication, page: Page, action: 'undo' | 'redo'
+): Promise<void> => {
+  const primary = process.platform === 'darwin' ? 'meta' : 'control'
+  if (action === 'undo') await pressHostKey(app, page, 'Z', [primary])
+  else if (process.platform === 'win32') await pressHostKey(app, page, 'Y', ['control'])
+  else await pressHostKey(app, page, 'Z', [primary, 'shift'])
+}
+
 export const makeRoomForOutline = async(app: ElectronApplication, page: Page): Promise<void> => {
   await sizeEditor(app, page, 1600, await page.evaluate(() => globalThis.innerHeight))
 }

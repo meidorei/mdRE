@@ -210,7 +210,7 @@ node node_modules/@playwright/test/cli.js test test/e2e/command-palette.spec.ts 
 
 - [测试入口](../test/parity/driver.vite.config.ts)生成 `dist/tauri-tests` 并注入 `window.__mdreSpec`。用例通过[共享辅助函数](../test/e2e/helpers.ts)选择 [Windows 驱动](../test/parity/specHost.ts)。测试结束后退出子进程。Electron 对照和正常发布都使用没有 `MDRE_E2E_WINDOWS_PATH`、`TAURI_CONFIG` 的独立进程。
 
-- `test/e2e/reading-mode.spec.ts`、`test/e2e/selection-review-regressions.spec.ts` 和 `test/e2e/diagram-viewer.spec.ts` 在 Windows 测试宿主中用内存数据检查复制标题链接、正文、只读表格全选和图表 PNG。图表用例在图片进入二进制通道之前接收导出的图像，核对复制凭据、PNG 文件头和解码后的像素。用 Electron 对照时，在测试子进程设置 `MDRE_TEST_ISOLATE_CLIPBOARD=1` 也会隔离剪贴板。未设置时 Electron 测试会使用系统剪贴板。其他用例是否涉及系统资源，需要按各自的调用检查。
+- `test/e2e/reading-mode.spec.ts`、`test/e2e/copy-anchor-link.spec.ts`、`test/e2e/selection-review-regressions.spec.ts` 和 `test/e2e/diagram-viewer.spec.ts` 在 Windows 测试宿主中用内存数据检查复制标题链接与改名后撤销、正文、只读表格全选和图表 PNG。图表用例在图片进入二进制通道之前接收导出的图像，核对复制凭据、PNG 文件头和解码后的像素。用 Electron 对照时，在测试子进程设置 `MDRE_TEST_ISOLATE_CLIPBOARD=1` 也会隔离剪贴板。未设置时 Electron 测试会使用系统剪贴板。其他用例是否涉及系统资源，需要按各自的调用检查。
 - 在运行窗口测试前结束 Cargo 测试和 Clippy 检查。普通 `cargo test` 可能覆盖 `target/debug/mdre.exe`，正在运行的调试程序也可能占用 Windows 构建文件。每次做过常规构建或测试后，使用上述 `TAURI_CONFIG` 重新执行 `cargo build --locked --offline --features parity-tests`。如测试等待 `window.__mdreSpec` 超时，检查该路径和构建特性，避免用正式版运行模拟对话框用例。
 
 ## 重复性能对照
