@@ -281,6 +281,10 @@ node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe sa
 
 在上述命令末尾加 `--compile`，可单独复查首字事件处理中的脚本编译。千段文档可运行 `node node_modules/tsx/dist/cli.mjs test/parity/inputTimings.ts $results $windows 8 1000 --compile`。[计时器](../test/parity/inputCompilation.ts)用首尾两个页面标记对齐 WebView2 的追踪时钟，保留该渲染线程的 `V8.CompileCode` 区间（`compilation.spans`，单位为毫秒）。`compileEvents` 是与当前字符处理重合的编译事件数，`handlerCompileMs` 是这些区间在 `markers[2]` 和 `markers[3]` 之间的并集时长。追踪有额外开销，结果存放在独立的 `input-compile-*` 目录中，与常规时序分开比较。
 
+观察超过 100 毫秒的帧间隔时，可单独使用 `--vsync`。普通程序运行 `node node_modules/tsx/dist/cli.mjs test/parity/inputTimings.ts $results $windows 8 10000 --vsync`，保存诊断程序运行 `node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe save 8 16 --vsync`。两次都使用新的测试目录。无需更改显示设置。
+
+[WebView2 追踪](../test/parity/webviewTrace.ts)将 `GpuVSyncThread` 的 `WinVSyncProvider::GetVSyncIntervalIfAvailable` 事件保存在每窗的 `vsync.queries`。用 `start`、`end` 与页面的帧回调或保存时间区间求交集，单位为毫秒。`cpuMs` 是线程实际使用的 CPU 时间，缺失时不能按零计算。输入测试的 `vsync.driftMs` 是窗口内两次标记的时钟偏差之差。保存测试按文档分段追踪，`vsync.driftMs` 取每窗四段中最大的绝对值。对照 Rust 时间戳时还要考虑每窗的 `uncertaintyMs`。不同 WebView2 版本可能不报告这项事件，数据缺失时脚本会报错。
+
 单独测启动时，在 `bench.ts` 的参数末尾加 `--startup-only`。同为 Tauri 时先写 `--tauri-baseline`。照常等到正文可编辑，结束计时后再读取导航、首页响应、DOM 就绪、宿主调用及焦点。用 `node node_modules/tsx/dist/cli.mjs test/parity/results.ts <startup.json>` 复算。保留同目录的 `programs.json`。普通综合对照和搜索也会记录程序摘要，复算时两份摘要必须一致。历史 Electron 对照若两边都没有摘要，仍可读取。
 
 保存计时结束后，[bench.ts](../test/parity/bench.ts) 按 UTF-8 回读样本，把 CRLF 统一为 LF 并去掉末尾空白，再比较正文。要验证文件字节、BOM 和换行，另跑[编码往返测试](tests/encoding.rs)，并对比目标格式下的预期字节与实际文件。

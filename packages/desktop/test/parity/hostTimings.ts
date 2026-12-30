@@ -1,5 +1,5 @@
 // tsx test/parity/hostTimings.ts <external directory> <exe> search|open|layout|save|render|render-host [windows] [option]
-// For search, pass input or keyup (legacy default). For save, pass saves per document.
+// For search, pass input or keyup (legacy default). For save, pass saves per document and optionally --vsync.
 // render uses an ordinary release. All other modes need parity-tests.
 // Diagnostic only. These measurements never feed into the migration score.
 import { strict as assert } from 'node:assert'
@@ -14,6 +14,7 @@ import { sha256 } from './muyaComparison'
 import { measureSave } from './saveTimings'
 import { fixture as searchFixture, openSearch, run as search } from './search'
 import { markWindowsProfile, startPortable } from './webview'
+import { observeVSync, type VSyncTrace } from './webviewTrace'
 
 type Host = Awaited<ReturnType<typeof startPortable>>
 type Marks = Record<string, number>
@@ -409,36 +410,46 @@ const correlateSave = async(clock: Clock, row: Awaited<ReturnType<typeof measure
   }
 }
 
-const saveRows = async(page: Page, clock: Clock, directory: string, round: number, savesPerDocument: number) => {
+const saveRows = async(
+  page: Page, clock: Clock, directory: string, round: number, savesPerDocument: number, vsync?: VSyncTrace
+) => {
   await showBenchmarkTabs(page)
   await delay(400)
   const rows = []
   const reopen = new Map<string, string>()
   for (const sample of examples('item-fences', round)) {
+    // Limit each GPU trace to one document. Long runs can overflow the
+    // browser trace buffer. Stop tracing only between measurements.
+    const stop = vsync ? await observeVSync(page) : undefined
     const row = await exerciseDocument(page, directory, sample, '--save')
     const { label } = sample
     rows.push({ label, index: 0, sha256: row.sha256, ...await correlateSave(clock, row) })
-    if (savesPerDocument === 1) continue
-
-    // Keep typing at the caret from the first measured save. Never use a
-    // per-window delay to aim for or avoid a particular animation frame.
-    const file = join(directory, row.name + '.md')
-    let expected = readFileSync(file, 'utf8')
-    for (let index = 1; index < savesPerDocument; index++) {
-      const char = ['📝', '甲', 'a', '乙'][index % 4]
-      await page.keyboard.insertText(char)
-      expected = expected.replace('\n', char + '\n')
-      await page.waitForFunction(() => !!document.querySelector('.tabs-container li.active.unsaved'))
-      const before = await state(page)
-      assert(before.dirty && before.name === file && before.text === expected, 'Unexpected edit before repeated save')
-      const timing = await measureSave(page, expected, true)
-      const result = await correlateSave(clock, timing)
-      const after = await state(page)
-      assert(!after.dirty && after.name === file && after.text === expected, 'Stale editor after repeated save')
-      assert(readFileSync(file, 'utf8') === expected, 'Saved document does not contain every edit')
-      rows.push({ label, index, sha256: sha256(file), ...result })
+    if (savesPerDocument > 1) {
+      // Keep typing at the caret from the first measured save. Never use a
+      // per-window delay to aim for or avoid a particular animation frame.
+      const file = join(directory, row.name + '.md')
+      let expected = readFileSync(file, 'utf8')
+      for (let index = 1; index < savesPerDocument; index++) {
+        const char = ['📝', '甲', 'a', '乙'][index % 4]
+        await page.keyboard.insertText(char)
+        expected = expected.replace('\n', char + '\n')
+        await page.waitForFunction(() => !!document.querySelector('.tabs-container li.active.unsaved'))
+        const before = await state(page)
+        assert(before.dirty && before.name === file && before.text === expected, 'Unexpected edit before repeated save')
+        const timing = await measureSave(page, expected, true)
+        const result = await correlateSave(clock, timing)
+        const after = await state(page)
+        assert(!after.dirty && after.name === file && after.text === expected, 'Stale editor after repeated save')
+        assert(readFileSync(file, 'utf8') === expected, 'Saved document does not contain every edit')
+        rows.push({ label, index, sha256: sha256(file), ...result })
+      }
+      reopen.set(file, expected)
     }
-    reopen.set(file, expected)
+    if (vsync && stop) {
+      const trace = await stop()
+      vsync.driftMs = Math.max(vsync.driftMs, Math.abs(trace.driftMs))
+      vsync.queries.push(...trace.queries)
+    }
   }
   // Keep other documents open so closing a tab never closes the last window.
   for (const [file, text] of reopen) {
@@ -456,8 +467,12 @@ const saveRows = async(page: Page, clock: Clock, directory: string, round: numbe
 }
 
 const main = async() => {
-  const [output, exe, mode, repeats = '8', option, ...rest] = process.argv.slice(2)
+  const args = process.argv.slice(2)
+  const traceVSync = args.at(-1) === '--vsync'
+  if (traceVSync) args.pop()
+  const [output, exe, mode, repeats = '8', option, ...rest] = args
   assert(isAbsolute(output) && isAbsolute(exe) && !rest.length)
+  assert(!traceVSync || mode === 'save')
   assert(mode === 'search' || mode === 'open' || mode === 'layout' || mode === 'save' ||
     mode === 'render' || mode === 'render-host')
   assert(option === undefined || mode === 'save' || (mode === 'search' && (option === 'input' || option === 'keyup')))
@@ -469,7 +484,7 @@ const main = async() => {
   const rounds = Number(repeats)
   assert(Number.isSafeInteger(rounds) && rounds > 0)
   mkdirSync(output, { recursive: true })
-  const root = mkdtempSync(join(output, 'host-' + mode + '-'))
+  const root = mkdtempSync(join(output, 'host-' + mode + (traceVSync ? '-vsync-' : '-')))
   console.log(root)
   const project = join(root, 'project')
   const names = mode === 'search' ? searchFixture(project, 1000) : []
@@ -500,15 +515,16 @@ const main = async() => {
         })
       }
       const viewport = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])
+      const vsync: VSyncTrace | undefined = traceVSync ? { driftMs: 0, queries: [] } : undefined
       let samples
       if (mode === 'render') samples = await openRows(page, profile, round, { mode })
       else if (!clock) throw new Error('Missing host clock')
       else if (mode === 'search') samples = await searchRows(page, clock, names, round, searchTrigger)
-      else if (mode === 'save') samples = await saveRows(page, clock, profile, round, savesPerDocument)
+      else if (mode === 'save') samples = await saveRows(page, clock, profile, round, savesPerDocument, vsync)
       else samples = await openRows(page, profile, round, { mode, clock })
       assert.deepEqual(errors, [])
       assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]), viewport)
-      report.windows.push({ round, viewport, uncertaintyMs: clock?.uncertaintyMs, samples })
+      report.windows.push({ round, viewport, uncertaintyMs: clock?.uncertaintyMs, samples, vsync })
       console.log(round, samples.length, 'samples', clock ? 'clock uncertainty ±' + clock.uncertaintyMs + ' ms' : 'page only')
       writeFileSync(join(root, 'timings.json'), JSON.stringify(report, null, 2))
     } finally {

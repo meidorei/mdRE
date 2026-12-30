@@ -1,4 +1,4 @@
-// tsx test/parity/inputTimings.ts <external directory> <tauri.exe> [windows] [1000|10000] [--compile]
+// tsx test/parity/inputTimings.ts <external directory> <tauri.exe> [windows] [1000|10000] [--compile|--vsync]
 // Compare the very same characters in the same window before and after a save.
 // All markers are page-local except for the automation durations.
 import { strict as assert } from 'node:assert'
@@ -11,6 +11,9 @@ import { handlerCompilation, observeCompilation } from './inputCompilation'
 import { fixture, observeInputs } from './muyaBench'
 import { paragraphs, sha256 } from './muyaComparison'
 import { emulatedRatio, markWindowsProfile, startPortable } from './webview'
+import { observeVSync } from './webviewTrace'
+
+type Probe = '--compile' | '--vsync' | undefined
 
 const sequence = (round: number) => {
   const choices = ['汉', '📝', '𠮷', '✎']
@@ -76,7 +79,7 @@ const observeWindow = async(page: Page) => page.evaluateHandle(() => {
   }
 })
 
-const exercise = async(page: Page, file: string, round: number, size: 1000 | 10000, compile: boolean) => {
+const exercise = async(page: Page, file: string, round: number, size: 1000 | 10000, probe: Probe) => {
   const { first, content } = fixture({ size, label: '正文', items: 0 })
   writeFileSync(file, content, { flag: 'wx' })
   await openBenchmarkFile(page, file)
@@ -89,7 +92,8 @@ const exercise = async(page: Page, file: string, round: number, size: 1000 | 100
   await settle(page)
 
   const keys = sequence(round)
-  const stopTrace = compile ? await observeCompilation(page) : undefined
+  const stopTrace = probe === '--compile' ? await observeCompilation(page)
+    : probe === '--vsync' ? await observeVSync(page) : undefined
   const windowProbe = await observeWindow(page)
   const batches = []
   let value = first
@@ -131,7 +135,7 @@ const exercise = async(page: Page, file: string, round: number, size: 1000 | 100
   }
   const observation = await windowProbe.evaluate(({ finish }) => finish())
   await windowProbe.dispose()
-  const compilation = stopTrace ? await stopTrace() : undefined
+  const trace = stopTrace ? await stopTrace() : undefined
   assert(observation.frames.length && observation.timers.length)
   assert(observation.fonts.every(f => f.event !== 'loadingerror'))
   assert(observation.focus.every(s => s.visible && s.focused), 'Window lost focus')
@@ -141,22 +145,23 @@ const exercise = async(page: Page, file: string, round: number, size: 1000 | 100
   await openBenchmarkFile(page, file)
   await until(page, 'reopened bytes', s => s.name === file && s.text === expected && !s.dirty)
   assert.equal(await top.innerText(), value)
-  if (compilation) {
+  if (trace && 'spans' in trace) {
     for (const { inputs } of batches) {
       for (const input of inputs) {
         const [, , start, end] = input.markers
-        Object.assign(input, handlerCompilation(compilation.spans, start, end))
+        Object.assign(input, handlerCompilation(trace.spans, start, end))
       }
     }
-    return { round, batches, observation, compilation }
+    return { round, batches, observation, compilation: trace }
   }
-  return { round, batches, observation }
+  return { round, batches, observation, vsync: trace }
 }
 
 const main = async() => {
   const args = process.argv.slice(2)
-  const compile = args.at(-1) === '--compile'
-  if (compile) args.pop()
+  const option = args.at(-1)
+  const probe = option === '--compile' || option === '--vsync' ? option : undefined
+  if (probe) args.pop()
   const [output, exe, repeats = '8', length = '1000', ...extra] = args
   assert(output && exe && !extra.length && isAbsolute(output) && isAbsolute(exe))
   const local = relative(resolve('../..'), output)
@@ -165,7 +170,7 @@ const main = async() => {
   const size = Number(length)
   assert(Number.isSafeInteger(rounds) && rounds > 0 && (size === 1000 || size === 10000))
   mkdirSync(output, { recursive: true })
-  const root = mkdtempSync(join(output, (compile ? 'input-compile-' : 'input-') + size + '-'))
+  const root = mkdtempSync(join(output, 'input-' + (probe ? probe.slice(2) + '-' : '') + size + '-'))
   console.log(root)
   const report = { rounds, size, sha256: sha256(exe), windows: [] as unknown[] }
   for (let round = 0; round < rounds; round++) {
@@ -191,7 +196,7 @@ const main = async() => {
       await delay(400)
       const display = await viewport()
       assert.deepEqual(display, [1200, 800, emulatedRatio(initial[2], 1)])
-      const row = await exercise(page, join(directory, '正文.md'), round, size, compile)
+      const row = await exercise(page, join(directory, '正文.md'), round, size, probe)
       assert.deepEqual(await viewport(), display)
       assert.deepEqual(errors, [])
       report.windows.push({ initial, display, ...row })
