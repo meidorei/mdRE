@@ -573,6 +573,10 @@ class Format extends Content {
             this._emitFootnoteToolEvent(footnoteEl);
 
         requestAnimationFrame(() => {
+            // Restoring a stale DOM range would take focus back from another input.
+            if (!this.myRE.hasFocus())
+                return;
+
             if (event.shiftKey && this.selection.anchorBlock !== this) {
                 // TODO: handle select multiple paragraphs
                 return;

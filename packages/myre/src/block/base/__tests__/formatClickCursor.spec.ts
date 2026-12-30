@@ -70,6 +70,35 @@ function flushFrame(): Promise<void> {
     return new Promise(resolve => requestAnimationFrame(() => resolve()));
 }
 
+function clickContent(content: Format): void {
+    // happy-dom omits x/y and clears the target after dispatch.
+    const event = new MouseEvent('click', { bubbles: true });
+    const target = content.domNode!.querySelector('span') ?? content.domNode!;
+    Object.defineProperty(event, 'target', { value: target, configurable: true });
+    Object.assign(event, { x: 0, y: 0 });
+    content.clickHandler(event);
+}
+
+it('leaves focus with an outside input when it takes over before the click frame', async () => {
+    const myRE = bootMyRE('hello world\n');
+    const content = firstBlock(myRE);
+    const input = document.createElement('textarea');
+    document.body.appendChild(input);
+    bootedHosts.push(input);
+    myRE.domNode.focus();
+    content.setCursor(4, 4);
+    const setCursor = vi.spyOn(content, 'setCursor');
+
+    clickContent(content);
+    input.focus();
+    // A textarea can take focus while the previous DOM selection is still readable.
+    expect(content.getCursor()?.anchor.offset).toBe(4);
+    await flushFrame();
+
+    expect(setCursor).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+});
+
 describe('setCursor preserves a backward selection (begin > end stays backward)', () => {
     it('setCursor(7, 2) leaves anchor 7 / focus 2 — a Backward selection, not min/max', () => {
         const myRE = bootMyRE('hello world\n');
@@ -121,15 +150,8 @@ describe('clickHandler forwards the backward anchor/focus (not normalized start/
         });
         const setCursorSpy = vi.spyOn(content, 'setCursor');
 
-        // `isMouseEvent` is `'x' in event`; happy-dom's MouseEvent never exposes
-        // `x`, and `event.target` is nulled once dispatch completes — so forge
-        // both a real Element target and the `x`/`y` keys the guard checks.
-        const event = new MouseEvent('click', { bubbles: true });
-        const target = content.domNode!.querySelector('span') ?? content.domNode!;
-        Object.defineProperty(event, 'target', { value: target, configurable: true });
-        Object.assign(event, { x: 0, y: 0 });
-
-        content.clickHandler(event);
+        myRE.domNode.focus();
+        clickContent(content);
 
         await flushFrame();
 
