@@ -143,6 +143,26 @@
 
 - [标题链接](../packages/desktop/test/e2e/copy-anchor-link.spec.ts)检查带加粗中文的改名和撤销，复制结果依次为 `#my-section-计划`、`#my-section`。Electron 下直接用 CDP 发送撤销时，标题仍保留修改。[宿主按键](../packages/desktop/test/e2e/helpers.ts)改由 Electron 的 `sendInputEvent` 传入，Windows 测试宿主仍走 WebView2 键盘路径。复测大纲、重名折叠、阅读模式和选区，Windows 39 项通过、重点重复 10 项通过，Electron 选测 13 项通过。
 - [空列表粘贴](../packages/desktop/test/e2e/issue-4346.spec.ts)原样本只有标题，缺少目标段落时会跳过派发。现在先确认目标，使用与 HTML 不同的纯文本备选内容，检查粘贴事件被接收、前后两段文字留下并能继续输入。另检查单项列表选区、连续删除和[表情退格](../packages/desktop/test/e2e/issue-4926-emoji-delete.spec.ts)。Windows 和 Electron 各 6 项通过。两端的复制和粘贴都在隔离环境核对，跨应用剪贴板仍需实测。
+- [段中粘贴](../packages/desktop/test/e2e/crash-range-offset.spec.ts)先用方向键把光标移到 `Edit ` 和 `here.` 之间，检查粘贴加粗、斜体、行内代码、列表和表格后的整篇 Markdown。另粘贴 20 段带格式文字，左移进入前一段再右移，核对光标和全文。两项用例在 Windows 和 Electron 各跑两轮，每端 4 项通过。
+
+### 短章节版 Windows 构建
+
+Windows x64，`0.24.0`，本机 `dist/muya-rust-short-chapters-win-x64/`。含构建时工作区已有的界面修改。第一次编译宿主时内存不足。确认前端输出未变后复用同一份前端重编宿主，离线完成两种打包，未签名、安装或发布。
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `mdRE-Tauri-win-x64/mdre.exe` | 24,947,200 | `ec9067175380dc5f2680c1ba210cb64182ba0609229edd535b6dccf4006e9345` |
+| `mdRE-Tauri-0.24.0-win-x64-portable.zip` | 50,986,288 | `70555af1c83afa792764e61131113d9264a04cb43992700256cba3e684fec449` |
+| `mdRE-Tauri-0.24.0-win-x64-setup.exe` | 48,189,958 | `873f700953252d18ddcda6caaf639b21a057178fc36ef9f65bec1cf8c0b0bd02` |
+
+- 逐一比对普通程序目录、便携 ZIP 和安装包中的 199 个应用文件。与[标题编辑版](#标题编辑版-windows-构建)相比只有 `mdre.exe` 不同，WASM 摘要仍为 `dfaf5cd3`。中英文各验证 1,152 个段落、只读图表、编辑、撤销重做和保存重开。WASM 正常、加载失败及运行中断时分别核对正文、任务状态、表格对齐、列表标记、布局和保存结果。
+- 用普通程序复测[重名折叠](#折叠后改成重名标题)。分别收起待改名的章节和已有目标名称的章节，逐一检查改名、撤销、重做、保存、切换标签并重启，收起状态都留在原章节。另复测[短章节的选区与保存](#短章节的选区与保存)，含不规则引用换行和表格空格的原文也通过。隔离剪贴板、外部重载、快速打开粘贴及带括号的文件名均通过。
+
+### 内置转换与旧版对照
+
+- Windows 版通过[宿主](../packages/desktop/src-tauri/src/conversion.rs)直接调用 [`mdre-convert`](../packages/convert/README.md)。[兼容通道](../packages/desktop/src-tauri/src/files.rs) `mt::pandoc::command` 返回 `{ command: null, native: true }`。普通程序和两种分发包均没有 `pandoc.exe`。[旧版读写对照](../packages/desktop/src-tauri/tests/conversion/quality.rs)可在测试子进程中另行指定参考程序。
+- 以下两组都没有设置 `MARKTEXT_PANDOC`，系统搜索路径中也没有 Pandoc。Windows 测试宿主（`966eb072`）通过[真实拖放和菜单](../packages/desktop/test/parity/nativeConversion.ts)的 9 种导出、14 种导入、两种编辑模式、取消、缺图、损坏文件及复杂文档往返检查。另解开 DOCX、ODT、EPUB 各两份，直接解析 10 个正文 XML 或 XHTML 文件，核对 51 处文字，包括尚未保存的修改。
+- 普通程序从文件副本拖入 17 份样本，覆盖 14 种扩展名。3 份复杂文档另核对合并单元格、图片内容与环绕、组合图形、文字框、公式、分节和页眉页脚。全部生成未保存的新标签，底稿及源文件字节不变。初测脚本漏了图片数据常量，退出时又因未处理保存提示而超时。复测仅在独立测试进程的提示中放弃测试草稿，程序正常退出。结果见本机 `measurements/native-imports.json`。
 
 ## 折叠后改成重名标题
 
