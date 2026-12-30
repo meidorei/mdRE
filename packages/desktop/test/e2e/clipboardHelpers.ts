@@ -1,4 +1,27 @@
-import type { ElectronApplication } from 'playwright'
+import type { ElectronApplication, Page } from 'playwright'
+import { windowsSession } from '../parity/specHost'
+
+// These fixtures own their application process. A synthetic paste may
+// still ask Windows for a file path, so isolate that IPC as well.
+export const pasteFromMemory = async(app: ElectronApplication, page: Page, text: string, html?: string) => {
+  if (windowsSession(app)) {
+    await page.evaluate(() => {
+      window.__mdreSpec.mocks.set('mt::clipboard::guess-file-path', () => '')
+    })
+  } else {
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('mt::clipboard::guess-file-path')
+      ipcMain.handle('mt::clipboard::guess-file-path', () => '')
+    })
+  }
+  await page.locator('.editor-component[contenteditable="true"]').evaluate((editor, content) => {
+    const clipboardData = new DataTransfer()
+    if (content.html) clipboardData.setData('text/html', content.html)
+    clipboardData.setData('text/plain', content.text)
+    const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+    if (editor.dispatchEvent(paste)) throw new Error('The active editor did not handle the paste')
+  }, { text, html })
+}
 
 type ClipboardSnapshot = Array<Record<string, Blob | Electron.ClipboardBookmark>>
 

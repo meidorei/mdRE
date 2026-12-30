@@ -7,6 +7,8 @@ import {
   placeCaretInEditor,
   waitForRendererError
 } from './helpers'
+import { pasteFromMemory } from './clipboardHelpers'
+import { windowsSession } from '../parity/specHost'
 
 const FIRST_EMOJI = '\u{1F642}'
 const TRAILING_EMOJI_TEXT = `abc${FIRST_EMOJI}`
@@ -31,8 +33,12 @@ test.describe('Emoji deletion (#4926)', () => {
   })
 
   const pasteText = async(text: string) => {
-    await app.evaluate(({ clipboard }, value) => clipboard.writeText(value), text)
-    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+V' : 'Control+V')
+    if (windowsSession(app) || process.env.MDRE_TEST_ISOLATE_CLIPBOARD === '1') {
+      await pasteFromMemory(app, page, text)
+    } else {
+      await app.evaluate(({ clipboard }, value) => clipboard.writeText(value), text)
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+V' : 'Control+V')
+    }
     const paragraph = page.locator('.editor-component span.mu-paragraph-content').first()
     await expect(paragraph).toHaveText(text)
     return paragraph
