@@ -51,7 +51,8 @@ Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[�
 | `873d85e` | 修正收起多级标题后的键盘导航，移除大纲空子组 | [大纲折叠和方向键](TESTING.md#大纲折叠和方向键) |
 | `4ab6239` | 隔离只读全选复制，核对表格及前后正文 | [只读复制用例](../packages/desktop/test/e2e/selection-review-regressions.spec.ts) |
 | `06f01b3` | 改名时就地更新大纲行，核对标题与正文输入 | [修改标题时更新大纲](TESTING.md#修改标题时更新大纲) |
-| `4698ce6` | 区分保存时提交正文与此前提交的检查点 | [保存测量](../packages/desktop/src-tauri/README.md#muya-对照检查) |
+| `4698ce6` | 区分保存时提交正文与此前提交的检查点 | [保存快捷键与后台检查点](TESTING.md#保存快捷键与后台检查点) |
+| `8f99231` | 重名标题改名时保留原章节折叠状态 | [折叠后改成重名标题](TESTING.md#折叠后改成重名标题) |
 
 本轮从 `0eb0238` 继续，重构分阶段提交到 `codex/t`。工作区另有未提交的文档、样式与偏好设置相关修改。继续开发前先核对提交、工作区和未跟踪文件。列表项内引用的对照程序为上一轮的 `dist/muya-rust-paragraphs-win-x64/mdRE-Tauri-win-x64/mdre.exe`（`1fce0606`）。正式版 `dist/releases/v0.24.0/`（`0e266d18`）与 `dist/update-validation/`（`f2591382`）用于复核历史数据。
 
