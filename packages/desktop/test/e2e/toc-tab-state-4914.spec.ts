@@ -64,6 +64,39 @@ test.describe('TOC state belongs to each open tab (#4914)', () => {
     await expect.poll(() => visibleLabels(page)).toEqual(['A', 'B', 'B1', 'C'])
   })
 
+  test('renaming a heading keeps its row and saves the fold under the new name', async() => {
+    const labels = page.locator('.side-bar-toc .el-tree-node__label')
+    const heading = page.locator('.mu-editor h2').first()
+    await heading.click()
+    await page.keyboard.press('End')
+    const row = await labels.nth(1).elementHandle()
+    if (!row) throw new Error('Expected the B outline entry')
+    await page.keyboard.insertText('2 **计划**')
+    const renamed = ['A', 'B2 计划', 'B1', 'B2', 'C', 'C1']
+    await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+    await expect(labels.nth(1).locator('strong')).toHaveText('计划')
+    await expect(labels.nth(1)).toHaveAttribute('title', 'B2 计划')
+    await expect(labels.nth(1)).toHaveAttribute('data-toc-key', '["b2-计划",0]')
+    expect(await row.evaluate(el => el.isConnected && el.textContent)).toBe('B2 计划')
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
+    await expect(labels.nth(1)).toHaveAttribute('data-toc-key', '["b",0]')
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y')
+    await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+    expect(await row.evaluate(el => el.isConnected && el.textContent)).toBe('B2 计划')
+    await row.dispose()
+
+    await toggleNode(page, 'B2 计划')
+    const folded = ['A', 'B2 计划', 'C', 'C1']
+    await expect.poll(() => visibleLabels(page)).toEqual(folded)
+    await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, MARKDOWN)
+    await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
+    await switchTab(app, page, 0)
+    await expect.poll(() => visibleLabels(page)).toEqual(folded)
+    await toggleNode(page, 'B2 计划')
+    await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+  })
+
   test('keeps folds separate from document contents without dirtying the document', async() => {
     await toggleNode(page, 'B')
     const state = await page.evaluate(() => {

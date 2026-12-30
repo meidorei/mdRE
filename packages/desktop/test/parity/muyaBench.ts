@@ -27,6 +27,7 @@ type Example = {
   headings?: number
   replies?: string[]
   sectionSize?: 10 | 100
+  editHeading?: boolean
 }
 
 const original: Example[] = ([1000, 10000] as const).map(size => ({ size, label: '正文', items: 0 }))
@@ -189,8 +190,12 @@ const outline: Example[] = [
   { size: 10000, label: '1000个标题', items: 0, sectionSize: 10 }
 ]
 
+const rename: Example[] = outline.map(example => ({
+  ...example, label: '改名-' + example.label, editHeading: true
+}))
+
 const groups = {
-  standard, lists, indent, quotes, loose, outline,
+  standard, lists, indent, quotes, loose, outline, rename,
   'item-quotes': itemQuotes, 'item-fences': itemFences, 'item-headings': itemHeadings, 'after-quote': afterQuote
 }
 const isGroup = (name: string): name is keyof typeof groups => Object.hasOwn(groups, name)
@@ -404,7 +409,8 @@ export const exercise = async(page: Page, directory: string, example: Example, o
     assert.deepEqual(await page.locator('.mu-editor li > blockquote + p .mu-paragraph-content').allInnerTexts(), example.replies)
   }
   if (wrapped) assert.equal(await page.locator('.mu-editor li').filter({ hasText: '续行' }).count(), 1)
-  await top.click()
+  const target = example.editHeading ? page.locator('.editor-component h2').first() : top
+  await target.click()
   await page.keyboard.press('End')
   await settle(page)
 
@@ -421,13 +427,15 @@ export const exercise = async(page: Page, directory: string, example: Example, o
     previous = char
   }
   const phases = await collect?.(events.length)
-  assert.equal(await top.innerText(), first + text, 'Expected all input in the first paragraph of ' + name)
+  assert.equal(await top.innerText(), example.editHeading ? first : first + text, 'Unexpected first paragraph of ' + name)
   const snapshot = await state(page)
   assert(snapshot.dirty && snapshot.name === file)
   const saved = example.saved && example.replacement ? content.replace(example.replacement, example.saved) : content
   // The small fixture ends in a blank line. Muya writes one final LF.
   // The 10k fixtures have no final LF and must retain that choice.
-  const expected = saved.replace(first, first + text).replace(/\n\n$/, '\n')
+  const edited = example.editHeading ? '## 第1节 **记录** 📝 详情' : first
+  assert(saved.includes(edited), 'Missing edit target in ' + name)
+  const expected = saved.replace(edited, edited + text).replace(/\n\n$/, '\n')
   assert.equal(snapshot.text, expected)
   const save = await measureSave(page, expected, option === '--save')
   assert.equal((await state(page)).dirty, false)
@@ -442,10 +450,16 @@ export const exercise = async(page: Page, directory: string, example: Example, o
     assert.equal(new Set(headings.map(h => h.slug)).size, headings.length)
     for (const [index, heading] of headings.entries()) {
       const prefix: string = `第${1 + index * example.sectionSize}节`
+      const suffix = example.editHeading && index === 0 ? text : ''
       assert.equal(heading.lvl, 2)
-      assert.equal(heading.content, prefix + ' 记录 📝 详情')
-      assert.equal(heading.contentHtml, prefix + ' <strong>记录</strong> 📝 详情')
-      assert.equal(heading.githubSlug, prefix + '-记录-详情')
+      assert.equal(heading.content, prefix + ' 记录 📝 详情' + suffix)
+      assert.equal(heading.contentHtml, prefix + ' <strong>记录</strong> 📝 详情' + suffix)
+      assert.equal(heading.githubSlug, prefix + '-记录-详情' + suffix.replaceAll('📝', ''))
+    }
+    if (example.editHeading) {
+      const labels = page.locator('.side-bar-toc .el-tree-node__label')
+      assert.deepEqual(await labels.allTextContents(), headings.map(heading => heading.content))
+      assert.equal(await labels.first().locator('strong').innerText(), '记录')
     }
   }
   return { name, size, wrapped, openMs, opening, events, phases, ...save, sha256: sha256(file) }

@@ -8,7 +8,7 @@
       :key="currentFile?.id"
       ref="tocTreeRef"
       :data="keyedToc"
-      node-key="key"
+      node-key="treeKey"
       :default-expanded-keys="expandedKeys"
       :auto-expand-parent="false"
       highlight-current
@@ -46,10 +46,11 @@
 
 <script setup lang="ts">
 import { documentViewChanged } from '@/services/documentViewState'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useEditorStore } from '@/store/editor'
 import { usePreferencesStore } from '@/store/preferences'
-import { deriveKeyedToc, type KeyedTocNode } from '@/util/tocKeys'
+import { deriveKeyedToc } from '@/util/tocKeys'
+import { updateTocRows, type TocRow } from './tocRows'
 import { sanitize, TOC_DOMPURIFY_CONFIG } from '@/util/dompurify'
 import bus from '../../bus'
 import { storeToRefs } from 'pinia'
@@ -120,9 +121,13 @@ const labelHtmlOf = (data: TocNodeData): string => {
 const { toc, currentFile } = storeToRefs(editorStore)
 const { wordWrapInToc } = storeToRefs(preferencesStore)
 
-// Stable per-node key so el-tree preserves the user's expand/collapse state
-// across content edits (#3028) and tab switches (#3791). See deriveKeyedToc.
-const keyedToc = computed<KeyedTocNode[]>(() => deriveKeyedToc(toc.value))
+// Keep rows local to one tab. Recompute fold keys in document order even
+// on a rename, since a duplicate heading can change the following keys.
+const keyedToc = shallowRef<TocRow[]>([])
+watch([() => currentFile.value?.id, toc], ([tabId, nodes], [previous]) => {
+  const rows = tabId === previous ? keyedToc.value : []
+  keyedToc.value = updateTocRows(rows, deriveKeyedToc(nodes))
+}, { immediate: true })
 
 const collapsedKeys = computed(() => new Set(currentFile.value?.tocCollapsedKeys ?? []))
 let restoringTree = false
@@ -145,23 +150,24 @@ const onExpand = (data: { key?: string }): void => {
 }
 
 const branchKeys = computed(() => {
-  const keys: string[] = []
-  const visit = (nodes: KeyedTocNode[]): void => {
+  const keys = new Map<string, string>()
+  const visit = (nodes: TocRow[]): void => {
     for (const node of nodes) {
-      if (node.children.length) keys.push(node.key)
+      if (!node.children.length) continue
+      keys.set(node.treeKey, node.key)
       visit(node.children)
     }
   }
   visit(keyedToc.value)
   return keys
 })
-const canToggleAll = computed(() => branchKeys.value.length > 0)
+const canToggleAll = computed(() => branchKeys.value.size > 0)
 const allCollapsed = computed(() => keyedToc.value.every(node =>
   !node.children.length || collapsedKeys.value.has(node.key)
 ))
 const setAllExpanded = (expanded: boolean): void => {
   if (!currentFile.value || !canToggleAll.value) return
-  currentFile.value.tocCollapsedKeys = expanded ? [] : [...branchKeys.value]
+  currentFile.value.tocCollapsedKeys = expanded ? [] : [...branchKeys.value.values()]
   documentViewChanged()
 }
 const toggleAll = (): void => setAllExpanded(allCollapsed.value)
@@ -170,7 +176,13 @@ defineExpose({ canToggleAll, allCollapsed, setAllExpanded, toggleAll })
 
 // Hidden descendants keep their own state, without expanding their ancestors.
 // Passing leaf keys to el-tree also mounts an empty child group for each one.
-const expandedKeys = computed(() => branchKeys.value.filter(key => !collapsedKeys.value.has(key)))
+const expandedKeys = computed(() => {
+  const expanded: string[] = []
+  for (const [treeKey, key] of branchKeys.value) {
+    if (!collapsedKeys.value.has(key)) expanded.push(treeKey)
+  }
+  return expanded
+})
 
 watch([() => currentFile.value?.id, branchKeys, collapsedKeys], async([tabId, keys], [, previous]) => {
   await nextTick()
@@ -180,13 +192,14 @@ watch([() => currentFile.value?.id, branchKeys, collapsedKeys], async([tabId, ke
 
   // el-tree can rebuild with the previous expansion keys. Include former
   // branches so a heading that just lost its last child is collapsed too.
-  const restore = previous && previous !== keys ? new Set([...previous, ...keys]) : keys
+  const restore = previous && previous !== keys ? new Set([...previous.keys(), ...keys.keys()]) : keys.keys()
   restoringTree = true
   try {
-    for (const key of restore) {
-      const node = tree.getNode(key)
+    for (const treeKey of restore) {
+      const node = tree.getNode(treeKey)
       if (!node) continue
-      const expanded = !node.isLeaf && !collapsedKeys.value.has(key)
+      const key = keys.get(treeKey)
+      const expanded = key !== undefined && !collapsedKeys.value.has(key)
       if (node.expanded === expanded) continue
       if (expanded) node.expand(undefined, false)
       else node.collapse()
@@ -196,14 +209,13 @@ watch([() => currentFile.value?.id, branchKeys, collapsedKeys], async([tabId, ke
   }
 }, { flush: 'post', immediate: true })
 
-// The store names the caret's heading by engine slug; el-tree keys its nodes by
-// githubSlug. Both sit on the same node, so one resolves to the other.
+// Resolve the caret's heading in the live tree independently of its fold key.
 const activeNodeKey = computed<string>(() => {
   const slug = editorStore.activeHeadingSlug
   if (typeof slug !== 'string') return ''
-  const findKey = (nodes: KeyedTocNode[]): string => {
+  const findKey = (nodes: TocRow[]): string => {
     for (const node of nodes) {
-      if (node.slug === slug) return node.key
+      if (node.slug === slug) return node.treeKey
       const found = findKey(node.children)
       if (found) return found
     }
@@ -226,14 +238,14 @@ const revealActiveHeading = async(): Promise<void> => {
   tree.setCurrentKey(node.key, false)
   if (preserveOutlinePosition) return
   const label = Array.from(treeElement.querySelectorAll<HTMLElement>('[data-toc-key]'))
-    .find(element => element.dataset.tocKey === node.key)
+    .find(element => element.dataset.tocKey === node.data.key)
   if (!label) return
   const bounds = label.getBoundingClientRect()
   const viewport = treeElement.getBoundingClientRect()
   if (bounds.top < viewport.top) treeElement.scrollTop += bounds.top - viewport.top - 8
   else if (bounds.bottom > viewport.bottom) treeElement.scrollTop += bounds.bottom - viewport.bottom + 8
 }
-watch([activeNodeKey, () => props.visible, keyedToc, expandedKeys], revealActiveHeading, { flush: 'post' })
+watch([activeNodeKey, () => props.visible, toc, expandedKeys], revealActiveHeading, { flush: 'post' })
 
 const handleClick = (data: { slug?: unknown }): void => {
   // Skip headings without usable slugs; the editor resolves scroll targets by slug.

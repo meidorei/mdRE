@@ -4,7 +4,7 @@
 
 Windows x64 宿主已迁到 Tauri 2 + Rust，前端继续使用 Vue、Muya 和 CodeMirror。初次接手先看[架构与数据流](ARCHITECTURE.md)。主线已经合入原生文档转换、签名更新和[长文档输入与引用解析](TESTING.md#长文档输入与引用解析)。本分支将列表项内的多个段落、显式引用及其后续正文、闭合围栏和 ATX 标题接入 Rust，无法确定边界时沿用完整解析器。项目按场景验收，未定义整体重构百分比。
 
-**进度**　当前[普通程序和两种本地包](TESTING.md#大纲折叠版-windows-构建)已包含[大纲折叠和方向键修复](TESTING.md#大纲折叠和方向键)、[大纲更新优化](TESTING.md#正文输入时更新大纲)、[列表项内引文后接正文](TESTING.md#列表项内引文后接正文)、[文件名匹配修复](TESTING.md#快速打开含括号的文件名)、[快速打开的粘贴与选词修复](TESTING.md#快速打开的粘贴与输入法选词)、[选区样式优化](TESTING.md#长文档选区颜色与样式计算)、[段落创建优化](TESTING.md#创建段落时复用空元素)和[图表预览修复](TESTING.md#切换文档时的图表预览)。[本轮验证](#本轮验证)还覆盖列表项内标题及围栏、引文、连续保存、快速打开与输入。[列表项分段版与原 Electron 的 10 轮对照](TESTING.md#列表项分段版与原-electron-对照)曾达到 16 项迁移性能目标。[选区样式版的 10 轮对照](TESTING.md#选区样式版与原-electron-对照)中 15 项达标。快速打开等待由 300 毫秒改为 100 毫秒，单独列出。两版 Tauri 均等待 100 毫秒，[轮换首个目录查询](TESTING.md#粘贴修复前后首个目录查询)后发现，列表更新后到帧回调完成仍有明显等待。
+**进度**　当前[普通程序和两种本地包](TESTING.md#标题编辑版-windows-构建)已包含[标题编辑优化](TESTING.md#修改标题时更新大纲)、[大纲折叠和方向键修复](TESTING.md#大纲折叠和方向键)、[大纲更新优化](TESTING.md#正文输入时更新大纲)、[列表项内引文后接正文](TESTING.md#列表项内引文后接正文)、[文件名匹配修复](TESTING.md#快速打开含括号的文件名)、[快速打开的粘贴与选词修复](TESTING.md#快速打开的粘贴与输入法选词)、[选区样式优化](TESTING.md#长文档选区颜色与样式计算)、[段落创建优化](TESTING.md#创建段落时复用空元素)和[图表预览修复](TESTING.md#切换文档时的图表预览)。[本轮验证](#本轮验证)还覆盖列表项内标题及围栏、引文、连续保存、快速打开与输入。[列表项分段版与原 Electron 的 10 轮对照](TESTING.md#列表项分段版与原-electron-对照)曾达到 16 项迁移性能目标。[选区样式版的 10 轮对照](TESTING.md#选区样式版与原-electron-对照)中 15 项达标。快速打开等待由 300 毫秒改为 100 毫秒，单独列出。两版 Tauri 均等待 100 毫秒，[轮换首个目录查询](TESTING.md#粘贴修复前后首个目录查询)后发现，列表更新后到帧回调完成仍有明显等待。
 
 Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[本机签名与 GitHub 复核流程](../packages/desktop/src-tauri/README.md#每次发版)，保留现有密钥。此前空公钥构建只检查并打开发行页，需手动升级一次。见[更新验收](TESTING.md#github-releases-更新)。本轮沿用版本号，本地构建未签名或发布。
 
@@ -48,6 +48,8 @@ Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[�
 | `c4e77d5` | 还原引文之后对齐的正文并核对撤销与保存 | [列表项内引文后接正文](TESTING.md#列表项内引文后接正文) |
 | `dbe46e6` | 引文后正文版、两种包和 128 对实窗保存 | [引文后正文版 Windows 构建](TESTING.md#引文后正文版-windows-构建) |
 | `de1c4a9` | 复用未修改标题的大纲文本，校验引用和锚点 | [正文输入时更新大纲](TESTING.md#正文输入时更新大纲) |
+| `873d85e` | 修正收起多级标题后的键盘导航，移除大纲空子组 | [大纲折叠和方向键](TESTING.md#大纲折叠和方向键) |
+| `4ab6239` | 隔离只读全选复制，核对表格及前后正文 | [只读复制用例](../packages/desktop/test/e2e/selection-review-regressions.spec.ts) |
 
 本轮从 `0eb0238` 继续，重构分阶段提交到 `codex/t`。工作区另有未提交的文档、样式与偏好设置相关修改。继续开发前先核对提交、工作区和未跟踪文件。列表项内引用的对照程序为上一轮的 `dist/muya-rust-paragraphs-win-x64/mdRE-Tauri-win-x64/mdre.exe`（`1fce0606`）。正式版 `dist/releases/v0.24.0/`（`0e266d18`）与 `dist/update-validation/`（`f2591382`）用于复核历史数据。
 
@@ -60,7 +62,7 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 ```
 
 - 先读[项目约定](../AGENTS.md)，涉及引擎再读 [Muya 约定](../packages/muya/AGENTS.md)。核对 [Cargo.lock](../packages/desktop/src-tauri/Cargo.lock)、[构建脚本](../packages/desktop/src-tauri/scripts/windows.mjs)、[前端入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)及[对照用例](../packages/desktop/test/parity/)。
-- [大纲折叠版](TESTING.md#大纲折叠版-windows-构建)在 `dist/muya-rust-outline-branches-win-x64/`。普通程序、便携包和安装包的 SHA-256 前缀分别为 `c8742b75`、`0bf79121`、`68b8f3f8`。含构建时已有的界面修改，测试请用 `--user-data-dir` 指向仓库外专用资料目录，只编辑文档副本。
+- [标题编辑版](TESTING.md#标题编辑版-windows-构建)在 `dist/muya-rust-outline-rows-win-x64/`。普通程序、便携包和安装包的 SHA-256 前缀分别为 `5a765f60`、`74aece9b`、`bb4133ae`。含构建时已有的界面修改，测试请用 `--user-data-dir` 指向仓库外专用资料目录，只编辑文档副本。
 - [大纲文本版](TESTING.md#大纲文本版-windows-构建)在 `dist/muya-rust-outline-text-win-x64/`（`cbf3d370`），用于对照大纲折叠、方向键和标题密集文档。
 - [引文后正文版](TESTING.md#引文后正文版-windows-构建)在 `dist/muya-rust-quote-reply-win-x64/`（`c9268739`），用于对照正文输入时的大纲更新。
 - [文件名修复版](TESTING.md#文件名修复版-windows-构建)在 `dist/muya-rust-quick-paths-win-x64/`（`b6996bb6`），用于对照引文后接正文的处理。
@@ -96,6 +98,7 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 
 ## 本轮验证
 
+- [修改标题时更新大纲](TESTING.md#修改标题时更新大纲)保留当前行和文档折叠键格式。[256 对保存](TESTING.md#标题与正文的交替对照)全部一致。万段正文含 1,000 个标题时，修改首个标题的逐字中位数从 364.53 降至 96.89 毫秒。普通组紧接着保存从 38.19 升到 55.24 毫秒。
 - [大纲折叠和方向键](TESTING.md#大纲折叠和方向键)修复了收起多级标题后上下键停在原处的问题。千个同级标题的空子组从 1,000 个降至零，10 对截图与布局一致。含千个标题的万段正文[普通打开](TESTING.md#大纲折叠前后的打开与输入)中位数从 1,575.90 降到 1,498.36 毫秒，7/8 对加快。
 - [标题密度与输入](TESTING.md#不同标题密度下的输入)覆盖 128 对实窗保存。万段正文含 1,000 个标题时，输入中位数从 89.20 降到 76.56 毫秒。普通打开只有 2/8 对加快。
 - [引文后接正文](TESTING.md#万段正文中的引文后续段落)在 4 组实窗对照中核对 128 对保存结果。万段正文的解析中位数从 29.50 降至 5.45 毫秒，普通打开的中位数下降，P95 上升。
@@ -175,7 +178,7 @@ git ls-files --others --exclude-standard -- packages/desktop packages/muya
 1. **万段文档显示**　[布局触发点](TESTING.md#万段文档的选区读取)已定位。后续比较同样内容的编辑树创建、样式和布局用时，保留跨段选区、文首文末、行内语法和自定义样式回归。如遇[秒级打开](TESTING.md#缩进样本的慢打开)，同时核对系统资源、窗口可见性与焦点。
 2. **输入与帧等待**　[最新 16 个窗口](TESTING.md#粘贴修复版连续输入)的首字处理都比同窗重复输入多用 7.40 至 9.30 毫秒。继续区分事件处理、浏览器编辑和表情后的帧等待。换显示环境复查[约五秒间隔的长帧](TESTING.md#普通正文与帧回调)。缩小编辑区域曾破坏[跨段选区与文首文末跳转](TESTING.md#限制可编辑区域的实验)，保留这两项回归。
 3. **保存耗时**　[宿主与页面对照](TESTING.md#宿主处理和保存回执)中长帧伴随两种方向的传输延迟。换显示环境时用 `hostTimings.ts` 的 `save 8 16` 对照帧、定时器及每次请求。保留[项内标题](TESTING.md#列表项内-atx-标题)、引文、段落和围栏回归。默认配置下剩余的[混合 HTML 样本](../packages/desktop/test/e2e/data/xss.md)继续交给完整解析器。
-4. **保留对照**　按[性能验收方法](TESTING.md#性能验收方法)运行 `muyaBench.ts` 的 `10 standard`、`8 lists`、`8 indent`、`8 quotes`、`8 loose`、`8 item-quotes`、`8 item-fences`、`8 item-headings`、`8 after-quote` 和 `8 outline`，分开比较普通、`--open` 及 `--events` 模式。用 `muyaKeys.ts` 复测输入、分段和合并，另加 `--arrows` 测连续移动。`muyaViews.ts` 测源码切换，另加 `--sections` 测带标题的正文。用 [muyaResults.ts](../packages/desktop/test/parity/muyaResults.ts) 核对每组样本与程序摘要，复算配对结果。
+4. **保留对照**　按[性能验收方法](TESTING.md#性能验收方法)运行 `muyaBench.ts` 的 `10 standard`、`8 lists`、`8 indent`、`8 quotes`、`8 loose`、`8 item-quotes`、`8 item-fences`、`8 item-headings`、`8 after-quote`、`8 outline` 和 `8 rename`，分开比较普通、`--open` 及 `--events` 模式。用 `muyaKeys.ts` 复测输入、分段和合并，另加 `--arrows` 测连续移动。`muyaViews.ts` 测源码切换，另加 `--sections` 测带标题的正文。用 [muyaResults.ts](../packages/desktop/test/parity/muyaResults.ts) 核对每组样本与程序摘要，复算配对结果。
 5. **环境验证**　在具备既有权限的测试机补测原生文件符号链接。真实输入法候选、跨应用剪贴板、跨显示器缩放、远程桌面重连和安装升级等见[待验证项](TESTING.md#已知问题与测试边界)。
 
 ## 按任务查阅
