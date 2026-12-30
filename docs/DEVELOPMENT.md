@@ -2,17 +2,17 @@
 
 [项目首页](../README.md) · [需求规格](REQUIREMENTS.md) · [架构与数据流](ARCHITECTURE.md) · [测试与验收](TESTING.md) · [项目交接](HANDOFF.md) · [Rust 构建与测试](../packages/desktop/src-tauri/README.md) · [开发约定](../AGENTS.md)
 
-命令默认从仓库根目录运行。要复现已有问题，先记下操作系统、输入方式、编辑模式和出问题的最小文档，再选对应的测试。涉及 myRE 时同时阅读[引擎约定](../packages/muya/AGENTS.md)。
+命令默认从仓库根目录运行。要复现已有问题，先记下操作系统、输入方式、编辑模式和出问题的最小文档，再选对应的测试。涉及 myRE 时同时阅读[引擎约定](../packages/myre/AGENTS.md)。
 
 ## 环境与依赖
 
-[根清单](../package.json)要求 Node.js ≥ 22.12.0、pnpm ≥ 10，指定 `pnpm@10.33.4`。[工作区](../pnpm-workspace.yaml)包含 `mdre`、`@muyajs/core`、`muya-examples`、`muya-e2e` 四个包。依赖版本由各包清单和 [pnpm-lock.yaml](../pnpm-lock.yaml) 共同确定。
+[根清单](../package.json)要求 Node.js ≥ 22.12.0、pnpm ≥ 10，指定 `pnpm@10.33.4`。[工作区](../pnpm-workspace.yaml)包含 `mdre`、`@myre/core`、`myre-examples`、`myre-e2e` 四个包。依赖版本由各包清单和 [pnpm-lock.yaml](../pnpm-lock.yaml) 共同确定。
 
 先只读检查仓库和工具。下面的命令适用于 PowerShell。
 
 ```powershell
 git status --short --branch
-git ls-files --others --exclude-standard -- packages/desktop packages/muya
+git ls-files --others --exclude-standard -- packages/desktop packages/myre
 git log -1 --oneline
 Get-Command node, pnpm -All | Select-Object Name, Source
 node --version
@@ -23,7 +23,7 @@ Test-Path temp/tauri-tools/rust/lib/rustlib/wasm32-unknown-unknown/lib
 Test-Path temp/tauri-tools/mingw64/bin/gcc.exe
 Test-Path temp/tauri-tools/downloads/hunspell/dictionaries/sources.json
 Test-Path packages/desktop/node_modules/electron/path.txt
-Test-Path packages/muya/lib/types/index.d.ts
+Test-Path packages/myre/lib/types/index.d.ts
 ```
 
 - 核实 `pnpm` 实际指向的程序及其版本。若命中会按 `packageManager` 下载工具的代理，先检查本地已有版本，避免在探查时触发下载。
@@ -46,7 +46,7 @@ Test-Path packages/muya/lib/types/index.d.ts
 
 ### Windows x64 Rust 版
 
-修改 [myRE Rust 源码](../packages/muya/rust/src/)后需要重建 **Tauri 前端与宿主**。Vite 会调用已备好的项目内 `rustc` 编译 `wasm32-unknown-unknown`，再把模块嵌入前端。缺少此目标时构建会警告并沿用 TypeScript。核实新计算已启用时，按[离线检查](../packages/desktop/src-tauri/README.md#离线检查)运行原生和 WebAssembly 对照测试，再用[发布程序验证](../packages/desktop/src-tauri/README.md#发布程序验证)确认真实窗口的调用。
+修改 [myRE Rust 源码](../packages/myre/rust/src/)后需要重建 **Tauri 前端与宿主**。Vite 会调用已备好的项目内 `rustc` 编译 `wasm32-unknown-unknown`，再把模块嵌入前端。缺少此目标时构建会警告并沿用 TypeScript。核实新计算已启用时，按[离线检查](../packages/desktop/src-tauri/README.md#离线检查)运行原生和 WebAssembly 对照测试，再用[发布程序验证](../packages/desktop/src-tauri/README.md#发布程序验证)确认真实窗口的调用。
 
 在依赖和工具已就绪的工作区，以下 PowerShell 示例从共享页面构建前端，离线编译 Rust，将程序和配套资源放进 `dist/mdRE-Tauri-win-x64/`。构建成功后用临时目录下的新路径试运行。先确认临时目录在仓库外且可用于测试。使用自建样本，避免试写真实文档。
 
@@ -62,7 +62,7 @@ $profileDir = Join-Path ([IO.Path]::GetTempPath()) ('mdre-check-' + [guid]::NewG
 | 操作           | 入口和结果                                                                                                                                                                                                     |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 只更新前端     | `pnpm -C packages/desktop run build:tauri-ui` 写入 `packages/desktop/dist/tauri-ui/`，其中 `windows-defaults.json` 也供 Rust 编译使用。已有 exe 仍包含旧前端                                                   |
-| 只改桌面宿主   | `node packages/desktop/src-tauri/scripts/windows.mjs --no-ui --no-installer --no-zip` 复用已确认匹配的前端。修改 `packages/muya/rust/` 时须去掉 `--no-ui`，将新 WebAssembly 嵌入前端                           |
+| 只改桌面宿主   | `node packages/desktop/src-tauri/scripts/windows.mjs --no-ui --no-installer --no-zip` 复用已确认匹配的前端。修改 `packages/myre/rust/` 时须去掉 `--no-ui`，将新 WebAssembly 嵌入前端                           |
 | 生成完整分发包 | `pnpm run build:tauri` 调用[打包脚本](../packages/desktop/src-tauri/scripts/windows.mjs)。`dist/` 下生成 `mdRE-Tauri-<版本>-win-x64-portable.zip` 和 `mdRE-Tauri-<版本>-win-x64-setup.exe`，同名旧产物会被替换 |
 
 Windows Tauri 版使用 [mdre-convert](../packages/convert/README.md)，构建和打包无需 Pandoc。若旧运行目录仍有 `resources/pandoc/`，请先将旧版本移到别处，保留里面的用户资料。不要把 `dist/mdre/` 当成新版的临时目录清空。改了前端、菜单、键位或偏好默认值时，重新执行包含前端的构建。测试专用的 `TAURI_CONFIG` 不可用于发布。
@@ -76,7 +76,7 @@ Windows Tauri 版使用 [mdre-convert](../packages/convert/README.md)，构建�
 | `pnpm run build`                          | 执行 `electron-vite build`，生成桌面编译产物。该脚本没有语言压缩步骤                                                |
 | `pnpm run build:unpack`                   | 先压缩语言资源，再编译到 `packages/desktop/out/{main,preload,renderer}/`，可供预览和桌面 E2E 使用                   |
 | `pnpm run start`                          | 使用 `electron-vite preview` 运行已有桌面编译产物。关注实际使用的[应用数据目录](user/APPLICATION_DATA_DIRECTORY.md) |
-| `pnpm -C packages/muya/examples dev:demo` | 运行[独立浏览器示例](../packages/muya/examples/README.md)，从工作区读取引擎源码                                     |
+| `pnpm -C packages/myre/examples dev:demo` | 运行[独立浏览器示例](../packages/myre/examples/README.md)，从工作区读取引擎源码                                     |
 
 启动时传入文件或目录、`--read-only`、`--user-data-dir` 和二次启动行为应在相应宿主的编译产物或发行版验证。[Electron 开发启动分支](../packages/desktop/src/main/cli/index.ts)会用 `mdre-dev` 参数替换传入的参数。使用测试文档和独立的数据目录复现保存、恢复与迁移问题。
 
@@ -93,11 +93,11 @@ Windows Tauri 版使用 [mdre-convert](../packages/convert/README.md)，构建�
 | Rust 逻辑       | [离线检查](../packages/desktop/src-tauri/README.md#离线检查)                                             | 先生成普通前端，再跑宿主和转换库的格式、测试及 Clippy。完整词典检查和旧版 Pandoc 对照需显式启用                                                                                                    |
 | Rust 真实程序   | [专项脚本](../packages/desktop/test/parity/)                                                             | 传入独立测试目录和新版程序的绝对路径。命令与可用参数见[发布程序验证](../packages/desktop/src-tauri/README.md#发布程序验证)                                                                           |
 | 桌面真实交互    | `pnpm run test:e2e`                                                                                      | [Playwright](../packages/desktop/playwright.config.ts) 默认启动 Electron 并读取 `out/`。经共享辅助函数运行的用例可切换到 [Rust 调试程序](../packages/desktop/src-tauri/README.md#调试程序与桌面用例) |
-| myRE 编辑行为   | `pnpm -C packages/muya test`                                                                             | 运行 `src/**/__tests__/` 中的用例，另查选区、历史和输入法                                                                                                                                            |
-| 解析与往返      | `pnpm -C packages/muya test:spec`                                                                        | [CommonMark 与 GFM 基线](../packages/muya/test/spec/conformance.md)、比较器和 Markdown 往返样本                                                                                                      |
-| 实时行内解析    | `pnpm -C packages/muya test:inline-spec`                                                                 | [独立差异基线](../packages/muya/test/inline-spec/README.md)，测试工具改动另跑 `test:inline-spec:types`                                                                                               |
-| myRE 静态检查   | `pnpm -C packages/muya lint`、`lint:types`、`lint:css`、`check-circular`                                 | 后三项也在 `packages/muya` 包内执行                                                                                                                                                                  |
-| myRE 浏览器交互 | `pnpm -C packages/muya exec tsc --noEmit -p e2e/tsconfig.json`、`pnpm -C packages/muya/e2e e2e:chromium` | 需要可用的本地浏览器。多引擎覆盖和跳过项见[浏览器测试说明](../packages/muya/e2e/README.md)                                                                                                           |
+| myRE 编辑行为   | `pnpm -C packages/myre test`                                                                             | 运行 `src/**/__tests__/` 中的用例，另查选区、历史和输入法                                                                                                                                            |
+| 解析与往返      | `pnpm -C packages/myre test:spec`                                                                        | [CommonMark 与 GFM 基线](../packages/myre/test/spec/conformance.md)、比较器和 Markdown 往返样本                                                                                                      |
+| 实时行内解析    | `pnpm -C packages/myre test:inline-spec`                                                                 | [独立差异基线](../packages/myre/test/inline-spec/README.md)，测试工具改动另跑 `test:inline-spec:types`                                                                                               |
+| myRE 静态检查   | `pnpm -C packages/myre lint`、`lint:types`、`lint:css`、`check-circular`                                 | 后三项也在 `packages/myRE` 包内执行                                                                                                                                                                  |
+| myRE 浏览器交互 | `pnpm -C packages/myre exec tsc --noEmit -p e2e/tsconfig.json`、`pnpm -C packages/myre/e2e e2e:chromium` | 需要可用的本地浏览器。多引擎覆盖和跳过项见[浏览器测试说明](../packages/myre/e2e/README.md)                                                                                                           |
 
 ### 定向复现
 
@@ -106,7 +106,7 @@ Windows Tauri 版使用 [mdre-convert](../packages/convert/README.md)，构建�
 ```sh
 pnpm -C packages/desktop exec vitest run test/unit/specs/flush-before-save.spec.ts test/unit/specs/source-mode-dirty.spec.ts
 pnpm -C packages/desktop exec playwright test test/e2e/command-palette.spec.ts
-pnpm -C packages/muya exec vitest run src/block/gfm/table/__tests__/removeRowColumn.spec.ts
+pnpm -C packages/myre exec vitest run src/block/gfm/table/__tests__/removeRowColumn.spec.ts
 pnpm -C packages/desktop exec playwright test test/e2e/editor-context-commands.spec.ts
 ```
 

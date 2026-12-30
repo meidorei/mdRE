@@ -15,7 +15,7 @@ const FULL_DOC =
   '</g></svg></figure>' +
   '</article></body></html>'
 
-vi.mock('@muyajs/core', () => ({
+vi.mock('@myre/core', () => ({
   MarkdownToHtml: class {
     async generateWithHeadings() {
       return { html: FULL_DOC, headings: [] }
@@ -27,11 +27,11 @@ vi.mock('@/util/resolveLinkHref', () => ({ resolveLocalLinkHref: (s: string) => 
 
 const { exportStyledHTML } = await import('@/util/exportHtml')
 
-const fakeMuya = {} as never
+const fakeMyRE = {} as never
 
 describe('export with Header & Footer preserves diagram content (#3359)', () => {
   it('keeps the mermaid foreignObject label when a header is present', async() => {
-    const html = await exportStyledHTML(fakeMuya, '```mermaid\ngraph LR\n```', {
+    const html = await exportStyledHTML(fakeMyRE, '```mermaid\ngraph LR\n```', {
       header: { type: 0, left: '', center: 'My Title', right: '' }
     })
     expect(html).toContain('DiagramLabel')
@@ -39,7 +39,7 @@ describe('export with Header & Footer preserves diagram content (#3359)', () => 
   })
 
   it('still strips unsafe markup from the user-supplied header text', async() => {
-    const html = await exportStyledHTML(fakeMuya, 'x', {
+    const html = await exportStyledHTML(fakeMyRE, 'x', {
       header: { type: 0, left: '', center: '<script>alert(1)</script>Safe', right: '' }
     })
     expect(html).toContain('Safe')

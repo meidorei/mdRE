@@ -1,0 +1,124 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MyRE } from '../../../myre';
+import { ParagraphFrontButton } from '../index';
+
+const original = 'first\n\nsecond\n\nlast\n';
+const changed = 'updated\n\nsecond\n\nlast\n';
+let myRE: MyRE;
+let button: ParagraphFrontButton;
+
+beforeEach(() => {
+    vi.useFakeTimers();
+    document.body.style.cursor = 'text';
+    const host = document.createElement('div');
+    document.body.append(host);
+    myRE = new MyRE(host, { markdown: original });
+    myRE.init({ focus: false });
+    button = new ParagraphFrontButton(myRE);
+});
+
+afterEach(() => {
+    button.destroy();
+    myRE.destroy();
+    document.body.style.cursor = '';
+    Reflect.deleteProperty(document, 'elementsFromPoint');
+    vi.useRealTimers();
+});
+
+function pressHandle() {
+    const first = myRE.editor.scrollPage!.firstChild;
+    if (!first?.isParent())
+        throw new Error('Missing first paragraph');
+    button.show(first);
+    document.querySelector('.mu-front-button')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    return first;
+}
+
+function dragToEnd() {
+    const { eventCenter } = myRE;
+    const prior = new Set(eventCenter.events.map(e => e.eventId));
+    const selectionListeners = eventCenter.listeners['selection-change'].length;
+    const first = pressHandle();
+    vi.advanceTimersByTime(300);
+    const listeners = eventCenter.events.filter(e => !prior.has(e.eventId));
+    expect(listeners.map(e => e.event)).toEqual(['mousemove', 'mouseup']);
+    const last = myRE.editor.scrollPage!.lastChild!.domNode!;
+    // happy-dom has no layout engine. Hit test on the lower half of the last paragraph.
+    Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => [last] });
+    const move = new MouseEvent('mousemove', { clientY: 10 });
+    Object.defineProperties(move, { x: { value: move.clientX }, y: { value: move.clientY } });
+    document.dispatchEvent(move);
+    expect(document.querySelector('.mu-shadow')).not.toBeNull();
+    expect(document.querySelector('.mu-line-ghost')).not.toBeNull();
+    expect(document.body.style.cursor).toBe('grabbing');
+    const expectReleased = () => {
+        expect(document.querySelector('.mu-shadow, .mu-line-ghost')).toBeNull();
+        expect(document.body.style.cursor).toBe('text');
+        for (const listener of listeners)
+            expect(eventCenter.events).not.toContain(listener);
+        expect(eventCenter.listeners['selection-change']).toHaveLength(selectionListeners);
+    };
+    return { first, expectReleased };
+}
+
+function releaseMouse() {
+    document.dispatchEvent(new MouseEvent('mouseup'));
+    myRE.flush();
+}
+
+describe('paragraph handle drag', () => {
+    it.each(['replace', 'undo', 'redo', 'reload', 'rebuild'])('cancels a pending move on %s before mouseup', (action) => {
+        if (action === 'undo' || action === 'redo')
+            myRE.replaceContent(changed);
+        if (action === 'redo')
+            myRE.undo();
+        const { first, expectReleased } = dragToEnd();
+        if (action === 'undo')
+            myRE.undo();
+        else if (action === 'redo')
+            myRE.redo();
+        else if (action === 'reload')
+            myRE.setContent(changed);
+        else if (action === 'rebuild')
+            myRE.replaceContent('# Title\n\nnew\n');
+        else
+            myRE.replaceContent(changed);
+        const reused = action !== 'reload' && action !== 'rebuild';
+        expect(myRE.editor.scrollPage!.firstChild === first).toBe(reused);
+        expectReleased();
+        releaseMouse();
+        const expected = action === 'undo' ? original : action === 'rebuild' ? '# Title\n\nnew\n' : changed;
+        expect(myRE.getMarkdown()).toBe(expected);
+    });
+
+    it('rejects a mouseup during the replacement before selection-change is published', () => {
+        const { expectReleased } = dragToEnd();
+        myRE.once('json-change', () => document.dispatchEvent(new MouseEvent('mouseup')));
+        myRE.replaceContent(changed);
+        expectReleased();
+        expect(myRE.getMarkdown()).toBe(changed);
+    });
+
+    it('does not start a delayed drag on a newly shown handle after replacement', () => {
+        const first = pressHandle();
+        vi.advanceTimersByTime(150);
+        myRE.replaceContent(changed);
+        expect(myRE.editor.scrollPage!.firstChild).toBe(first);
+        button.show(first);
+        vi.advanceTimersByTime(300);
+        expect(document.querySelector('.mu-shadow')).toBeNull();
+        expect(document.body.style.cursor).toBe('text');
+        releaseMouse();
+        expect(myRE.getMarkdown()).toBe(changed);
+    });
+
+    it('still moves a paragraph after the last block in the same document', () => {
+        const { expectReleased } = dragToEnd();
+        releaseMouse();
+        expectReleased();
+        expect(myRE.getMarkdown()).toBe('second\n\nlast\n\nfirst\n');
+        myRE.undo();
+        expect(myRE.getMarkdown()).toBe(original);
+    });
+});

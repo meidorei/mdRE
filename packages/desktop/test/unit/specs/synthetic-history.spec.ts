@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { hashContent, SyntheticHistory } from '@/components/editorWithTabs/syntheticHistory'
-import { analyzeText } from '@muyajs/core/utils/text'
+import { analyzeText } from '@myre/core/utils/text'
 
 // Mirror of the store's PG15 dirty/clean decision (store/editor.ts): a tab is
 // clean iff the current synthetic history entry id equals the saved id. We feed

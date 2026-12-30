@@ -167,7 +167,7 @@ impl Size {
             ("height", self.height, PAGE_HEIGHT),
         ] {
             if let Some(dim) = dim {
-                // Muya reads integer HTML dimensions. Keep the source unit for
+                // MyRE reads integer HTML dimensions. Keep the source unit for
                 // layouts that understand CSS and for subsequent conversions.
                 let pixels = (dim.points(limit) / 0.75).round().clamp(1., 32768.) as u32;
                 write!(out, r#" {key}="{pixels}""#).unwrap();

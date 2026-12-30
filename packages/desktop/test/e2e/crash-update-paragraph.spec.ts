@@ -1,10 +1,10 @@
 // Regression guard for
 // "TypeError: Cannot destructure property 'text' of 'block' as it is null."
-// thrown at src/muya/lib/contentState/paragraphCtrl.js:486 (issues #2099,
+// thrown at src/myre/lib/contentState/paragraphCtrl.js:486 (issues #2099,
 // #3571, #3663, #3667, #3879).
 //
 // User-action paths from the bug reports:
-//  - Open quick-insert in a fresh file (the @muyajs/core engine triggers it
+//  - Open quick-insert in a fresh file (the @myre/core engine triggers it
 //    with `/`, replacing the legacy `@`), pick "Header 1".
 //  - Delete a paragraph then immediately trigger the Paragraph→Heading menu
 //    while the model cursor still points at the now-removed block.
@@ -45,7 +45,7 @@ test.describe('Crash: updateParagraph null block', () => {
     // a new file" — seeding with anything else changes the recipe.
     const { app, page } = await launchAndReady('')
     try {
-      // The @muyajs/core quick-insert menu is triggered by `/` (the legacy
+      // The @myre/core quick-insert menu is triggered by `/` (the legacy
       // engine used `@`). Type it into the empty paragraph to open the menu.
       await typeIntoEditor(page, '/')
 
@@ -58,7 +58,7 @@ test.describe('Crash: updateParagraph null block', () => {
       await overlay.waitFor({ state: 'visible', timeout: 5000 })
 
       // Quick-insert items expose data-label matching the config in
-      // packages/muya/src/ui/paragraphQuickInsertMenu/config.ts —
+      // packages/myre/src/ui/paragraphQuickInsertMenu/config.ts —
       // "atx-heading 1". Don't fall back to a localized text selector; fail
       // loudly if the stable selector breaks.
       const heading1 = overlay.locator('[data-label="atx-heading 1"]')

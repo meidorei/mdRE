@@ -519,7 +519,7 @@ defineExpose({ openImage, openDiagram, close })
   left: 0;
   bottom: 0;
   background: rgba(0, 0, 0, 0.8);
-  /* Above muya's floats (z-index 10000), which are appended to <body> — hence
+  /* Above myRE's floats (z-index 10000), which are appended to <body> — hence
      the Teleport: inside `.editor-wrapper` the `isolation: isolate` there caps
      this whole subtree below them no matter what z-index it carries. */
   z-index: 10002;

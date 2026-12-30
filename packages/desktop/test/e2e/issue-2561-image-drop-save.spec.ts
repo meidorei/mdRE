@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
-import type { Muya } from '@muyajs/core'
+import type { MyRE } from '@myre/core'
 import {
   existsSync,
   mkdirSync,
@@ -20,9 +20,9 @@ import { expectNoRendererErrors, launchElectron, typeIntoEditor, waitForEditor }
 const markdown = (page: Page): Promise<string> =>
   page.evaluate(() => {
     const content = document.querySelector('.editor-component .mu-content') as HTMLElement & {
-      __MUYA_BLOCK__: { muya: Muya }
+      __MYRE_BLOCK__: { myRE: MyRE }
     }
-    return content.__MUYA_BLOCK__.muya.getMarkdown()
+    return content.__MYRE_BLOCK__.myRE.getMarkdown()
   })
 
 const dropImage = async(page: Page, pathname: string): Promise<void> => {

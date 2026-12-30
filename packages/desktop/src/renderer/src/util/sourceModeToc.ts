@@ -30,7 +30,7 @@ export function scrollSourceEditorToLine(
  * blocks. Returns -1 when not found.
  *
  * Used by Source Code mode to resolve a TOC entry (whose order matches the
- * document heading order muya builds the TOC from) to a CodeMirror line.
+ * document heading order myRE builds the TOC from) to a CodeMirror line.
  */
 export function findMarkdownHeadingLine(markdown: string, headingIndex: number): number {
   return getMarkdownHeadingLines(markdown, headingIndex + 1)[headingIndex] ?? -1

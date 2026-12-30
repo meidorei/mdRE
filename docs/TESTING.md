@@ -4,15 +4,15 @@
 
 ## 需求与测试对照
 
-编号对应[功能需求](REQUIREMENTS.md#功能需求)和[质量要求](REQUIREMENTS.md#质量要求)。每行给出实现或测量入口、可复用用例和需要核对的结果。手工操作与脚本结果分别记录。近期结果见[列表项内引用](#列表项内引用)、[列表项内分段与窗口启动](#列表项内分段与窗口启动)和[长文档输入与引用解析](#长文档输入与引用解析)。历史结果见[编辑延迟与长文档](#编辑延迟与长文档)、[列表缩进与中断](#列表缩进与中断)、[第二阶段修复](#第二阶段修复复核)、[第二阶段](#myre-第二阶段验收)和[首次验收](#windows-验收快照)。
+编号对应[功能需求](REQUIREMENTS.md#功能需求)和[质量要求](REQUIREMENTS.md#质量要求)。每行给出实现或测量入口、可复用用例和需要核对的结果。手工操作与脚本结果分别记录。近期结果见[myRE 改名后的 Windows 构建](#myre-改名后的-windows-构建)、[列表项内引用](#列表项内引用)、[列表项内分段与窗口启动](#列表项内分段与窗口启动)和[长文档输入与引用解析](#长文档输入与引用解析)。历史结果见[编辑延迟与长文档](#编辑延迟与长文档)、[列表缩进与中断](#列表缩进与中断)、[第二阶段修复](#第二阶段修复复核)、[第二阶段](#myre-第二阶段验收)和[首次验收](#windows-验收快照)。
 
 | 编号 | 实现或入口                                                                | 可复用用例                                                                                                                                            | 重点核对                                                                                |
 | ---- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | F01  | [启动与窗口](../packages/desktop/src-tauri/src/instance.rs)               | [并发启动和只读参数](../packages/desktop/test/parity/instances.ts) · [窗口恢复](../packages/desktop/test/e2e/window-recovery-geometry.spec.ts)        | 两个启动请求都到达预期窗口，首次迁移只执行一次                                          |
 | F02  | [命令与菜单](../packages/desktop/src/renderer/src/host/menuState.ts)      | [菜单归属](../packages/desktop/test/parity/native.ts) · [键盘](../packages/desktop/test/e2e/host-keybindings.spec.ts)                                 | 在设置和编辑窗口之间切换，再对照禁用项和执行次数                                        |
-| F03  | [输入与选区](../packages/muya/src/editor/transactions/index.ts)           | [组合输入与粘贴](../packages/desktop/test/parity/editing.ts) · [表格操作](../packages/desktop/test/e2e/editor-context-commands.spec.ts)               | 手动补测中文候选上屏、跨块选择和表格边界撤销                                            |
+| F03  | [输入与选区](../packages/myre/src/editor/transactions/index.ts)           | [组合输入与粘贴](../packages/desktop/test/parity/editing.ts) · [表格操作](../packages/desktop/test/e2e/editor-context-commands.spec.ts)               | 手动补测中文候选上屏、跨块选择和表格边界撤销                                            |
 | F04  | [切换模式](../packages/desktop/src/renderer/src/services/documentMode.ts) | [末次编辑](../packages/desktop/test/e2e/source-mode-flush.spec.ts) · [阅读锁定](../packages/desktop/test/e2e/reading-mode.spec.ts)                    | 连续切换正文、源码、标签和阅读模式，确认编辑仍属于原文档                                |
-| F05  | [Markdown](../packages/muya/src/state/markdownToState.ts)                 | [块往返](../packages/desktop/test/e2e/all-blocks-roundtrip.spec.ts) · [锚点](../packages/desktop/test/e2e/issue-5292-anchor-links.spec.ts)            | 同样本核对源码、正文、大纲和导出，另跑静态与实时解析基线                                |
+| F05  | [Markdown](../packages/myre/src/state/markdownToState.ts)                 | [块往返](../packages/desktop/test/e2e/all-blocks-roundtrip.spec.ts) · [锚点](../packages/desktop/test/e2e/issue-5292-anchor-links.spec.ts)            | 同样本核对源码、正文、大纲和导出，另跑静态与实时解析基线                                |
 | F06  | [保存](../packages/desktop/src-tauri/src/lifecycle.rs)                    | [字节往返](../packages/desktop/src-tauri/tests/encoding.rs) · [保存前同步](../packages/desktop/test/unit/specs/flush-before-save.spec.ts)             | 覆盖 BOM、换行、旧编码和另存为期间新增编辑                                              |
 | F07  | [写入冲突](../packages/desktop/src-tauri/src/storage.rs)                  | [锁与并发](../packages/desktop/src-tauri/tests/writes.rs) · [重载撤销](../packages/desktop/test/e2e/external-reload-undo.spec.ts)                     | 改动或删除外部文件后再保存，检查原字节和本地修改                                        |
 | F08  | [会话](../packages/desktop/src-tauri/src/session.rs)                      | [恢复与回滚](../packages/desktop/src-tauri/tests/session.rs) · [多窗口](../packages/desktop/test/e2e/session-recovery-multi.spec.ts)                  | 注入取消、过期请求和持久化失败，检查所有窗口的草稿归属                                  |
@@ -66,7 +66,7 @@
 | `997decc` | 修正整表删除后的光标位置，避免已关闭菜单执行旧操作                          | 删除唯一列后继续输入，验证相邻段落和空文档的光标。关闭菜单后旧按钮不能再修改表格                                                                                                            |
 | `6cb0bf0` | 在表格左侧段落菜单加入当前行列位置、行列增删和整列对齐                      | 在第二张表、图片单元格、浅色和深色窄窗口中核对操作目标。保存重开应保留列对齐                                                                                                                |
 
-表格问题先读 [ParagraphFrontMenu](../packages/muya/src/ui/paragraphFrontMenu/index.ts)、[共享行列操作](../packages/muya/src/ui/tableRowColumMenu/edit.ts) 和 [Table](../packages/muya/src/block/gfm/table/index.ts)。右键菜单先查[菜单项定义](../packages/desktop/src/main/contextMenu/editor/menuItems.ts)，再查 [Windows 菜单状态](../packages/desktop/src/renderer/src/host/menuState.ts)或 [Electron 上下文菜单](../packages/desktop/src/main/contextMenu/editor/index.ts)。对应的[引擎单测](../packages/muya/src/block/gfm/table/__tests__/removeRowColumn.spec.ts)与[桌面交互测试](../packages/desktop/test/e2e/editor-context-commands.spec.ts)应配合使用。
+表格问题先读 [ParagraphFrontMenu](../packages/myre/src/ui/paragraphFrontMenu/index.ts)、[共享行列操作](../packages/myre/src/ui/tableRowColumMenu/edit.ts) 和 [Table](../packages/myre/src/block/gfm/table/index.ts)。右键菜单先查[菜单项定义](../packages/desktop/src/main/contextMenu/editor/menuItems.ts)，再查 [Windows 菜单状态](../packages/desktop/src/renderer/src/host/menuState.ts)或 [Electron 上下文菜单](../packages/desktop/src/main/contextMenu/editor/index.ts)。对应的[引擎单测](../packages/myre/src/block/gfm/table/__tests__/removeRowColumn.spec.ts)与[桌面交互测试](../packages/desktop/test/e2e/editor-context-commands.spec.ts)应配合使用。
 
 ## 性能验收方法
 
@@ -84,11 +84,11 @@
 - **计算**。降幅为 `(原版值 - 候选值) / 原版值 × 100%`。占比差用百分点。记录实际刷新率及脚本参数。相同参数的结果可对照，阈值改变时重新计算两版。回调间隔不能直接等同于丢帧数。
 - **复核样本**。[汇总脚本](../packages/desktop/test/parity/results.ts)核对轮次、顺序与样本数。按[对照命令](../packages/desktop/src-tauri/README.md#重复性能对照)依次传入综合、搜索和独立滚动三份原始记录时，脚本会校验三组的程序摘要与轮数，按综合测试的刷新率[逐帧复算](../packages/desktop/test/parity/scrollResults.ts)独立滚动，并输出 `acceptance`。达标数仅针对 Electron 迁移性能目标。保留千段输入、快速打开 P95、保存及长停顿等补充指标。中位数改善时仍要检查慢样本。逐字注入不能证明候选输入法的体验。
 - **排查输入延迟**。在 [bench.ts](../packages/desktop/test/parity/bench.ts) 生成的 `measurements.json` 中选 `launch` 为 `repeat` 的记录。对齐同一轮的 `events.inputDispatch` 与 `events.input`，区分首字、表情、表情后一个字和其余字符。万段对应 `input10kDispatch` 与 `input10k`。先按样本配对再统计，不能直接用两个 P95 相减推算绘制耗时。
-- **同宿主比较**　用 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 交替测量旧版和候选 Tauri。按组别、轮次和样本名称配对，核对 `size` 和 `wrapped`。每轮每版 4 份文档，分别统计打开和保存中位数。按样本名称分别汇总逐字 `insertMs` 与 `totalMs`，后者含字体就绪及两帧等待。`events.kind` 区分首字、表情、表情后首字和普通输入。万段短语以表情结束，缺少表情后首字样本。仅接受轮次完整、视口一致、同类文档保存摘要相同的结果。
-- **打开和输入分段**　`muyaBench.ts` 可用 `10 standard`、`8 lists`、`8 indent`、`8 quotes`、`8 loose`、`8 item-quotes`。组名后可单独加 `--open` 或 `--events`。前者记录同步解析、清理旧块、创建新块和挂载收尾。后者记录 `beforeinput` 捕获到冒泡、冒泡到 `input`、处理、字体就绪和两次帧回调。分别与同模式的结果配对，避免把探针开销计入正常输入。
+- **同宿主比较**　用 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 交替测量旧版和候选 Tauri。按组别、轮次和样本名称配对，核对 `size` 和 `wrapped`。每轮每版 4 份文档，分别统计打开和保存中位数。按样本名称分别汇总逐字 `insertMs` 与 `totalMs`，后者含字体就绪及两帧等待。`events.kind` 区分首字、表情、表情后首字和普通输入。万段短语以表情结束，缺少表情后首字样本。仅接受轮次完整、视口一致、同类文档保存摘要相同的结果。
+- **打开和输入分段**　`myreBench.ts` 可用 `10 standard`、`8 lists`、`8 indent`、`8 quotes`、`8 loose`、`8 item-quotes`。组名后可单独加 `--open` 或 `--events`。前者记录同步解析、清理旧块、创建新块和挂载收尾。后者记录 `beforeinput` 捕获到冒泡、冒泡到 `input`、处理、字体就绪和两次帧回调。分别与同模式的结果配对，避免把探针开销计入正常输入。
 - **窗口与长任务**　新版 `--events` 从 `beforeinput` 到第二帧记录窗口的可见性和焦点变化，用 `PerformanceObserver` 计算与页面长任务重叠的时间。`activity` 分别汇总全程可见、全程聚焦、与长任务重叠、页面耗时超过 100 毫秒、单次帧等待超过 100 毫秒的输入次数。保留所有样本。旧记录没有这些字段，汇总时不补零。帧回调不能测量实际呈现时刻。
-- **按键与模式**　[muyaKeys.ts](../packages/desktop/test/parity/muyaKeys.ts) 和 [muyaViews.ts](../packages/desktop/test/parity/muyaViews.ts) 依次接收仓库外目录、旧版 Tauri、新版 Tauri 和轮数。默认 6 轮，统一使用 1,200 × 800 视口，每轮交换运行顺序。核验首段、中段的光标位置和分段结果，另测源码编辑后立即返回、撤销、重做及实际保存。每次先完成计时，再核对内容。在轮数后给 `muyaKeys.ts` 加 `--arrows`，可单独测每个位置连续左右移动各 12 次。给 `muyaViews.ts` 加 `--sections`，可每百段插入一个二级标题，另核对标题数和源码光标行。
-- **复算统计**　在 `packages/desktop/` 中对每组记录分别运行 `node node_modules/tsx/dist/cli.mjs test/parity/muyaResults.ts <measurements.json>`。[统计脚本](../packages/desktop/test/parity/muyaResults.ts)校验版本摘要、轮次、文档顺序、视口及保存摘要，按同轮、同样本和同一操作序号配对。中位数在偶数个样本时取中间两项的平均值。P95 取升序第 `ceil(0.95 × n)` 项。仅当本轮严格小于上一版时计为更快。
+- **按键与模式**　[myreKeys.ts](../packages/desktop/test/parity/myreKeys.ts) 和 [myreViews.ts](../packages/desktop/test/parity/myreViews.ts) 依次接收仓库外目录、旧版 Tauri、新版 Tauri 和轮数。默认 6 轮，统一使用 1,200 × 800 视口，每轮交换运行顺序。核验首段、中段的光标位置和分段结果，另测源码编辑后立即返回、撤销、重做及实际保存。每次先完成计时，再核对内容。在轮数后给 `myreKeys.ts` 加 `--arrows`，可单独测每个位置连续左右移动各 12 次。给 `myreViews.ts` 加 `--sections`，可每百段插入一个二级标题，另核对标题数和源码光标行。
+- **复算统计**　在 `packages/desktop/` 中对每组记录分别运行 `node node_modules/tsx/dist/cli.mjs test/parity/myreResults.ts <measurements.json>`。[统计脚本](../packages/desktop/test/parity/myreResults.ts)校验版本摘要、轮次、文档顺序、视口及保存摘要，按同轮、同样本和同一操作序号配对。中位数在偶数个样本时取中间两项的平均值。P95 取升序第 `ceil(0.95 × n)` 项。仅当本轮严格小于上一版时计为更快。
 - **综合与搜索**　[bench.ts](../packages/desktop/test/parity/bench.ts) 和 [search.ts](../packages/desktop/test/parity/search.ts) 默认对照 Electron。两边均为 Tauri 时，两个命令都在末尾加 `--tauri-baseline`。保留各自 `measurements.json` 同目录下的 `programs.json`，[汇总脚本](../packages/desktop/test/parity/results.ts)会拒绝程序摘要不一致、混用两种模式或缺少配对的记录。
 - **核对保存内容**。性能样本回读时会统一 CRLF 并去掉末尾空白。字节一致性另按 F06 检查编码、BOM、换行和文件末尾。
 
@@ -106,9 +106,27 @@
 
 回退时先退出新版，保留其未保存内容和资料副本。具体路径见[资料与回退](user/APPLICATION_DATA_DIRECTORY.md)。应用资料分离无法撤回两版写入同一 Markdown 文件的修改。
 
+## myRE 改名后的 Windows 构建
+
+2026-12-30 在 Windows x64 用 `pnpm run build:tauri` 离线构建 mdRE `0.24.0`。输出目录为 `dist/myre-release-win-x64/`，包含构建时工作区已有的界面改动。保留版本号，未签名、安装、推送或发布。与此前同版本的包按 SHA-256 区分。
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `mdRE-Tauri-win-x64/mdre.exe` | 24,952,320 | `c9158e46277c3fc516ddce182cfbcf8df81da2538729c67fbdbc63d8541470b5` |
+| `mdRE-Tauri-0.24.0-win-x64-portable.zip` | 50,990,572 | `92819369245c90f71cb849b16cb94ade7dbdd4dea64e6de325d92a039346637d` |
+| `mdRE-Tauri-0.24.0-win-x64-setup.exe` | 48,189,835 | `f359be9569c932726ab21a6acd20d9c209666f76081bb553698a45c07fe1d558` |
+
+- [解包校验](../packages/desktop/test/parity/package.ts)逐一核对 ZIP 和 NSIS 中的 199 个应用文件，与程序目录一致。安装包另有安装和卸载所需的 4 个文件。两种包均未携带 Pandoc。[正式程序设置](../packages/desktop/test/parity/native.ts)显示内置转换器，无外部命令或路径。
+- [真实窗口](../packages/desktop/test/parity/myre.ts)分别验证 WebAssembly 正常加载、加载失败和运行中断。三次的正文、任务状态、表格对齐、列表、脚注、布局和保存结果一致。`myre_text.wasm` 为 99,423 字节，SHA-256 前缀为 `f15c1a78`。
+- 用[短章节版](#短章节版-windows-构建)在仓库外的新资料目录打开文档副本，选中“开头 📝 中英”后关闭。改用本次程序连续启动两次，选区路径和 UTF-16 偏移均相同，文档字节及摘要未变。会话已改写为 `renderedSelection`。回归用例见 [Rust](../packages/desktop/src-tauri/src/documents.rs) 和 [Electron](../packages/desktop/test/unit/specs/startup-state-storage.spec.ts)。
+- [源码模式往返](../packages/desktop/test/parity/myreViews.ts)用 `1 --sections` 在短章节版和本次程序上各测千段和万段文档。4 份样本的光标、输入、模式切换、撤销重做和保存均通过。这轮只验证功能。用 [myreResults.ts](../packages/desktop/test/parity/myreResults.ts) 重新汇总改名前的 `rename` 组 8 轮存档，结果与原摘要一致。第三阶段的进度仍为 1/12 组。
+- 引擎单测通过 5,369 项，跳过 76 项。WASM 测试通过 3,388 项，跳过 76 项。规范与行内解析分别通过 1,347 和 1,011 项，各套件有重复覆盖。用已安装的 Edge 运行 61 项浏览器测试，覆盖公开 API、语言、选区、跨块输入、工具栏和选项。示例验证临时引用浏览器测试包已有的 `intl-segmenter-polyfill@0.4.4`。
+- 桌面单测复测通过 1,837 项，跳过 41 项。[侧栏按钮对比度](../packages/desktop/test/unit/specs/empty-state-button-contrast.spec.ts)有 2 项失败，测试仍从 `tree.vue` 和 `search.vue` 提取 `.is-text.is-has-bg` 的局部颜色规则。改名前的工作区已移除这两处规则，这次没有改动两个组件和该测试。首次超时的窗口布局测试单独和全量复测均通过。
+- 在正式程序切换默认浅色和 32 个内置主题，分别检查文件栏与搜索栏的文件夹按钮。按测试中的相对标准，在实际背景上合成文字与背景色，比较同一主题的标准主按钮。共 66 次比较，以下 7 个主题的两处按钮对比度较低，仍待界面工作处理。受影响的主题为 `ayu-dark`、`ayu-mirage`、`everforest-dark`、`one-dark`、`palenight`、`solarized-dark`、`tokyo-night-light`。
+
 ## 长文档中的短章节
 
-[分组实现](../packages/muya/src/block/scrollPage/paragraphGroups.ts)在文档含至少 2,048 个顶层块时，把连续 8 至 15 个普通段落也放到同一个布局容器。1,024 至 2,047 块仍从连续 16 段开始分组，更短的文档保持原树。每组初次挂载最多 96 段，标题、引用、列表、表格和分隔线仍是顶层节点。myRE 单独使用时默认关闭分组，桌面端有自定义 CSS 时保持平铺。
+[分组实现](../packages/myre/src/block/scrollPage/paragraphGroups.ts)在文档含至少 2,048 个顶层块时，把连续 8 至 15 个普通段落也放到同一个布局容器。1,024 至 2,047 块仍从连续 16 段开始分组，更短的文档保持原树。每组初次挂载最多 96 段，标题、引用、列表、表格和分隔线仍是顶层节点。myRE 单独使用时默认关闭分组，桌面端有自定义 CSS 时保持平铺。
 
 ### 分组下限的选择
 
@@ -134,10 +152,10 @@
 
 ### 短章节的选区与保存
 
-- [myRE 回归](../packages/muya/src/__tests__/paragraphGroups.spec.ts)按 2,047 和 2,048 个顶层块测试连续 7、8、9、15、16 段。跨标题反选后切换到平铺，核对逻辑路径、选区方向、顺序和整篇 Markdown。常规与 Rust WASM 两组各 46 项通过。
-- [实窗对照](../packages/desktop/test/parity/muyaGroups.ts)使用未分组的 `f2591382`、Windows 测试宿主 `966eb072` 及后者加自定义 CSS 的配置。12 章共 2,112 个顶层块。开启分组时每章分为 96、36、8、9、15 段的五组，另 7 段平铺。首个 8 段组内插入 `更新📝` 后撤销、重做再撤销，核对每步光标和正文。选到文末后三者都从 `[143, 0]` 到 `[2099, 25]`，选择的 38,191 个 UTF-16 单元完全相同。回到文首后按相同滚动位置逐块比较布局，收起首章隐藏 175 个块，切换标签、恢复和展开均一致。
+- [myRE 回归](../packages/myre/src/__tests__/paragraphGroups.spec.ts)按 2,047 和 2,048 个顶层块测试连续 7、8、9、15、16 段。跨标题反选后切换到平铺，核对逻辑路径、选区方向、顺序和整篇 Markdown。常规与 Rust WASM 两组各 46 项通过。
+- [实窗对照](../packages/desktop/test/parity/myreGroups.ts)使用未分组的 `f2591382`、Windows 测试宿主 `966eb072` 及后者加自定义 CSS 的配置。12 章共 2,112 个顶层块。开启分组时每章分为 96、36、8、9、15 段的五组，另 7 段平铺。首个 8 段组内插入 `更新📝` 后撤销、重做再撤销，核对每步光标和正文。选到文末后三者都从 `[143, 0]` 到 `[2099, 25]`，选择的 38,191 个 UTF-16 单元完全相同。回到文首后按相同滚动位置逐块比较布局，收起首章隐藏 175 个块，切换标签、恢复和展开均一致。
 - 引文块之间省略空行、表格单元格未补齐空格时，首次编辑会重新排版。另用这种写法对照 12 章原文。旧版撤销文字后仍保留新增的 120 个换行、引用标记及空格，标签保持未保存。当前分组和自定义样式两种配置都能撤销到原文并恢复已保存状态，重做后再次撤销也一致。三者磁盘内容都没改变。
-- [文中输入](../packages/desktop/test/parity/muyaBench.ts)新增 `middle` 组。千段和万段分别在索引 494 和 4,994 的段落末尾编辑，按标题间距还原段落在文件中的位置。千段样本的每一段原文相同。先用 `c8742b75` 和 `5a765f60` 两版普通程序复核 48 份文件和 936 次输入，[结果校验](../packages/desktop/test/parity/muyaResults.ts)拒绝 12 份故意改错的报告，包括段落错位、缺字、顺序错误与摘要不一致。
+- [文中输入](../packages/desktop/test/parity/myreBench.ts)新增 `middle` 组。千段和万段分别在索引 494 和 4,994 的段落末尾编辑，按标题间距还原段落在文件中的位置。千段样本的每一段原文相同。先用 `c8742b75` 和 `5a765f60` 两版普通程序复核 48 份文件和 936 次输入，[结果校验](../packages/desktop/test/parity/myreResults.ts)拒绝 12 份故意改错的报告，包括段落错位、缺字、顺序错误与摘要不一致。
 
 ### 大纲和粘贴的宿主测试
 
@@ -155,10 +173,10 @@
 **复测入口**　在 `packages/desktop/` 下使用仓库外专用目录 `$results`，将 `$reference` 和 `$windows` 分别设为上述两份 `mdre.exe` 的绝对路径。沿用[对照环境](../packages/desktop/src-tauri/README.md#重复性能对照)，仅在测试进程中设置 `MDRE_TEST_DISABLE_SHELL_HISTORY=1`、`MDRE_PARITY_IDLE_SECONDS=12`、`MDRE_PARITY_MIN_COMMIT_MIB=1500`。复测期间保持缩放一致，避免同时构建或运行其他界面测试。
 
 ```powershell
-node node_modules/tsx/dist/cli.mjs test/parity/muyaBench.ts $results $reference $windows 8 rename --open
+node node_modules/tsx/dist/cli.mjs test/parity/myreBench.ts $results $reference $windows 8 rename --open
 ```
 
-用脚本首行输出的本次目录定位 `measurements.json`，将其绝对路径传给 [`muyaResults.ts`](../packages/desktop/test/parity/muyaResults.ts) 复算。每组核对两版摘要、轮次、输入位置、原始和模拟视口以及保存摘要，校验通过后再将原始记录与汇总分组归档。
+用脚本首行输出的本次目录定位 `measurements.json`，将其绝对路径传给 [`myreResults.ts`](../packages/desktop/test/parity/myreResults.ts) 复算。每组核对两版摘要、轮次、输入位置、原始和模拟视口以及保存摘要，校验通过后再将原始记录与汇总分组归档。
 
 ### 短章节版 Windows 构建
 
@@ -200,7 +218,7 @@ Windows x64，`0.24.0`，本机 `dist/muya-rust-short-chapters-win-x64/`。含�
 
 ### 标题与正文的交替对照
 
-用[大纲折叠版](#大纲折叠版-windows-构建)和[标题编辑版](#标题编辑版-windows-构建)的普通程序交替启动。按[原有标题密度](#不同标题密度下的输入)运行 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 的 `8 rename` 和 `8 outline`，分别在首个二级标题和首段正文末尾输入。千段每次追加 27 个字符，万段每次追加 12 个字符。两种位置各测普通、`--open`、`--events` 和 `--save`，共 256 对文件。保存内容逐对一致。新场景还检查大纲文字、加粗、定位标识和导出锚点。
+用[大纲折叠版](#大纲折叠版-windows-构建)和[标题编辑版](#标题编辑版-windows-构建)的普通程序交替启动。按[原有标题密度](#不同标题密度下的输入)运行 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 的 `8 rename` 和 `8 outline`，分别在首个二级标题和首段正文末尾输入。千段每次追加 27 个字符，万段每次追加 12 个字符。两种位置各测普通、`--open`、`--events` 和 `--save`，共 256 对文件。保存内容逐对一致。新场景还检查大纲文字、加粗、定位标识和导出锚点。
 
 单位为毫秒。输入和打开取普通组，处理取事件组，保存取保存分段组。除标明 P95 外均为中位数。“加快”按每对文档各自的输入中位数比较。逐字耗时含驱动、字体就绪和两次帧回调，不代表物理屏幕呈现时刻。
 
@@ -219,7 +237,7 @@ Windows x64，`0.24.0`，本机 `dist/muya-rust-short-chapters-win-x64/`。含�
 - 千标题文档的普通打开在两组中分别有 8/8 对加快。改名组另测打开分段，打开为 1,697.78 → 1,354.01，解析 5.25 → 5.15，编辑树挂载 198.15 → 203.85。打开总耗时包含大纲等后续工作。
 - 改万段千标题的首个标题后立即保存，普通组为 38.19 → 55.24，分段保存组为 41.63 → 53.81，两组的 8 对都变慢。分段组中从送出恢复数据检查点到确认是 8.85 → 23.95，从提交保存到回执是 17.85 → 19.10。新版两次超过 200 毫秒的保存在不同环节等待，分别为检查点 174.10 和保存回执 185.00，帧回调最大间隔各为 145.90 和 146.10。两次都纳入统计。
 - 改正文时万段千标题的逐字中位数有 5/8 对降低，P95 升高。事件组两版各 624 次输入全部在前台且有焦点。新版万段正文含 100 和 1,000 个标题时，浏览器编辑分别为 13.10 和 29.20，页面处理为 4.00 和 5.50。正文的逐字输入仍受标题密度影响。
-- 记录位于 `measurements/from-outline-branches/`。各组由 [muyaResults.ts](../packages/desktop/test/parity/muyaResults.ts) 复算，另按测试原文及输入位置重新生成预期字节，回读 128 个窗口的 512 份文件，全部一致。汇总见 `paired.json` 和 `saved-bytes.json`。
+- 记录位于 `measurements/from-outline-branches/`。各组由 [myreResults.ts](../packages/desktop/test/parity/myreResults.ts) 复算，另按测试原文及输入位置重新生成预期字节，回读 128 个窗口的 512 份文件，全部一致。汇总见 `paired.json` 和 `saved-bytes.json`。
 
 ### 保存快捷键与后台检查点
 
@@ -235,7 +253,7 @@ Windows x64，`0.24.0`，本机 `dist/muya-rust-short-chapters-win-x64/`。含�
 | 正文 | 停 500 毫秒 | 8 → 8 | 0 → 0 | 587.65 → 584.35 | 10.95 → 10.80 | 18.50 → 19.25 | 43.07 → 42.75 | 627.55 → 624.15 |
 
 - [窗口会话](../packages/desktop/src/renderer/src/services/windowSession.ts)在连续变化暂停 250 毫秒后提交恢复数据。立即保存标题改动时，旧版每份文档在快捷键之前已经发出 12 次检查点，新版为 0 次。新版的 8 次保存都需带上最终正文，检查点中位数增加 13.35 毫秒，保存回执中位数相同。多等半秒后，两版都提前提交了最终正文。保留原来的恢复与保存顺序。
-- [保存计时](../packages/desktop/test/parity/saveTimings.ts)在页面核对正文，`saving.activeContent` 只记检查点是否携带当前正文。[汇总](../packages/desktop/test/parity/muyaResults.ts)同时兼容没有此字段的旧数据。另跑 `2 standard --save`、`4 rename --save` 和 `4 outline --save`，回读 80 份文件核对摘要。仅万段千标题改名组从 0/4 次随保存提交变为 4/4 次。8 份旧记录和 3 份新记录均能复算，14 份损坏或缺项样本均被拒绝。见 `measurements/save-content/`。
+- [保存计时](../packages/desktop/test/parity/saveTimings.ts)在页面核对正文，`saving.activeContent` 只记检查点是否携带当前正文。[汇总](../packages/desktop/test/parity/myreResults.ts)同时兼容没有此字段的旧数据。另跑 `2 standard --save`、`4 rename --save` 和 `4 outline --save`，回读 80 份文件核对摘要。仅万段千标题改名组从 0/4 次随保存提交变为 4/4 次。8 份旧记录和 3 份新记录均能复算，14 份损坏或缺项样本均被拒绝。见 `measurements/save-content/`。
 - 独立计时还核对所有请求的响应、发出时的输入次数、当前正文是否已是最终内容及磁盘字节。一次采集结束时仍有后续请求在途，等待返回后核验通过。64 份文件均与按输入位置重建的预期内容一致。两次未完成的试跑分别遇到系统缩放改变、采集早于在途请求返回，未并入上述结果。完整记录在 `measurements/rename-save.json`。
 
 ### 标题编辑版 Windows 构建
@@ -286,7 +304,7 @@ Windows x64，`0.24.0`，本机 `dist/muya-rust-outline-branches-win-x64/`。含
 
 ## 正文输入时更新大纲
 
-Windows x64，2026-12-30，F03、F05 和 Q03。正文编辑触发 [getTOC](../packages/muya/src/state/getTOC.ts) 时，原实现会重新解析每个标题。[回归用例](../packages/muya/src/__tests__/getTOC.spec.ts)只改正文，旧版仍生成两次标题 HTML。新版按标题块复用原文、标题类型和行内语法选项都未改变的结果。标题含 `[` 时，其他段落里的定义可能影响它，始终按当前事务解析。每次返回独立条目，保留块的定位键，按可见文字计算导出锚点。
+Windows x64，2026-12-30，F03、F05 和 Q03。正文编辑触发 [getTOC](../packages/myre/src/state/getTOC.ts) 时，原实现会重新解析每个标题。[回归用例](../packages/myre/src/__tests__/getTOC.spec.ts)只改正文，旧版仍生成两次标题 HTML。新版按标题块复用原文、标题类型和行内语法选项都未改变的结果。标题含 `[` 时，其他段落里的定义可能影响它，始终按当前事务解析。每次返回独立条目，保留块的定位键，按可见文字计算导出锚点。
 
 - 先用旧版复现，修复后大纲、替换文档、事务和引用定义共 130 项通过。补充对照 42 个 ATX 和 Setext 标题，遍历 9 个行内语法开关的 512 种组合。分别在修改定义前、事务中及提交后对照 `dbe46e6` 的提取逻辑，并改写返回对象后重读。3,072 份快照共 129,024 项，文字、HTML、层级与锚点完全一致。
 - 9 份大纲、滚动和锚点测试共 31 项在 Windows 测试宿主通过。[编辑实测](../packages/desktop/test/e2e/document-outline.spec.ts)经键盘修改正文、标题和链接定义，检查大纲中的可见文字及格式，撤销后再次核对。
@@ -294,7 +312,7 @@ Windows x64，2026-12-30，F03、F05 和 Q03。正文编辑触发 [getTOC](../pa
 
 ### 不同标题密度下的输入
 
-用[引文后正文版](#引文后正文版-windows-构建)（`c9268739`）和[大纲文本版](#大纲文本版-windows-构建)（`cbf3d370`）做同一宿主对照。运行 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 的 `8 outline`，每隔 10 或 100 段插入一个有粗体与表情的二级标题。交替启动程序并轮换文档次序。输入期间只编辑第一段。保存后再调用大纲接口，核对文本、HTML、层级、定位键的唯一性和导出锚点。普通、`--open`、`--events`、`--save` 各 32 对，合计 128 对文档的保存字节全部一致。
+用[引文后正文版](#引文后正文版-windows-构建)（`c9268739`）和[大纲文本版](#大纲文本版-windows-构建)（`cbf3d370`）做同一宿主对照。运行 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 的 `8 outline`，每隔 10 或 100 段插入一个有粗体与表情的二级标题。交替启动程序并轮换文档次序。输入期间只编辑第一段。保存后再调用大纲接口，核对文本、HTML、层级、定位键的唯一性和导出锚点。普通、`--open`、`--events`、`--save` 各 32 对，合计 128 对文档的保存字节全部一致。
 
 时间单位为毫秒。普通组逐字配对，输入耗时包含插入请求、字体及两帧回调。末列另取 `--events` 的页面输入事件处理时间。
 
@@ -325,17 +343,17 @@ Windows x64，`0.24.0`，本机 `dist/muya-rust-outline-text-win-x64/`。使用�
 
 ## 长文档选区颜色与样式计算
 
-2026-12-30，Windows x64，F02、Q02、Q03。[选区样式](../packages/muya/src/assets/styles/index.css)用 `::selection` 读取各元素的局部颜色。`.mu-hide::selection` 仍将折叠的语法标记设为透明。`.mu-selection` 的排版和外观不变。
+2026-12-30，Windows x64，F02、Q02、Q03。[选区样式](../packages/myre/src/assets/styles/index.css)用 `::selection` 读取各元素的局部颜色。`.mu-hide::selection` 仍将折叠的语法标记设为透明。`.mu-selection` 的排版和外观不变。
 
 先在普通程序 `cfc1ca8a` 的 8 个隔离窗口中轮换四种样式，每种打开 32 份万段缩进文档。用 DevTools 的 `RecalcStyleDuration` 差值统计样式计算，和打开总耗时分别记录。用通用选择器替代 `*:not(.mu-hide)::selection` 后，样式计算中位数从 154.68 降至 97.98 毫秒，32 对全部减少。打开中位数从 438.75 降至 379.21 毫秒，27 对更快。抽查开头、中间和末尾的文字、元素位置与选区颜色，四组一致。此处只切换测试页面中的规则，普通构建另测。
 
-[局部主题回归](../packages/muya/e2e/tests/inline/format-toolbar.spec.ts)给段落单独设置前景色和选区背景色，核对粗体正文、隐藏标记，以及光标进入粗体后重新显示的两个标记。仅在 `:root` 设置选区颜色时，粗体使用了根元素的默认颜色，未采用。原规则和通用规则都通过。Edge 单独运行格式工具栏、键盘选区和跨块拖选的 12 项用例，全部通过。myRE 全部样式、浏览器类型和桌面类型检查通过。myRE 的 ESLint 配置排除浏览器测试，额外用 `--no-ignore` 检查该文件，修改前后均在第 46、49 行报告 `antfu/curly`。
+[局部主题回归](../packages/myre/e2e/tests/inline/format-toolbar.spec.ts)给段落单独设置前景色和选区背景色，核对粗体正文、隐藏标记，以及光标进入粗体后重新显示的两个标记。仅在 `:root` 设置选区颜色时，粗体使用了根元素的默认颜色，未采用。原规则和通用规则都通过。Edge 单独运行格式工具栏、键盘选区和跨块拖选的 12 项用例，全部通过。myRE 全部样式、浏览器类型和桌面类型检查通过。myRE 的 ESLint 配置排除浏览器测试，额外用 `--no-ignore` 检查该文件，修改前后均在第 46、49 行报告 `antfu/curly`。
 
-另测 16 对旧树清理。提前读取每个段落的 `classList` 用时中位数 2.10 毫秒，清理阶段的配对中位差为 −2.05 毫秒。第一次移除块时一次断开整棵树可节省 11.75 毫秒，但移除钩子抛错时仍需保留后续兄弟节点及折叠状态，见[中断回归](../packages/muya/src/block/scrollPage/__tests__/documentRebuild.spec.ts)。应用继续逐块清理。实验数据保存在本次构建的 `measurements/experiments/`。
+另测 16 对旧树清理。提前读取每个段落的 `classList` 用时中位数 2.10 毫秒，清理阶段的配对中位差为 −2.05 毫秒。第一次移除块时一次断开整棵树可节省 11.75 毫秒，但移除钩子抛错时仍需保留后续兄弟节点及折叠状态，见[中断回归](../packages/myre/src/block/scrollPage/__tests__/documentRebuild.spec.ts)。应用继续逐块清理。实验数据保存在本次构建的 `measurements/experiments/`。
 
 ### 同宿主复测选区样式
 
-用 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 交替运行 `cfc1ca8a` 和 `a556bd09`。普通和 `--open` 分别测 8 轮万段缩进、10 轮标准样本。因首批千段打开出现两次慢样本，两种模式分别再测 30 轮标准样本。合计 384 对文档、7,008 对逐字输入，保存字节及程序摘要已逐对核对。原始记录在 `measurements/from-paragraphs/` 和 `measurements/standard-recheck/`。
+用 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 交替运行 `cfc1ca8a` 和 `a556bd09`。普通和 `--open` 分别测 8 轮万段缩进、10 轮标准样本。因首批千段打开出现两次慢样本，两种模式分别再测 30 轮标准样本。合计 384 对文档、7,008 对逐字输入，保存字节及程序摘要已逐对核对。原始记录在 `measurements/from-paragraphs/` 和 `measurements/standard-recheck/`。
 
 下表单位为毫秒。普通打开含字体就绪和两次帧回调。创建节点中位数取另一次开启 `--open` 的测量。“更快”按同文档的普通打开计数。
 
@@ -394,7 +412,7 @@ Windows x64，`0.24.0`，本机 `dist/muya-rust-outline-text-win-x64/`。使用�
 - **连续帧之间**　普通程序第 30 轮千段续行、诊断版第 5、11 轮千段正文，两帧间隔分别为 138.30、119.10、142.10。同期零延时定时器的等待分别为 8.90、10.90、12.60。
 - **测试端等待**　普通程序第 7 轮万段续行页面总计 335.60，测试端总计 492.65，其中等段落数的调用持续 467.66。诊断版第 20 轮千段续行分别为 144.40、297.24 和 277.70。等段落数的调用与页面更新重叠。两组时长之差不能当成额外的解析或绘制用时。
 
-另对四种万段缩进文档分别跑 `open 8` 和 `layout 8`。每种方式 32 次，页面总计中位数为 398.25 和 399.30。后者在编辑树替换到 DOM 通知之间观察首次 `anchorNode` 读取。32 次均返回空节点，焦点与可见性正常，读取中位数 167.30，P95 为 192.50。[此前同一入口](#万段文档的选区读取)的中位数是 230.75。两个批次的程序和桌面状态不同。保留选区通知及[中断恢复](../packages/muya/src/block/scrollPage/__tests__/documentRebuild.spec.ts)。
+另对四种万段缩进文档分别跑 `open 8` 和 `layout 8`。每种方式 32 次，页面总计中位数为 398.25 和 399.30。后者在编辑树替换到 DOM 通知之间观察首次 `anchorNode` 读取。32 次均返回空节点，焦点与可见性正常，读取中位数 167.30，P95 为 192.50。[此前同一入口](#万段文档的选区读取)的中位数是 230.75。两个批次的程序和桌面状态不同。保留选区通知及[中断恢复](../packages/myre/src/block/scrollPage/__tests__/documentRebuild.spec.ts)。
 
 诊断程序单独保存在 `dist/muya-rust-render-probe-win-x64/`，未打包。重建普通程序后，逐字节比较发现只有 PE 文件头时间戳与校验和共 5 个字节不同，两个校验和均通过独立复算。本批对照及本地包使用 `a556bd09` 原件。
 
@@ -415,7 +433,7 @@ Windows x64，`0.24.0`，本机 `dist/muya-rust-outline-text-win-x64/`。使用�
 | `mdRE-Tauri-0.24.0-win-x64-portable.zip` | 50,981,735 | `fe24e787cb272488a9e188429d119be4b487015e10540dba021527e65ecc46d9` |
 | `mdRE-Tauri-0.24.0-win-x64-setup.exe` | 48,187,423 | `355805f7c56feb22bc480e40a9ae95c8654e2ab1d2cf46a999aacbd0285151db` |
 
-用普通程序复跑[中英文 1,152 段切换、撤销和保存重开](#创建段落时复用空元素)、[六种解析与换行组合](../packages/desktop/test/parity/muya.ts)、[组合输入与外部重载](../packages/desktop/test/parity/editing.ts)、[分组边界和自定义样式](../packages/desktop/test/parity/muyaGroups.ts)，均通过。[剪贴板用例](../packages/desktop/test/parity/clipboard.ts)验证 Markdown、HTML、富文本、图像、行内选区、预览及保存。该脚本使用隔离的写入端、`DataTransfer` 和回环地址，未读写系统剪贴板。组合输入仍为 CDP 事件。
+用普通程序复跑[中英文 1,152 段切换、撤销和保存重开](#创建段落时复用空元素)、[六种解析与换行组合](../packages/desktop/test/parity/myre.ts)、[组合输入与外部重载](../packages/desktop/test/parity/editing.ts)、[分组边界和自定义样式](../packages/desktop/test/parity/myreGroups.ts)，均通过。[剪贴板用例](../packages/desktop/test/parity/clipboard.ts)验证 Markdown、HTML、富文本、图像、行内选区、预览及保存。该脚本使用隔离的写入端、`DataTransfer` 和回环地址，未读写系统剪贴板。组合输入仍为 CDP 事件。
 
 ### 选区样式版与原 Electron 对照
 
@@ -454,11 +472,11 @@ Windows x64，`0.24.0`，本机 `dist/muya-rust-outline-text-win-x64/`。使用�
 
 ## 创建段落时复用空元素
 
-2026-12-30，Windows x64，`codex/t`。每个编辑器保留一个空的[段落](../packages/muya/src/block/commonMark/paragraph/index.ts)和一个空的[正文容器](../packages/muya/src/block/content/paragraphContent/index.ts)。新段落通过浅克隆取得独立元素，[关联块实例](../packages/muya/src/block/base/treeNode.ts)后才生成行内内容。缓存不含正文、光标、事件监听器、当前块或历史记录。只读状态或插入提示变化时重建正文容器模板。同名语言包更新翻译也生效。
+2026-12-30，Windows x64，`codex/t`。每个编辑器保留一个空的[段落](../packages/myre/src/block/commonMark/paragraph/index.ts)和一个空的[正文容器](../packages/myre/src/block/content/paragraphContent/index.ts)。新段落通过浅克隆取得独立元素，[关联块实例](../packages/myre/src/block/base/treeNode.ts)后才生成行内内容。缓存不含正文、光标、事件监听器、当前块或历史记录。只读状态或插入提示变化时重建正文容器模板。同名语言包更新翻译也生效。
 
-- [节点回归](../packages/muya/src/inline/__tests__/initialMarkup.spec.ts)检查普通段落与列表、两个编辑器、重复切换文档、旧元素的属性和监听器、只读再解锁、中英文及同名语言包。与替换文档、选区、只读和图表一起跑，131 项通过。
+- [节点回归](../packages/myre/src/inline/__tests__/initialMarkup.spec.ts)检查普通段落与列表、两个编辑器、重复切换文档、旧元素的属性和监听器、只读再解锁、中英文及同名语言包。与替换文档、选区、只读和图表一起跑，131 项通过。
 - 在中英文普通程序中各打开一份 1,152 段文档。每份均为 12 组、1,152 个独立块。核对每段的块引用、父子关系、文本元素、可编辑属性和提示语。编辑第 576 段，撤销再重做，保留未保存内容，切到另一篇文档，在只读状态下查看 Mermaid 和时序图。返回原标签，保存、关闭再打开。逐字节核对两份文件，渲染器没有报错。
-- 重跑 [myRE 实窗用例](../packages/desktop/test/parity/muya.ts)，WASM 正常、加载失败和运行中断各测 LF 及带 BOM 的 CRLF。六次的编辑、撤销重做、源码往返和保存内容一致。[组合输入事件、视口与外部重载](../packages/desktop/test/parity/editing.ts)、[跨段选区、分组边界与自定义样式](../packages/desktop/test/parity/muyaGroups.ts)通过。组合事件使用 CDP，分组比较仍用 `f2591382`。
+- 重跑 [myRE 实窗用例](../packages/desktop/test/parity/myre.ts)，WASM 正常、加载失败和运行中断各测 LF 及带 BOM 的 CRLF。六次的编辑、撤销重做、源码往返和保存内容一致。[组合输入事件、视口与外部重载](../packages/desktop/test/parity/editing.ts)、[跨段选区、分组边界与自定义样式](../packages/desktop/test/parity/myreGroups.ts)通过。组合事件使用 CDP，分组比较仍用 `f2591382`。
 
 myRE 全量通过 5,440 项。单独复测 WASM 3,458 项、Markdown 规范 1,347 项、行内规范 1,011 项，均通过，覆盖范围有重叠。myRE 和浏览器测试的类型检查、重新生成声明后的桌面类型检查及 myRE ESLint 通过。Madge 扫描 373 个文件，报告 27 条警告，未检出循环依赖。根 ESLint 无错误，126 条既有警告。
 
@@ -466,7 +484,7 @@ myRE 全量通过 5,440 项。单独复测 WASM 3,458 项、Markdown 规范 1,34
 
 ### 同一宿主下的段落创建对照
 
-用普通程序 `60fc0101` 和 `cfc1ca8a` 交替运行 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts)，各跑 `8 indent` 和 `10 standard`，再分别加 `--open`。两版的 WASM 摘要相同，均为 `8e210009`。两版还包含图表预览修复前后的差异，本组文档不含图表。按同轮同文档配对，144 对均核对保存字节和程序摘要。数据在 `measurements/from-headings/`。表中耗时为毫秒，配对差取每对新版减旧版后的中位数。每行的普通打开和节点创建取自分开的运行。
+用普通程序 `60fc0101` 和 `cfc1ca8a` 交替运行 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts)，各跑 `8 indent` 和 `10 standard`，再分别加 `--open`。两版的 WASM 摘要相同，均为 `8e210009`。两版还包含图表预览修复前后的差异，本组文档不含图表。按同轮同文档配对，144 对均核对保存字节和程序摘要。数据在 `measurements/from-headings/`。表中耗时为毫秒，配对差取每对新版减旧版后的中位数。每行的普通打开和节点创建取自分开的运行。
 
 | 文档 | 每组对数 | 普通打开中位数 | 普通打开 P95 | 普通打开配对差 | 打开更快 | 节点创建中位数 | 创建更快 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -478,7 +496,7 @@ myRE 全量通过 5,440 项。单独复测 WASM 3,458 项、Markdown 规范 1,34
 
 ### 扩大段落样本后的复核
 
-继续交替运行相同的 `60fc0101` 和 `cfc1ca8a`。普通打开和 `--open` 各补测 30 轮正文及续行、24 轮缩进。连同首轮，各模式有 40 轮正文及续行、32 轮缩进。保留原始慢样本。逐项核对 [muyaResults.ts](../packages/desktop/test/parity/muyaResults.ts) 的输出、每份文档的按键数、保存摘要和两版程序摘要。576 对文档共 9,312 对逐字输入，保存后的字节全部一致。两批合并结果分别见 `measurements/standard-recheck/combined.json` 和 `measurements/indent-recheck/combined.json`。
+继续交替运行相同的 `60fc0101` 和 `cfc1ca8a`。普通打开和 `--open` 各补测 30 轮正文及续行、24 轮缩进。连同首轮，各模式有 40 轮正文及续行、32 轮缩进。保留原始慢样本。逐项核对 [myreResults.ts](../packages/desktop/test/parity/myreResults.ts) 的输出、每份文档的按键数、保存摘要和两版程序摘要。576 对文档共 9,312 对逐字输入，保存后的字节全部一致。两批合并结果分别见 `measurements/standard-recheck/combined.json` 和 `measurements/indent-recheck/combined.json`。
 
 下表单位为毫秒。“每组对数”分别适用于普通打开和带计时的节点创建。配对差先在同轮、同文档内相减再取中位数，和两列独立中位数之差可能不同。
 
@@ -514,17 +532,17 @@ myRE 全量通过 5,440 项。单独复测 WASM 3,458 项、Markdown 规范 1,34
 | 累计布局 | 82.24 | 114.64 | 78.92 | 114.52 |
 | 页面发起至第二次帧回调 | 500.40 | 560.50 | 499.05 | 606.10 |
 
-32 次首次读取都发生在同步替换结束后 0.20 毫秒内，页面均可见、有焦点，返回值均为空。调用来自 [setContent](../packages/muya/src/editor/index.ts) 结束时的[选区通知](../packages/muya/src/selection/index.ts)，经 [TextSelection.getSelection](../packages/muya/src/selection/TextSelection.ts) 读取浏览器选区。读取耗时包含浏览器同步完成样式和布局的等待，与累计值重叠。原始记录保存在 `dist/muya-rust-save-probe-win-x64/measurements/anchor-layout-*.json`，另以 `search 1` 和 `save 1` 检查其余入口。
+32 次首次读取都发生在同步替换结束后 0.20 毫秒内，页面均可见、有焦点，返回值均为空。调用来自 [setContent](../packages/myre/src/editor/index.ts) 结束时的[选区通知](../packages/myre/src/selection/index.ts)，经 [TextSelection.getSelection](../packages/myre/src/selection/TextSelection.ts) 读取浏览器选区。读取耗时包含浏览器同步完成样式和布局的等待，与累计值重叠。原始记录保存在 `dist/muya-rust-save-probe-win-x64/measurements/anchor-layout-*.json`，另以 `search 1` 和 `save 1` 检查其余入口。
 
 在隔离测试窗口中另做两次试验，每次 8 份文档。先读 `rangeCount` 仍需等待，中位数 238.25 毫秒。临时在清空和恢复原生选区之间省去读取后，完整打开中位数仍为 504.95 毫秒，累计样式和布局分别为 157.08 和 90.00 毫秒。没有证据表明跳过读取能省去这部分布局工作，保留原有通知和光标恢复逻辑。
 
 ## 切换文档时的图表预览
 
-2026-12-30，Windows x64。打开含 Mermaid 和时序图的文档后切到阅读模式，当前两张图都能打开查看器，渲染器仍报告 `Cannot read properties of null (reading 'getAttribute')`。在 [Mermaid 实窗测试](../packages/muya/e2e/tests/diagrams/mermaid.spec.ts)中连续两次替换正文，第一张图未加载完就移出文档，第二张图显示正确，同时复现这条错误。
+2026-12-30，Windows x64。打开含 Mermaid 和时序图的文档后切到阅读模式，当前两张图都能打开查看器，渲染器仍报告 `Cannot read properties of null (reading 'getAttribute')`。在 [Mermaid 实窗测试](../packages/myre/e2e/tests/diagrams/mermaid.spec.ts)中连续两次替换正文，第一张图未加载完就移出文档，第二张图显示正确，同时复现这条错误。
 
-[预览块](../packages/muya/src/block/extra/diagram/diagramPreview.ts)在上次绘制尚未完成时给新任务单独的节点，防止旧任务直接改写新预览。已完成的预览复用节点。异步返回时检查目标仍属于当前文档和当前请求。[Mermaid 队列](../packages/muya/src/utils/diagram/mermaid.ts)在加载、解析、绘图和事件绑定之间检查请求是否仍有效。当前图表的语法错误继续显示，导出不依赖编辑器的当前文档。
+[预览块](../packages/myre/src/block/extra/diagram/diagramPreview.ts)在上次绘制尚未完成时给新任务单独的节点，防止旧任务直接改写新预览。已完成的预览复用节点。异步返回时检查目标仍属于当前文档和当前请求。[Mermaid 队列](../packages/myre/src/utils/diagram/mermaid.ts)在加载、解析、绘图和事件绑定之间检查请求是否仍有效。当前图表的语法错误继续显示，导出不依赖编辑器的当前文档。
 
-- 新增[四项回归](../packages/muya/src/block/extra/diagram/__tests__/diagramPreview.spec.ts)，覆盖队列中移除文档、渲染中清空代码、旧加载失败晚于新图完成、时序图等字体时被替换。四项在修改前均失败。修改后连同主题、无障碍名称、错误详情和导出测试共 50 项通过。
+- 新增[四项回归](../packages/myre/src/block/extra/diagram/__tests__/diagramPreview.spec.ts)，覆盖队列中移除文档、渲染中清空代码、旧加载失败晚于新图完成、时序图等字体时被替换。四项在修改前均失败。修改后连同主题、无障碍名称、错误详情和导出测试共 50 项通过。
 - Edge 159 通过 32 项图表及围栏测试，包括 12 张 Mermaid 图在同一文档中排队绘制。PlantUML 使用本地模拟响应。[桌面阅读模式](../packages/desktop/test/e2e/reading-mode.spec.ts)新增渲染器错误断言。原 Windows 测试程序连续失败 3 次，重新构建前端和宿主后连续通过 5 次。两类图表都能查看，关闭查看器后仍为只读，原文件未改变。
 - 同一 Windows 测试程序通过[原生转换实窗验证](../packages/desktop/test/parity/nativeConversion.ts)，覆盖 9 种导出、14 种导入、两个编辑模式、取消、缺图、拖放、损坏文件和富文档往返。使用本机旧版清单已核对的 Pandoc 3.8.3 作独立对照。Rust 的 21 项可选转换测试、桌面读取测试 3 项、myRE 列表测试在常规和 WASM 路径下各 205 项通过。两套列表用例有重叠。程序和新包均未引入 Pandoc。
 
@@ -545,11 +563,11 @@ myRE 全量通过 5,440 项。单独复测 WASM 3,458 项、Markdown 规范 1,34
 
 ## 保存请求和页面更新
 
-2026-12-30，Windows x64。为排查[列表围栏对照](#万段正文中的列表围栏)中较慢的保存，给 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 增加独立的 `--save` 选项。普通、`--open` 和 `--events` 都不接入[保存计时](../packages/desktop/test/parity/saveTimings.ts)。每组交替运行两版程序，各 8 轮，每轮四份万段文档。输入 12 个字符后用 `Ctrl+S` 保存，检查标签状态、页面收到的保存回执和磁盘上的完整内容。测试使用独立资料目录，记录中不保存回执正文。
+2026-12-30，Windows x64。为排查[列表围栏对照](#万段正文中的列表围栏)中较慢的保存，给 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 增加独立的 `--save` 选项。普通、`--open` 和 `--events` 都不接入[保存计时](../packages/desktop/test/parity/saveTimings.ts)。每组交替运行两版程序，各 8 轮，每轮四份万段文档。输入 12 个字符后用 `Ctrl+S` 保存，检查标签状态、页面收到的保存回执和磁盘上的完整内容。测试使用独立资料目录，记录中不保存回执正文。
 
 - 外部计时从发送快捷键前到测试脚本检测到活动标签已保存。快捷键处理器会停止 `KeyS` 事件传播，页面计时从收到 `Control` 按键开始。依次记录到最后一次检查点请求、等待检查点返回、到发送保存请求、等待 `document-saved`、页面去掉未保存标记、脚本检测到这一变更的用时。检查点包含序列化、可能的压缩、进程间传递与宿主处理。保存回执耗时也包含传输和页面事件分发。
 - 同时观察帧回调、16 毫秒定时器和检测脚本的最大间隔。三者都包含在总时间内，不能与分段用时相加。诊断时额外的回调也会影响调度，数据不计入迁移评分。
-- [复算](../packages/desktop/test/parity/muyaResults.ts)检查分段非负、总和与页面计时一致、间隔不超过页面时长，并按同轮同文档配对。本机对一轮新记录分别改动时间、可见性、焦点、字段、样本顺序和文件摘要，12 组损坏记录均被拒绝。原围栏对照的普通、打开、输入三份汇总均可复现。
+- [复算](../packages/desktop/test/parity/myreResults.ts)检查分段非负、总和与页面计时一致、间隔不超过页面时长，并按同轮同文档配对。本机对一轮新记录分别改动时间、可见性、焦点、字段、样本顺序和文件摘要，12 组损坏记录均被拒绝。原围栏对照的普通、打开、输入三份汇总均可复现。
 
 两组都以 `9e5d24ec` 作对照，分别比较围栏版 `2441ece1` 和标题版 `60fc0101`。共 128 次保存，页面全程可见且有焦点，所有回执和字节核对通过。下表每格为对照 → 对应阶段的毫秒数。
 
@@ -584,16 +602,16 @@ myRE 全量通过 5,440 项。单独复测 WASM 3,458 项、Markdown 规范 1,34
 
 ## 列表项内引文后接正文
 
-2026-12-30，Windows x64，F03 至 F06、Q01 和 Q03。以前遇到 `- > 原文`、空行、缩进两格的 `说明` 时整篇改用完整解析器。[Rust 扫描器](../packages/muya/rust/src/blocks/containers.rs)现在用 `ITEM_PARAGRAPH` 记录说明。[窗口端](../packages/muya/src/state/containerSpans.ts)把引文和说明还原为同一列表项下相邻的两个块。正文可再接引文或子列表。没有空行、缩进不确定、引文直接接另一个块或超过嵌套深度时仍回退。
+2026-12-30，Windows x64，F03 至 F06、Q01 和 Q03。以前遇到 `- > 原文`、空行、缩进两格的 `说明` 时整篇改用完整解析器。[Rust 扫描器](../packages/myre/rust/src/blocks/containers.rs)现在用 `ITEM_PARAGRAPH` 记录说明。[窗口端](../packages/myre/src/state/containerSpans.ts)把引文和说明还原为同一列表项下相邻的两个块。正文可再接引文或子列表。没有空行、缩进不确定、引文直接接另一个块或超过嵌套深度时仍回退。
 
-- 修复前，[原生测试](../packages/muya/rust/src/blocks/containers.rs)和[前端边界用例](../packages/muya/test/rust/blockBoundaries.spec.ts)重现索引缺失。修复后分别通过 37 和 20 项。测试把引文与说明之间的空行删掉，同时校正全部偏移并保留同级项间的空行，确认旧索引也会被拒绝。另核对错列、错误块类型、嵌套子项和任务项。
+- 修复前，[原生测试](../packages/myre/rust/src/blocks/containers.rs)和[前端边界用例](../packages/myre/test/rust/blockBoundaries.spec.ts)重现索引缺失。修复后分别通过 37 和 20 项。测试把引文与说明之间的空行删掉，同时校正全部偏移并保留同级项间的空行，确认旧索引也会被拒绝。另核对错列、错误块类型、嵌套子项和任务项。
 - 15 份小样本各用 3 组解析选项和 6 种列表缩进，共 270 次往返。两批补充生成用例分别为 51,507 和 51,938 份，各用 3 组选项，轮换缩进。Rust 分别接手 72,831 和 11,965 次。逐次对照完整解析器的块树、写回、重开和再次写回，没有差异。两批含重复输入。仓库 55 份 Markdown 在三组设置下分别使用索引 54、54、51 次，全部对照一致。
-- 直接以[实窗脚本](../packages/desktop/test/parity/muya.ts)中的混合列表为输入，逐一组合 6 个语法开关。旧 WASM（`8e210009`）64 次均回退，新 WASM（`dfaf5cd3`）64 次都命中，核对了引文标记、表情及后续正文的 UTF-16 范围。
+- 直接以[实窗脚本](../packages/desktop/test/parity/myre.ts)中的混合列表为输入，逐一组合 6 个语法开关。旧 WASM（`8e210009`）64 次均回退，新 WASM（`dfaf5cd3`）64 次都命中，核对了引文标记、表情及后续正文的 UTF-16 范围。
 - 普通程序 `c9268739` 分别正常加载 WASM、模拟加载失败和运行中断，各打开 LF、带 BOM 的 CRLF 文件。六次都单独编辑了引文后的正文，完成撤销、重做、立即保存、关闭重开以及源码往返。逐次核对引文和 Markdown 字节。正常路径两份文件均命中索引，两种回退路径没有命中。Rust 格式和 Clippy、myRE 和桌面相关脚本的 ESLint 及两端类型检查均通过。
 
 ### 万段正文中的引文后续段落
 
-用[文件名修复版](#文件名修复版-windows-构建)（`b6996bb6`）和[引文后正文版](#引文后正文版-windows-构建)（`c9268739`）在同一台 Windows x64 上交替 8 轮。运行 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 的 `after-quote` 组，覆盖项首引文、两次引文、任务项及外层引用中的子项。每次核对引文后的段落位置和文本。普通、`--open`、`--events`、`--save` 各 32 对，合计 128 对保存字节一致。以下单位均为毫秒。
+用[文件名修复版](#文件名修复版-windows-构建)（`b6996bb6`）和[引文后正文版](#引文后正文版-windows-构建)（`c9268739`）在同一台 Windows x64 上交替 8 轮。运行 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 的 `after-quote` 组，覆盖项首引文、两次引文、任务项及外层引用中的子项。每次核对引文后的段落位置和文本。普通、`--open`、`--events`、`--save` 各 32 对，合计 128 对保存字节一致。以下单位均为毫秒。
 
 - 普通打开中位数 448.31 → 408.71，29/32 对加快，配对差中位数 −30.66。P95 为 506.62 → 536.09，最慢一次达到 600.58。每次去掉同一轮两版样本再算，配对差中位数在 −33.42 至 −28.40 之间。
 - 单独测打开步骤，解析中位数 29.50 → 5.45，32/32 对加快。创建编辑树中位数 117.70 → 114.15，24/32 对加快。完整打开耗时还包含取文件、样式与布局。
@@ -613,29 +631,29 @@ Windows x64，`0.24.0`，本机 `dist/muya-rust-quote-reply-win-x64/`。含工�
 
 ## 列表项内 ATX 标题
 
-2026-12-30，Windows x64，F03 至 F06、Q01 和 Q03。过去在列表项内遇到 `## 标题` 时整篇交给完整解析器。[Rust](../packages/muya/rust/src/blocks/containers.rs) 现在保留标题原文及可选的结尾井号。项首沿用列表项范围，其他位置使用独立的 `ITEM_HEADING` 范围。标题后的正文即使没有空行也另起一段。复选框后紧接标题、标题缩进不明确、含 Tab 或行尾空白，以及 Setext 写法仍回退。
+2026-12-30，Windows x64，F03 至 F06、Q01 和 Q03。过去在列表项内遇到 `## 标题` 时整篇交给完整解析器。[Rust](../packages/myre/rust/src/blocks/containers.rs) 现在保留标题原文及可选的结尾井号。项首沿用列表项范围，其他位置使用独立的 `ITEM_HEADING` 范围。标题后的正文即使没有空行也另起一段。复选框后紧接标题、标题缩进不明确、含 Tab 或行尾空白，以及 Setext 写法仍回退。
 
-- [列表项测试](../packages/muya/test/rust/listItemBlocks.spec.ts)对照两种扩展列表设置与六种写回缩进，检查空标题、相邻标题、段后标题、任务项、引用内子项、围栏和非 BMP 字符。错用旧标题、段落和续行索引时整篇回退。[大纲测试](../packages/muya/src/__tests__/getTOC.spec.ts)确认项内标题不进入文档大纲。
+- [列表项测试](../packages/myre/test/rust/listItemBlocks.spec.ts)对照两种扩展列表设置与六种写回缩进，检查空标题、相邻标题、段后标题、任务项、引用内子项、围栏和非 BMP 字符。错用旧标题、段落和续行索引时整篇回退。[大纲测试](../packages/myre/src/__tests__/getTOC.spec.ts)确认项内标题不进入文档大纲。
 - 本机将 34,348 份定向样本分别交给围栏版及标题版 WASM。默认设置下能直接还原的输入从 704 份增至 11,634 份。另两组开关组合分别从 746、704 份增至 12,427、11,634 份。另测 67,644 份混合标记及缩进样本，三组分别直接还原 17,382、19,290、17,382 份。对每次命中都比较完整解析器的块树、写回、重开与再次写回，无差异。重新核对 36,078 份围栏样本及 55 份仓库文档也无差异。样本为定向组合，数量不能换算为实际用户文档的覆盖率。
 
 - myRE 原生 36 项通过。WASM 3,380 项通过、76 项跳过，常规套件 5,358 项通过、76 项跳过，两套有重叠。语法和行内套件分别通过 1,347 和 1,011 项。Rust 格式、Clippy、myRE 的 ESLint 与类型检查、桌面类型检查及相关实窗脚本的 ESLint 通过。Madge 扫描 373 个文件，报告 27 条警告，未发现循环依赖。
-- 首次并行构建和测试时 PowerShell 内存不足退出。保留已完成的前端，等测试结束后用单作业离线编译得到 `dist/muya-rust-item-headings-win-x64/`（`60fc0101`），校验 199 个应用文件。前端包含已测试的 WASM（`8e210009`）。[实窗验证](../packages/desktop/test/parity/muya.ts)分别走正常、加载失败和运行中断，在 LF、带 BOM 的 CRLF 文件中检查列表内标题及文档大纲，编辑命令和标题，撤销、重做、立即保存、关闭重开，再切到源码模式逐字核对。六次都通过，正常路径两份文档均使用 Rust 索引，两种回退路径均未使用。切回所见即所得后再次核对标题、代码和磁盘字节。
+- 首次并行构建和测试时 PowerShell 内存不足退出。保留已完成的前端，等测试结束后用单作业离线编译得到 `dist/muya-rust-item-headings-win-x64/`（`60fc0101`），校验 199 个应用文件。前端包含已测试的 WASM（`8e210009`）。[实窗验证](../packages/desktop/test/parity/myre.ts)分别走正常、加载失败和运行中断，在 LF、带 BOM 的 CRLF 文件中检查列表内标题及文档大纲，编辑命令和标题，撤销、重做、立即保存、关闭重开，再切到源码模式逐字核对。六次都通过，正常路径两份文档均使用 Rust 索引，两种回退路径均未使用。切回所见即所得后再次核对标题、代码和磁盘字节。
 
-- [实窗编辑](../packages/desktop/test/parity/editing.ts)和[跨段分组](../packages/desktop/test/parity/muyaGroups.ts)通过。分组测试首次误用已分组的 `9e5d24ec` 作旧版，旧版零分组断言实际得到 13。换回未分组的 `f2591382` 后，旧版、标题版及其自定义样式下的布局、跨段选区、折叠与保存对照一致。保留原断言，构建说明单列了该脚本的对照程序。合成输入经 CDP 驱动，复制粘贴使用内存数据。
+- [实窗编辑](../packages/desktop/test/parity/editing.ts)和[跨段分组](../packages/desktop/test/parity/myreGroups.ts)通过。分组测试首次误用已分组的 `9e5d24ec` 作旧版，旧版零分组断言实际得到 13。换回未分组的 `f2591382` 后，旧版、标题版及其自定义样式下的布局、跨段选区、折叠与保存对照一致。保留原断言，构建说明单列了该脚本的对照程序。合成输入经 CDP 驱动，复制粘贴使用内存数据。
 
 ## 列表项内围栏
 
-2026-12-30，Windows x64，F03 至 F06、Q01 和 Q03。用[现有序列化样本](../packages/muya/src/state/__tests__/listSerialization.spec.ts)中的运行命令、代码后正文和项首图表复现整篇回退。[Rust 扫描器](../packages/muya/rust/src/blocks/containers.rs)为起止标记相同、缩进明确的围栏保留完整 UTF-16 范围。[窗口端](../packages/muya/src/state/containerSpans.ts)核对标记、引用前缀与正文列。代码内部的空行不改变列表松紧，代码后的普通段落可以没有空行。
+2026-12-30，Windows x64，F03 至 F06、Q01 和 Q03。用[现有序列化样本](../packages/myre/src/state/__tests__/listSerialization.spec.ts)中的运行命令、代码后正文和项首图表复现整篇回退。[Rust 扫描器](../packages/myre/rust/src/blocks/containers.rs)为起止标记相同、缩进明确的围栏保留完整 UTF-16 范围。[窗口端](../packages/myre/src/state/containerSpans.ts)核对标记、引用前缀与正文列。代码内部的空行不改变列表松紧，代码后的普通段落可以没有空行。
 
-- [针对性回归](../packages/muya/test/rust/listItemBlocks.spec.ts)使用两种扩展列表配置、两种代码空行修剪设置、六种列表缩进，核对文档树、写回、重开和二次保存。另改动旧索引的结束位置、块类型、正文缩进和外层引用标记，均拒用整篇索引。把已有的列表序列化用例加入 WASM 套件。
+- [针对性回归](../packages/myre/test/rust/listItemBlocks.spec.ts)使用两种扩展列表配置、两种代码空行修剪设置、六种列表缩进，核对文档树、写回、重开和二次保存。另改动旧索引的结束位置、块类型、正文缩进和外层引用标记，均拒用整篇索引。把已有的列表序列化用例加入 WASM 套件。
 - 复选框后直接接围栏时，完整解析器可能把首行解析为普通文字。嵌套项的标记后紧接 Tab 时，按实际列还原的代码可能多出前导空格。两种写法都交回完整解析器。保留任务项正文后另起一行的围栏。组合测试还检出了[图表与 GFM 数学围栏的写回问题](#图表与-gfm-数学围栏)。
 - 第一批组合输入去重后 36,078 份。默认配置、启用扩展及修剪、关闭相关扩展三组中，旧 WASM `ea154647` 全部回退。新 WASM `f0fdd904` 分别直接还原 11,693、12,172、11,693 份。另生成 79,718 份侧重 Tab、缩进和引用的输入，分别直接还原 12,212、13,820、12,212 份。两批分别统计，命中数不代表实际文档覆盖率。直接还原的输入逐份与完整解析器比较，两次解析和写回都相同。55 份非归档 Markdown 也通过三种设置的对照，直接还原数分别为 54、54、51。
 - myRE 原生 35 项通过。WASM 3,376 项通过、76 项跳过。常规语法套件通过 1,347 项，行内套件通过 1,011 项。Rust 格式、Clippy、myRE 和桌面类型检查及涉及文件的 ESLint 通过。
-- 在本机 `dist/muya-rust-item-fences-win-x64/` 的阶段程序 `2441ece1` 上[实窗验证](../packages/desktop/test/parity/muya.ts)。正常加载、拒绝加载和编辑时中断分别测试 LF 与带 BOM 的 CRLF，检查引文及子列表后，编辑列表项内的 shell 命令、撤销、重做、立即保存和关闭重开。三种路径均保留第二个围栏的四个波浪号和代码自身的前后空格。初测预期多写了一个空行，按原有的不同标记列表相邻写回规则核对后，三条路径均通过。正常加载时两份文档都核对了 Rust 索引，另外两条路径未使用该索引。199 个应用文件已核对。该次前端构建早于列表标记验证函数的提取，后续整体验证使用重新构建的程序。
+- 在本机 `dist/muya-rust-item-fences-win-x64/` 的阶段程序 `2441ece1` 上[实窗验证](../packages/desktop/test/parity/myre.ts)。正常加载、拒绝加载和编辑时中断分别测试 LF 与带 BOM 的 CRLF，检查引文及子列表后，编辑列表项内的 shell 命令、撤销、重做、立即保存和关闭重开。三种路径均保留第二个围栏的四个波浪号和代码自身的前后空格。初测预期多写了一个空行，按原有的不同标记列表相邻写回规则核对后，三条路径均通过。正常加载时两份文档都核对了 Rust 索引，另外两条路径未使用该索引。199 个应用文件已核对。该次前端构建早于列表标记验证函数的提取，后续整体验证使用重新构建的程序。
 
 ### 万段正文中的列表围栏
 
-Windows x64，`9e5d24ec` 对 `2441ece1`。用 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 的 `8 item-fences` 交替运行两份程序。每轮各打开项首围栏、段后围栏、任务项代码和引用内子项代码四份万段文档。普通、`--open` 和 `--events` 各自独立运行。共 192 次保存，均按预期字节写回。[复算工具](../packages/desktop/test/parity/muyaResults.ts)核对每组程序摘要和配对记录。时间单位为毫秒。
+Windows x64，`9e5d24ec` 对 `2441ece1`。用 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 的 `8 item-fences` 交替运行两份程序。每轮各打开项首围栏、段后围栏、任务项代码和引用内子项代码四份万段文档。普通、`--open` 和 `--events` 各自独立运行。共 192 次保存，均按预期字节写回。[复算工具](../packages/desktop/test/parity/myreResults.ts)核对每组程序摘要和配对记录。时间单位为毫秒。
 
 | 模式及指标 | 中位数 | P95 | 围栏版更快 | 配对差值中位数 |
 | --- | ---: | ---: | ---: | ---: |
@@ -651,7 +669,7 @@ Windows x64，`9e5d24ec` 对 `2441ece1`。用 [muyaBench.ts](../packages/desktop
 
 2026-12-30，F03、F05。正文含独占一行的三个反引号时，用波浪号或更长围栏导入图表，再编辑其他段落并写回。原序列化器固定输出三个反引号，重开会把正文提前截断并拆出新块。在列表项组合对照中，17 份 Mermaid 输入共 47 组配置出现了这种变化。完整解析和 Rust 解析得到同样的错误写回。
 
-[写回逻辑](../packages/muya/src/state/stateToMarkdown.ts)现在给图表和 GFM 数学块复用代码块的围栏长度计算。闭合标记必须长于正文中独立成行的同类标记，普通代码、行内标记和美元符号数学块仍遵守各自原有规则。[回归](../packages/muya/src/state/__tests__/blockSerialization.spec.ts)覆盖 Mermaid、PlantUML、Vega-Lite、Flowchart、Sequence 和 GFM 数学，分别检查顶层和列表项、三个和五个反引号、重开与二次写回。修改前六个类型均失败。修改后普通测试 63 项、旧版 WASM 下的块序列化测试 57 项通过，47 组原样本重开都保持文档树。
+[写回逻辑](../packages/myre/src/state/stateToMarkdown.ts)现在给图表和 GFM 数学块复用代码块的围栏长度计算。闭合标记必须长于正文中独立成行的同类标记，普通代码、行内标记和美元符号数学块仍遵守各自原有规则。[回归](../packages/myre/src/state/__tests__/blockSerialization.spec.ts)覆盖 Mermaid、PlantUML、Vega-Lite、Flowchart、Sequence 和 GFM 数学，分别检查顶层和列表项、三个和五个反引号、重开与二次写回。修改前六个类型均失败。修改后普通测试 63 项、旧版 WASM 下的块序列化测试 57 项通过，47 组原样本重开都保持文档树。
 
 ## 新窗口与重复输入
 
@@ -892,15 +910,15 @@ Windows x64，`dist/muya-rust-quick-paths-win-x64/`。使用已有离线工具�
 
 ### 引文边界与往返
 
-取[仓库样本](../packages/muya/test/spec/fixtures/marktext-round-trip/common/Blockquotes.md)末尾代码围栏内的列表作为 Markdown 输入。第一项先写普通段落，中间留一空行，随后两行引文各有一个 `> `。旧模块遇到这种结构会放弃整篇索引。新模块支持项首引用和项内最后一个显式引用段落，保留同级项、父项及外层引用的归属。没有明确标记的续行、歧义缩进和引文中的新块仍用完整解析器。
+取[仓库样本](../packages/myre/test/spec/fixtures/marktext-round-trip/common/Blockquotes.md)末尾代码围栏内的列表作为 Markdown 输入。第一项先写普通段落，中间留一空行，随后两行引文各有一个 `> `。旧模块遇到这种结构会放弃整篇索引。新模块支持项首引用和项内最后一个显式引用段落，保留同级项、父项及外层引用的归属。没有明确标记的续行、歧义缩进和引文中的新块仍用完整解析器。
 
-- [原生测试](../packages/muya/rust/src/blocks/containers.rs)检查每一行标记和正文的原始 UTF-16 坐标、松紧列表及索引上限。[WASM 回归](../packages/muya/test/rust/blockBoundaries.spec.ts)用启用和关闭扩展列表两种配置，逐份比较文档树和六种缩进设置的保存、重开、二次写回。另检查旧索引缺行、引用标记被替换、缩进改变或把引文误标为软换行时，整篇拒用该索引。
+- [原生测试](../packages/myre/rust/src/blocks/containers.rs)检查每一行标记和正文的原始 UTF-16 坐标、松紧列表及索引上限。[WASM 回归](../packages/myre/test/rust/blockBoundaries.spec.ts)用启用和关闭扩展列表两种配置，逐份比较文档树和六种缩进设置的保存、重开、二次写回。另检查旧索引缺行、引用标记被替换、缩进改变或把引文误标为软换行时，整篇拒用该索引。
 - 在仓库外组合普通列表、任务、不同编号、空行、Tab、引用前缀、内联语法和中断行，去重后有 19,116 份输入。每份分别使用默认、扩展和关闭相关扩展的三组配置。旧模块全部回退。新模块分别直接还原 2,944、3,154 和 2,944 份，合计 9,042 组。与完整解析器逐份核对树、写回、重开和二次保存，未发现差异。这里的命中数只代表定向组合样本。
 - 另对 55 份已纳入版本控制的非归档 Markdown 做同样的语义对照。两版默认和启用扩展时均直接还原 54 份，关闭时均为 51 份。默认配置下的[混合 HTML 样本](../packages/desktop/test/e2e/data/xss.md)继续回退。正文、字数、保存和重开结果一致。
 
 ### 万段正文中的列表引用
 
-两版应用在 Windows x64 上使用独立资料目录，初始内容区为 1,200 × 802，缩放为 150%。[万段对照](../packages/desktop/test/parity/muyaBench.ts)将两版页面固定为 1,200 × 800、模拟 100% 缩放，把中间一段替换成列表。每轮交替启动两版，每两轮轮换文档次序。各执行 8 轮，普通模式、`--open` 和 `--events` 独立计时。当前工作区构建也包含已有的偏好控件与样式改动，因此完整打开时间反映两份程序的差别。
+两版应用在 Windows x64 上使用独立资料目录，初始内容区为 1,200 × 802，缩放为 150%。[万段对照](../packages/desktop/test/parity/myreBench.ts)将两版页面固定为 1,200 × 800、模拟 100% 缩放，把中间一段替换成列表。每轮交替启动两版，每两轮轮换文档次序。各执行 8 轮，普通模式、`--open` 和 `--events` 独立计时。当前工作区构建也包含已有的偏好控件与样式改动，因此完整打开时间反映两份程序的差别。
 
 普通模式下的中位数如下，单位为毫秒。箭头左侧为上一版，右侧为本轮。完整打开包括发出文件请求、显示目标段落、等待字体及两次帧回调。
 
@@ -918,7 +936,7 @@ Windows x64，`dist/muya-rust-quick-paths-win-x64/`。使用已有离线工具�
 
 `--events` 中两版各 384 次输入，页面均可见且有焦点，没有记录到重叠的长任务。事件处理的中位数为 4.60 → 4.55 毫秒，测试端逐字操作总耗时中位数为 34.93 → 34.94 毫秒。上一版有两次页面内等待帧回调超过 100 毫秒，本轮未复现，但两版从注入字符到测试端确认的最长耗时仍有 191.46 与 184.60 毫秒。不能据此认定长停顿已解决。
 
-三种模式共保存 192 份文档，逐份与预期字节一致。原始记录在本机 `dist/muya-rust-item-quotes-win-x64/measurements/item-quotes-{normal,open,events}/`。用 [muyaResults.ts](../packages/desktop/test/parity/muyaResults.ts) 读取各目录的 `measurements.json` 可复算按样本分组的 `summary.json`。`paired-all.json` 另列合并四种样本后的配对和逐轮留出结果。
+三种模式共保存 192 份文档，逐份与预期字节一致。原始记录在本机 `dist/muya-rust-item-quotes-win-x64/measurements/item-quotes-{normal,open,events}/`。用 [myreResults.ts](../packages/desktop/test/parity/myreResults.ts) 读取各目录的 `measurements.json` 可复算按样本分组的 `summary.json`。`paired-all.json` 另列合并四种样本后的配对和逐轮留出结果。
 
 ### 项内引用版验证与构建
 
@@ -930,9 +948,9 @@ Windows x64，`dist/muya-rust-quick-paths-win-x64/`。使用已有离线工具�
 | 本轮程序 | `64291cbc9c3e542370997eb1d16048be8eac82726ffcd7142e6a6f8a8b2326fe` |
 | 本轮 WASM | `ea154647e2aa56d6b7b4c5c5837d1ff418bbd826008e440d3c005d79261630d2` |
 
-- `muya-text` 的 34 项 Rust 测试、格式检查和 Clippy 通过。myRE 常规 5,351 项通过，实际 WASM 3,313 项通过，两组各跳过 76 项。另跑规范与实时行内测试，分别 1,347 和 1,011 项通过。各组有重叠。myRE ESLint、类型检查和声明生成通过。
+- `myre-text` 的 34 项 Rust 测试、格式检查和 Clippy 通过。myRE 常规 5,351 项通过，实际 WASM 3,313 项通过，两组各跳过 76 项。另跑规范与实时行内测试，分别 1,347 和 1,011 项通过。各组有重叠。myRE ESLint、类型检查和声明生成通过。
 - 桌面单测 1,822 项通过，41 项跳过。Vue 类型检查通过。根 ESLint 无错误，126 条警告与前次逐条相同。
-- [正式程序](../packages/desktop/test/parity/muya.ts)分别启用 WASM、模拟模块加载被拒、模拟编辑中模块异常。只在第一种情况下收到两份目标文档的原始引文范围。三组均核对列表、任务、引用与缩进，实际编辑项内引文后立即保存、关闭、重开，检查 LF 和 BOM + CRLF 的磁盘字节。[编辑回归](../packages/desktop/test/parity/editing.ts)另测组合输入事件、跨段删除、撤销重做、粘贴、源码交接、视口变化及外部重载。
+- [正式程序](../packages/desktop/test/parity/myre.ts)分别启用 WASM、模拟模块加载被拒、模拟编辑中模块异常。只在第一种情况下收到两份目标文档的原始引文范围。三组均核对列表、任务、引用与缩进，实际编辑项内引文后立即保存、关闭、重开，检查 LF 和 BOM + CRLF 的磁盘字节。[编辑回归](../packages/desktop/test/parity/editing.ts)另测组合输入事件、跨段删除、撤销重做、粘贴、源码交接、视口变化及外部重载。
 - [Windows 调试程序](../packages/desktop/src-tauri/README.md#调试程序与桌面用例)首次使用带盘符的绝对前端路径，页面停在 `about:blank`，中止该次运行。改用相对目录重建后，先通过一次源码切换检查，再跑全部 8 个选定文件。块往返、编辑输入、扩展列表、列表缩进、松紧切换、源码撤销与保存、即时切换和任务联动共 33 项通过。未操作系统输入法候选窗口或跨应用剪贴板。
 
 ### 首个表情前后的输入
@@ -961,7 +979,7 @@ Windows x64，`dist/muya-rust-quick-paths-win-x64/`。使用已有离线工具�
 
 ### 列表项内的段落与子列表
 
-此前一个列表项内多出一段就可能使万段文档整篇回退。[边界回归](../packages/muya/test/rust/blockBoundaries.spec.ts)同时核对 Rust 的原文范围和完整解析器的文档树，区分同段软换行、项内分段、子项分段、回到父项及同级新项。覆盖任务、Tab、引用、GitHub 提示块和非 BMP 字符，按六种缩进设置检查写回与重开。空行或引用标记缺失、范围截断、缩进不明、空标记后隔行起段等情况下保留完整解析。
+此前一个列表项内多出一段就可能使万段文档整篇回退。[边界回归](../packages/myre/test/rust/blockBoundaries.spec.ts)同时核对 Rust 的原文范围和完整解析器的文档树，区分同段软换行、项内分段、子项分段、回到父项及同级新项。覆盖任务、Tab、引用、GitHub 提示块和非 BMP 字符，按六种缩进设置检查写回与重开。空行或引用标记缺失、范围截断、缩进不明、空标记后隔行起段等情况下保留完整解析。
 
 另在仓库外用新旧模块与各自的解码器配对。固定 19 种开头、5 种空行、4 种前缀和 20 种结尾，另用种子 `21791` 生成列表标记、缩进、子项、续行和块边界的组合。两组都分别运行两套扩展选项。对新版直接还原的输入，核对完整解析器的文档树、写回内容、重开结果及再次写回。
 
@@ -972,13 +990,13 @@ Windows x64，`dist/muya-rust-quick-paths-win-x64/`。使用已有离线工具�
 
 样本刻意集中在项内分段，不能用来推算真实文档的命中率。另取仓库跟踪的 55 份非归档 Markdown，在默认、打开扩展、关闭扩展三种配置下，两版分别直接还原 54、54、51 份。165 组对照的文档树、字数、保存标识、写回和重开均与完整解析一致。默认配置下的[混合 HTML 样本](../packages/desktop/test/e2e/data/xss.md)仍走完整解析。
 
-[真实窗口回归](../packages/desktop/test/parity/muya.ts)在同一篇文档内检查三级列表、引用内任务、子项的第二段及回到父项。分别用 LF 和带 BOM 的 CRLF 编辑、撤销、重做、立即保存、关闭和重开，逐字节核对磁盘文件。已载入的原文可能含有不同缩进或两条相邻脚注。当前版撤销到载入位置时必须恢复原文并清除未保存标记。迁移前及第一阶段的两个历史程序撤销时在内存中给相邻脚注补了空行，单独检查两者的旧行为。三种版本都要求保存前磁盘内容保持原样。
+[真实窗口回归](../packages/desktop/test/parity/myre.ts)在同一篇文档内检查三级列表、引用内任务、子项的第二段及回到父项。分别用 LF 和带 BOM 的 CRLF 编辑、撤销、重做、立即保存、关闭和重开，逐字节核对磁盘文件。已载入的原文可能含有不同缩进或两条相邻脚注。当前版撤销到载入位置时必须恢复原文并清除未保存标记。迁移前及第一阶段的两个历史程序撤销时在内存中给相邻脚注补了空行，单独检查两者的旧行为。三种版本都要求保存前磁盘内容保持原样。
 
 正常执行、拒绝加载 WASM、模拟编辑中异常三种模式均通过。正常模式还核对三个 UTF-16 范围及样式表就绪状态。两份旧程序参与共同场景，五组的布局、任务状态、表格、续行、脚注和最终保存内容一致。
 
 ### 万段正文中的多段列表项
 
-用 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 的 `8 loose` 轮换四种文档的位置和两个程序的启动顺序。每版每轮在万段正文中间插入一处列表，在文首输入 11 个汉字和一个表情，再保存。视口 1,200 × 800，像素比 1。下表均为毫秒，中位数按基线 → 工作区排列。解析来自 `--open` 分段测量，整篇打开、逐字输入与保存来自独立的普通对照。
+用 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 的 `8 loose` 轮换四种文档的位置和两个程序的启动顺序。每版每轮在万段正文中间插入一处列表，在文首输入 11 个汉字和一个表情，再保存。视口 1,200 × 800，像素比 1。下表均为毫秒，中位数按基线 → 工作区排列。解析来自 `--open` 分段测量，整篇打开、逐字输入与保存来自独立的普通对照。
 
 | 样本 | 解析 | 整篇打开 | 打开更快 | 逐字输入 P95 | 保存 |
 | ---- | ---: | -------: | -------: | -----------: | ---: |
@@ -1114,7 +1132,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 - [性能汇总](../packages/desktop/test/parity/results.ts)新入口在仓库外通过 22 项复核。三组原始记录得到的 16 项统计量及结论与独立计算一致。检查了恰好过线、未舍入时未过线、长帧比例从零增加、历史双文件兼容，以及程序摘要、刷新率、轮数、顺序、视口、逐帧记录和命中数异常。提取公共滚动校验后，真实窗口另测一轮共 2,400 个间隔，重算和原记录完全一致，未计入上述 10 轮。
 - 首次检查期间一个桌面用例超时。多项检查并行时还出现内存不足、WebView2 调试端口未就绪和两个浏览器用例超时。分别串行重跑均通过，没有放宽断言或超时。真实候选输入法、跨应用剪贴板、多屏缩放和安装升级未测。
 
-本地目录 `dist/muya-rust-paragraphs-win-x64/`，沿用版本号，未执行安装、签名或发布。对已测程序执行 `windows.mjs --stage-only`，核对暂存清单及程序摘要。用 [package.ts](../packages/desktop/test/parity/package.ts) 解开 ZIP 与 NSIS，两个包中的 199 个应用文件均与清单相符。解压后的便携程序用独立资料目录重跑 [muya.ts](../packages/desktop/test/parity/muya.ts)，正常加载、模拟模块不可用、模拟调用异常三组编辑和保存检查通过。
+本地目录 `dist/muya-rust-paragraphs-win-x64/`，沿用版本号，未执行安装、签名或发布。对已测程序执行 `windows.mjs --stage-only`，核对暂存清单及程序摘要。用 [package.ts](../packages/desktop/test/parity/package.ts) 解开 ZIP 与 NSIS，两个包中的 199 个应用文件均与清单相符。解压后的便携程序用独立资料目录重跑 [myre.ts](../packages/desktop/test/parity/myre.ts)，正常加载、模拟模块不可用、模拟调用异常三组编辑和保存检查通过。
 
 | 文件 | SHA-256 |
 | ---- | ------- |
@@ -1123,7 +1141,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 | `mdRE-Tauri-0.24.0-win-x64-portable.zip` | `e8fc7b5bbbbef89e9bc6bdc100ff9c50ed6af796e6724e7cdfc182e2c1623845` |
 | `mdRE-Tauri-0.24.0-win-x64-setup.exe` | `be5ecb6af88f3466c05f9c2fa31f55a21fc93e9354183451910023beec0ee1d1` |
 
-同目录的 `measurements/` 保留本机记录。用 [results.ts](../packages/desktop/test/parity/results.ts) 依次读取 `electron-bench/`、`electron-search/`、`electron-scroll/` 中的 `measurements.json`，可重算 `progress/summary.json`。`startup/` 是两版 Tauri 的启动对照，`startup-electron-release/` 是 Electron 和 `v0.24.0` 的独立启动对照。列表与正文组可分别用 [muyaResults.ts](../packages/desktop/test/parity/muyaResults.ts) 复算。截图、测试资料和日志与程序分开存放，不随构建分发。
+同目录的 `measurements/` 保留本机记录。用 [results.ts](../packages/desktop/test/parity/results.ts) 依次读取 `electron-bench/`、`electron-search/`、`electron-scroll/` 中的 `measurements.json`，可重算 `progress/summary.json`。`startup/` 是两版 Tauri 的启动对照，`startup-electron-release/` 是 Electron 和 `v0.24.0` 的独立启动对照。列表与正文组可分别用 [myreResults.ts](../packages/desktop/test/parity/myreResults.ts) 复算。截图、测试资料和日志与程序分开存放，不随构建分发。
 
 ## 长文档输入与引用解析
 
@@ -1131,11 +1149,11 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 ### 跨段编辑与撤销
 
-旧版在跨段选区上输入或粘贴时，会先删除选区，按一次撤销只能去掉刚插入的字符。用 Chromium 的合成输入接口先输入 `nihao` 再提交“你好”，还复现了“你好ao”。[浏览器回归](../packages/muya/e2e/tests/typing/cross-block-input.spec.ts)检查两个选区方向、临时文本、取消、提交、撤销和重做，以及切换文档、强制重绘和只读切换时丢失结束事件的情形。全文、列表、引用、表格和粗体正文均核对导出结果和文档树，撤销后核对原选区。表格内的两个汉字占四个显示列。
+旧版在跨段选区上输入或粘贴时，会先删除选区，按一次撤销只能去掉刚插入的字符。用 Chromium 的合成输入接口先输入 `nihao` 再提交“你好”，还复现了“你好ao”。[浏览器回归](../packages/myre/e2e/tests/typing/cross-block-input.spec.ts)检查两个选区方向、临时文本、取消、提交、撤销和重做，以及切换文档、强制重绘和只读切换时丢失结束事件的情形。全文、列表、引用、表格和粗体正文均核对导出结果和文档树，撤销后核对原选区。表格内的两个汉字占四个显示列。
 
-[异步编辑回归](../packages/muya/src/editor/__tests__/asyncBlockTarget.spec.ts)在图片查找、剪贴板读取和 HTML 转换期间移动光标、修改选区内文字、勾选任务或更换文档。勾选操作只改任务状态，旧的选中文字检查会漏掉这次修改。现在选区覆盖的顶层块有改动就丢弃过期结果，其他顶层段落的编辑仍允许粘贴。空转换和转换失败都不留下半次剪切。
+[异步编辑回归](../packages/myre/src/editor/__tests__/asyncBlockTarget.spec.ts)在图片查找、剪贴板读取和 HTML 转换期间移动光标、修改选区内文字、勾选任务或更换文档。勾选操作只改任务状态，旧的选中文字检查会漏掉这次修改。现在选区覆盖的顶层块有改动就丢弃过期结果，其他顶层段落的编辑仍允许粘贴。空转换和转换失败都不留下半次剪切。
 
-[段落分组对照](../packages/desktop/test/parity/muyaGroups.ts)在旧版、新版和加自定义样式的新版中打开 1,200 段正文，核对 1,200 × 800、100% 及 720 × 550、150% 的所有段落位置、尺寸与滚动高度。用真实浏览器键鼠事件跨越第 96、97 段，检查双向选区、行间移动、文首文末跳转、专注模式、两次全选、复制、合并、分段、保存及重开。新版另检查跨段替换、标题与列表转换。复制与粘贴使用内存中的 `DataTransfer`，测试替换图片文件路径查询。合成输入由 CDP 驱动，未验证系统输入法候选窗。
+[段落分组对照](../packages/desktop/test/parity/myreGroups.ts)在旧版、新版和加自定义样式的新版中打开 1,200 段正文，核对 1,200 × 800、100% 及 720 × 550、150% 的所有段落位置、尺寸与滚动高度。用真实浏览器键鼠事件跨越第 96、97 段，检查双向选区、行间移动、文首文末跳转、专注模式、两次全选、复制、合并、分段、保存及重开。新版另检查跨段替换、标题与列表转换。复制与粘贴使用内存中的 `DataTransfer`，测试替换图片文件路径查询。合成输入由 CDP 驱动，未验证系统输入法候选窗。
 
 另用 8 节共 1,088 个顶层块的混合文档核对标题、列表、折叠和切回标签后的布局。组合输入到一半时启用自定义样式，分别验证单段与跨段的提交和取消。旧实现立即拆组会丢失合成结束事件，临时拼音留在页面上且未写入文档。
 
@@ -1143,7 +1161,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 [真实编辑入口](../packages/desktop/test/parity/editing.ts)覆盖零字节、仅 UTF-8 BOM、单个 LF、单个 CRLF、连续换行、空格与空行、带首尾空行的正文，以及带或不带末尾 CRLF 的普通正文。每例输入后撤销，先核对未保存标记消失和磁盘未变。重做并保存编辑，再撤销和保存，回读文件与原始字节逐一比较。另在源码中删除唯一的 CRLF，先做源码撤销和重做，再切回正文撤销和重做。
 
-旧版会把零字节文件还原为一个换行，把仅有一个换行的文件还原为空串。连续空行和纯空白也可能丢失。[历史位置测试](../packages/muya/src/history/__tests__/preEditSelection.spec.ts)覆盖输入合并、从同一位置另起编辑、重建和标签历史移交。[桌面单元测试](../packages/desktop/test/unit/specs/source-mode-dirty.spec.ts)区分源码中的实际换行、正文序列化补出的换行和撤销要恢复的原文。
+旧版会把零字节文件还原为一个换行，把仅有一个换行的文件还原为空串。连续空行和纯空白也可能丢失。[历史位置测试](../packages/myre/src/history/__tests__/preEditSelection.spec.ts)覆盖输入合并、从同一位置另起编辑、重建和标签历史移交。[桌面单元测试](../packages/desktop/test/unit/specs/source-mode-dirty.spec.ts)区分源码中的实际换行、正文序列化补出的换行和撤销要恢复的原文。
 
 外部重载另测五组变化，包括增加或删除文末换行、清空连续空行、替换纯空白，以及同时改动正文和末尾换行。文件监听器重载后先撤销，核对旧内容和未保存状态。切入源码逐字核对，返回正文后重做，核对新内容、已保存状态和磁盘原文。
 
@@ -1153,7 +1171,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 ### 引用内的相邻块
 
-[边界回归](../packages/muya/test/rust/blockBoundaries.spec.ts)覆盖普通引用、GitHub 提示块、标题、任务、子列表、分隔符切换和缺少空行的有序列表。Rust 返回原文中的 UTF-16 范围。前端检查范围、标记及间隔，任一项不符就交给完整解析器。相邻的非 1 起始序号、含糊的嵌套层次和缺少前缀的复杂续行继续回退。提示标记后的显式空行单独保留。
+[边界回归](../packages/myre/test/rust/blockBoundaries.spec.ts)覆盖普通引用、GitHub 提示块、标题、任务、子列表、分隔符切换和缺少空行的有序列表。Rust 返回原文中的 UTF-16 范围。前端检查范围、标记及间隔，任一项不符就交给完整解析器。相邻的非 1 起始序号、含糊的嵌套层次和缺少前缀的复杂续行继续回退。提示标记后的显式空行单独保留。
 
 另在仓库外配对运行旧版和新版 WebAssembly 及各自的块索引解码器。固定 41 种片段两两组合，搭配 2 种间隔、3 种前缀和 2 组扩展开关。再用种子 `21791` 生成长短不同的多段组合，每组开关 50,000 份。两组都开启 GitHub 提示块。每份可直接还原的文档与关闭 WebAssembly 的解析结果逐树比较，再导出、重开复核。
 
@@ -1172,10 +1190,10 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 ### 编辑与恢复边界
 
-- [内容替换](../packages/muya/src/__tests__/replaceContent.spec.ts)同时检查正文、撤销和重做。普通段落间可有未折叠的简单 ATX 标题。只改正文一段时，保留其他普通段落、标题节点和目录标识。块次序、文本、挂载节点、引用或语法选项不符合时改用整篇重建。[迟到的剪贴板或图片结果](../packages/muya/src/editor/__tests__/asyncBlockTarget.spec.ts)不能写回已经替换的文档。另在剪贴板返回前改选同一段的文字，检查粘贴不会覆盖新选区。另测拖住[段落手柄](../packages/muya/src/ui/paragraphFrontButton/__tests__/drag.spec.ts)后替换、撤销和重做。原拖拽应取消，下一次拖动仍能移动段落并撤销。
-- [重建](../packages/muya/src/block/scrollPage/__tests__/documentRebuild.spec.ts)覆盖大批量挂载、折叠和文档替换。检查卸载块与旧相邻块的连接已断开，移除钩子抛错时，剩余在屏幕上的块仍可正常遍历。行内测试检查高亮、HTML 实体、空白、参考链接及特性开关。Rust 和 WASM 另核对混合文本、代理项跨分段、连续换行与保存标识。
+- [内容替换](../packages/myre/src/__tests__/replaceContent.spec.ts)同时检查正文、撤销和重做。普通段落间可有未折叠的简单 ATX 标题。只改正文一段时，保留其他普通段落、标题节点和目录标识。块次序、文本、挂载节点、引用或语法选项不符合时改用整篇重建。[迟到的剪贴板或图片结果](../packages/myre/src/editor/__tests__/asyncBlockTarget.spec.ts)不能写回已经替换的文档。另在剪贴板返回前改选同一段的文字，检查粘贴不会覆盖新选区。另测拖住[段落手柄](../packages/myre/src/ui/paragraphFrontButton/__tests__/drag.spec.ts)后替换、撤销和重做。原拖拽应取消，下一次拖动仍能移动段落并撤销。
+- [重建](../packages/myre/src/block/scrollPage/__tests__/documentRebuild.spec.ts)覆盖大批量挂载、折叠和文档替换。检查卸载块与旧相邻块的连接已断开，移除钩子抛错时，剩余在屏幕上的块仍可正常遍历。行内测试检查高亮、HTML 实体、空白、参考链接及特性开关。Rust 和 WASM 另核对混合文本、代理项跨分段、连续换行与保存标识。
 - 仓库 54 份 Markdown 分别使用默认选项、启用扩展和禁用扩展三组配置，共 162 种组合。对比列表版 WASM、本轮 WASM 和完整 TypeScript 回退，核对文档树、保存、重开、再次保存和字数统计。三种路径的结果相同。三组分别有 53、53 和 50 份文档直接由索引还原。
-- [Tab 列表写回](../packages/muya/src/state/__tests__/tabIndentation.spec.ts)覆盖引用中省略前缀的续行和脚注内的列表。此前在 `674d6ce` 和断开旧块连接后的中间版本都能重现多写空格、同级项变成子项或脚注正文变成缩进代码。用 3,744 组引用、提示、脚注与嵌套列表对照，修复前 1,530 组重开后有差异，修复后文档树和第二次写回均一致。另检查[紧凑列表中的字面 CR](../packages/muya/src/state/__tests__/listBlockBoundaries.spec.ts)和分隔线之间不多写空行。新增 15 项回归，修复前其中 13 项失败，修复后所在两个文件的 242 项全部通过。
+- [Tab 列表写回](../packages/myre/src/state/__tests__/tabIndentation.spec.ts)覆盖引用中省略前缀的续行和脚注内的列表。此前在 `674d6ce` 和断开旧块连接后的中间版本都能重现多写空格、同级项变成子项或脚注正文变成缩进代码。用 3,744 组引用、提示、脚注与嵌套列表对照，修复前 1,530 组重开后有差异，修复后文档树和第二次写回均一致。另检查[紧凑列表中的字面 CR](../packages/myre/src/state/__tests__/listBlockBoundaries.spec.ts)和分隔线之间不多写空行。新增 15 项回归，修复前其中 13 项失败，修复后所在两个文件的 242 项全部通过。
 - 补充合成 8,142 份输入，包括 3,072 份列表及上下文，750 份引用和嵌套列表，2,160 份含注释、分隔线、标题等相邻块的文档及其 CRLF 变体。分别按默认、启用和禁用扩展测试。在 24,426 组输入和选项下对照本轮 WASM 与完整 TypeScript，首次与重开时的树、写回和字数均一致，首次直接使用索引的分别有 1,277、1,393、1,277 份。经[桌面读取](../packages/desktop/src-tauri/src/markdown.rs)同样的 CRLF 转 LF 后，6 种列表缩进合计 146,556 组，保存后重开的文档树和再次保存字节全部一致。
 - 另保留未转换换行的底层直接调用。相同输入在 `674d6ce` 的解析和写回实现中有 3,579 组差异，本轮为 3,240 组，未新增差异。剩余各例中原始 CR 会让关闭围栏按代码内容解析，首次保存为保护正文把波浪号围栏从 3 个加长到 4 个。逐项核实只有围栏长度字段变化，代码正文相同，再次保存字节不再变化。独立调用者传入 Windows 文档时应像桌面一样先统一行尾。
 - [长源码](../packages/desktop/test/e2e/source-viewport.spec.ts)覆盖鼠标滚动、外层滚动条、行号、首尾导航、短文档和长文档之间切换、全选删除与撤销。用内存中的 `DataTransfer` 在第 200 行粘贴 2,048 行，核对撤销回 800 行和重做至 2,848 行时的正文、光标可见性和滚动范围。同一帧内用快捷键跳到文末或拖动外层滚动条后立即切走，返回时分别核对光标和显示范围。另将保留多余末尾换行的源码往返一次，核对中段光标、后续输入和撤销。
@@ -1193,11 +1211,11 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 - Tauri 调试版实窗回归覆盖 85 个文件、442 项，441 项通过，两组均无失败。首组覆盖 53 个文件，另 32 个文件补测外部文件变化、图片相对路径、源码同步、预览标签和目录等。1 项未将焦点移至确认按钮就按回车的表格弹窗旧用例按原配置跳过。此前冷启动测试在首次写入会话文件前便读取该文件，出现一次 `ENOENT`。[冷启动测试](../packages/desktop/test/e2e/startup-open-close-regressions.spec.ts)改为等到文件出现后再核对窗口数、各文档归属与保存状态，保留原有断言。另对冷启动、外部格式改变、源码同步切换标签和多余文末空行共 6 项连跑两轮，12 项全部通过。注入恢复目录不可用的场景出现 9 条预期的存储错误。[网址标题](../packages/desktop/test/e2e/paste-url-title.spec.ts)测试按预期拦截页面直接请求本地服务，随后由宿主取得标题。[错误采集](../packages/desktop/test/e2e/crash-range-offset.spec.ts)测试主动抛出 `intentional-sanity-error` 并核对已收到。重载页面及关闭最后一个标签时，Tauri 另有 3 条已找不到回调编号的警告，对应的恢复和窗口断言均通过。
 - 此前两项拖拽测试误用 Electron 的 `browserWindow`。改用 WebView2 的编辑器 `blur` 事件和宿主关闭接口后，[拖拽取消、切换和关闭](../packages/desktop/test/e2e/text-drag-scenarios.spec.ts)7 项通过。两版发布程序还检查了失焦后预览消失、关闭窗口后原文件字节不变。这里验证编辑器失焦，拖拽取消后编辑器可以重新获得焦点。发布版另测按住段落手柄时由外部文件更新首段，确认旧拖拽清理、节点留在原位，再次拖动和撤销都成功。
 - [主题对照](../packages/desktop/test/parity/themePaint.ts)固定 1,200 × 802 视口，分别设置 100% 和 150% 像素比。33 个主题各测行内代码、正文和任务列表，198 对文档的布局、选区、文本和整窗 PNG 都一致。此前一次有 15 对 PNG 的差异只落在标题栏路径区域。失焦会改变文字颜色和保存圆点的占位，复测时在截图前后都核对标题栏为激活状态。中间版本有 3 轮因窗口失焦在截图前中止，保留焦点检查后，当前便携版完整通过。未实际切换显示器。
-- [发布程序对照](../packages/desktop/test/parity/muya.ts)检查实际 WASM、加载失败后的完整解析、首版和第一阶段，核对正文、列表、表格、布局和保存结果。[编辑路径](../packages/desktop/test/parity/editing.ts)覆盖合成事件模拟、跨段选区、HTML 粘贴、表情整字符删除、撤销重做、立即切换模式、外部修改与缩放后重开。在重新解压的本轮程序中为 Tab 缩进另开一份带 BOM 和 CRLF 的文档，同时包含引用续行、代码围栏和脚注内的两级列表。编辑子项后撤销、重做、保存、关闭和重开。正常加载、加载失败、编辑时中断三种情况都保留了文档结构与磁盘字节格式。中间版本的恢复记录能复现结构缩进被错误替换成 Tab。未操作真实输入法候选或跨应用剪贴板。
+- [发布程序对照](../packages/desktop/test/parity/myre.ts)检查实际 WASM、加载失败后的完整解析、首版和第一阶段，核对正文、列表、表格、布局和保存结果。[编辑路径](../packages/desktop/test/parity/editing.ts)覆盖合成事件模拟、跨段选区、HTML 粘贴、表情整字符删除、撤销重做、立即切换模式、外部修改与缩放后重开。在重新解压的本轮程序中为 Tab 缩进另开一份带 BOM 和 CRLF 的文档，同时包含引用续行、代码围栏和脚注内的两级列表。编辑子项后撤销、重做、保存、关闭和重开。正常加载、加载失败、编辑时中断三种情况都保留了文档结构与磁盘字节格式。中间版本的恢复记录能复现结构缩进被错误替换成 Tab。未操作真实输入法候选或跨应用剪贴板。
 - 万段正文中加入 100 个二级标题，编辑中间一段、切回、撤销及重做，逐次检查标题节点、目录标识、选区和文件内容。另在读取剪贴板期间将同段光标改为选中 `BCD`，旧版将 `ABCDE` 改写为 `AxE`，本轮保留原文、选区及版本号。使用可控的延迟读取，未访问系统剪贴板。
 - 两版用 `Ctrl+Shift+T` 打开表格对话框，将 4 × 3 调为 5 × 2 并确认，核对焦点、行列数和保存。37 组控件尺寸和间距相同，包含输入框调节按钮、图标旁文字和上传操作图标。
 - Windows x64 便携版 `dist/muya-rust-latency-win-x64/mdRE-Tauri-0.24.0-dev-win-x64-portable.zip` 共 88,703,626 字节，重新解压后按清单核对 203 个文件。未生成安装程序。同名旧包中，SHA-256 以 `5e32d14c` 开头的版本可能在拒绝重载后直接覆盖恢复到旧字节的文件。以 `702f1c5f` 开头的版本仍有关闭期间视图请求阻塞后续草稿的问题。以 `7b5be8ae` 开头的版本仍可能在编辑后切走时保留旧段落链。以 `e58f0fbb` 开头的版本用 Tab 缩进保存脚注列表或引用续行时仍可能改变原有结构。请按下表核对当前版本。
-- 便携包旁的 `measurements/` 共 81 份 JSON，14,930,858 字节。其中 57 份为本轮数据，共 9,961,871 字节。根目录的 25 份为主记录，共 4,605,260 字节。用[引擎对照汇总](../packages/desktop/test/parity/muyaResults.ts)独立复算 12 组的 354 项指标，另核对 50 轮按键与连续移动、两批综合测试和搜索。8 组完整记录可正常汇总。另制作 17 份包含缺失样本、错误顺序、不同视口、无效耗时或摘要不符等问题的副本，均被拒绝。`native-100/` 保存另一次系统缩放下的 7 份完整记录，共 368,260 字节。`before-unlink/` 的 24 份记录属于断开旧段落连接前的中间版本 `00dd8988`，不纳入本轮统计。按各节标明的子目录查看补测数据。
+- 便携包旁的 `measurements/` 共 81 份 JSON，14,930,858 字节。其中 57 份为本轮数据，共 9,961,871 字节。根目录的 25 份为主记录，共 4,605,260 字节。用[引擎对照汇总](../packages/desktop/test/parity/myreResults.ts)独立复算 12 组的 354 项指标，另核对 50 轮按键与连续移动、两批综合测试和搜索。8 组完整记录可正常汇总。另制作 17 份包含缺失样本、错误顺序、不同视口、无效耗时或摘要不符等问题的副本，均被拒绝。`native-100/` 保存另一次系统缩放下的 7 份完整记录，共 368,260 字节。`before-unlink/` 的 24 份记录属于断开旧段落连接前的中间版本 `00dd8988`，不纳入本轮统计。按各节标明的子目录查看补测数据。
 
 | 产物                     | SHA-256                                                            |
 | ------------------------ | ------------------------------------------------------------------ |
@@ -1210,9 +1228,9 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 以下比较均按列表阶段 → 本轮排列，耗时单位为毫秒。在同一台 Windows x64 机器上按轮次交换先后顺序，每次使用独立资料目录。按键、模式和 myRE 文档对照固定 1,200 × 800 视口，目标像素比 1。本轮完整测试的原生像素比为 1.5，WebView2 模拟目标 1 时实际返回 `1.0000000298023224`。按原生像素比乘以单精度的缩放因子逐项精确核对。完整输入耗时包含自动化调用、字体就绪和两次帧回调，无法直接换算为硬件按键到屏幕显示的延迟。
 
-前 7 组完成后，首次测 `--open` 缩进样本时，系统缩放从 100% 变为 150%。[视口校验](../packages/desktop/test/parity/muyaBench.ts)发现同一窗口的像素比改变，立即中止。已写入的 17 条记录未纳入结果。在 150% 原生缩放稳定后从第 1 组重新运行，表内数字均按完整复测。此前 100% 原生缩放下的 7 组完整记录另存在 `measurements/native-100/`。其中 84 对万段文档全部打开更快，中位数 682.10 → 505.20 毫秒，保存 46.82 → 46.56 毫秒。每版 1,008 次万段逐字输入，P95 为 56.90 → 62.20 毫秒，P99 为 70.99 → 169.88 毫秒，超过 150 毫秒的次数为 7 → 12。万段正文切入源码 5350.63 → 127.45 毫秒，改一段切回 1692.68 → 192.23 毫秒。
+前 7 组完成后，首次测 `--open` 缩进样本时，系统缩放从 100% 变为 150%。[视口校验](../packages/desktop/test/parity/myreBench.ts)发现同一窗口的像素比改变，立即中止。已写入的 17 条记录未纳入结果。在 150% 原生缩放稳定后从第 1 组重新运行，表内数字均按完整复测。此前 100% 原生缩放下的 7 组完整记录另存在 `measurements/native-100/`。其中 84 对万段文档全部打开更快，中位数 682.10 → 505.20 毫秒，保存 46.82 → 46.56 毫秒。每版 1,008 次万段逐字输入，P95 为 56.90 → 62.20 毫秒，P99 为 70.99 → 169.88 毫秒，超过 150 毫秒的次数为 7 → 12。万段正文切入源码 5350.63 → 127.45 毫秒，改一段切回 1692.68 → 192.23 毫秒。
 
-[按键](../packages/desktop/test/parity/muyaKeys.ts)每版 6 轮，每种文档规模都测首段和中段。共 48 组、384 次操作。每次核对光标和当前段落，分段和合并还检查整篇。中文用 `insertText`，其他操作用实际按键。每项操作每种规模只有 12 对样本，P95 与最大值相同。
+[按键](../packages/desktop/test/parity/myreKeys.ts)每版 6 轮，每种文档规模都测首段和中段。共 48 组、384 次操作。每次核对光标和当前段落，分段和合并还检查整篇。中文用 `insertText`，其他操作用实际按键。每项操作每种规模只有 12 对样本，P95 与最大值相同。
 
 | 操作       |    千段中位数 | 千段更快 |     万段中位数 | 万段更快 |     万段最大值 |
 | ---------- | ------------: | -------: | -------------: | -------: | -------------: |
@@ -1283,7 +1301,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 48 组都保持前台和可见。23 次慢移动中，有 5 次按键调用超过 100 毫秒，页面捕获到按下和释放之间超过 100 毫秒的有 4 次。本次只用于诊断，不能倒推此前第 22 轮的原因。记录位于 `measurements/navigation/`。
 
-[模式](../packages/desktop/test/parity/muyaViews.ts)每种文档各测 6 对。普通正文每两段间有一个空行，合计约 2,000 或 20,000 行。带标题时每 100 段前加一个二级标题。在中段按 `Ctrl+E`，核对行列位置，插入文本后立即切回。插入只计到调用返回，紧接着的切换包含提交待处理改动的时间。除插入外，其余各项包含对应的界面状态检查和等待页面稳定的时间。切换时等待源码区域出现或移除，保存时等待未保存标记消失，随后等待字体和两次帧回调。逐步核对正文、未保存状态和磁盘字节。各列为中位数。
+[模式](../packages/desktop/test/parity/myreViews.ts)每种文档各测 6 对。普通正文每两段间有一个空行，合计约 2,000 或 20,000 行。带标题时每 100 段前加一个二级标题。在中段按 `Ctrl+E`，核对行列位置，插入文本后立即切回。插入只计到调用返回，紧接着的切换包含提交待处理改动的时间。除插入外，其余各项包含对应的界面状态检查和等待页面稳定的时间。切换时等待源码区域出现或移除，保存时等待未保存标记消失，随后等待字体和两次帧回调。逐步核对正文、未保存状态和磁盘字节。各列为中位数。
 
 | 操作         |         千段正文 | 千段含 10 个标题 |         万段正文 | 万段含 100 个标题 |
 | ------------ | ---------------: | ---------------: | ---------------: | ----------------: |
@@ -1325,7 +1343,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 ### 文档打开、逐字输入与保存
 
-运行 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 的 `10 standard`、`8 lists` 和 `8 indent`，不加诊断参数。共 104 对、208 份文档，每版 1,548 次逐字插入。前四种样本各 10 对，其余各 8 对。八类列表都在万段正文中插入对应结构。每类保存摘要在所有轮次和两个版本间相同，整套对照有 102/104 对打开更快。打开和保存取中位数。保存从按下 `Ctrl+S` 到未保存标记消失为止，之后再核对字节。输入从调用 `insertText` 到两次帧回调结束。慢输入按每次超过 150 毫秒计。
+运行 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 的 `10 standard`、`8 lists` 和 `8 indent`，不加诊断参数。共 104 对、208 份文档，每版 1,548 次逐字插入。前四种样本各 10 对，其余各 8 对。八类列表都在万段正文中插入对应结构。每类保存摘要在所有轮次和两个版本间相同，整套对照有 102/104 对打开更快。打开和保存取中位数。保存从按下 `Ctrl+S` 到未保存标记消失为止，之后再核对字节。输入从调用 `insertText` 到两次帧回调结束。慢输入按每次超过 150 毫秒计。
 
 | 样本             |            打开 | 打开更快 |          保存 |    输入中位数 |      输入 P95 | 慢输入次数 |
 | ---------------- | --------------: | -------: | ------------: | ------------: | ------------: | ---------: |
@@ -1362,7 +1380,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 ### 编辑区重建与输入分段
 
-另测 `--open` 共 104 对。计时覆盖 [ScrollPage.updateState](../packages/muya/src/block/scrollPage/index.ts) 中的旧块清理、新块创建和挂载收尾。编辑区重建包含这三个环节和少量其他操作。每项分别取中位数，不能相加推算总数。清理的是上一个文档的块。普通组按千段正文、万段正文、千段续行、万段续行依次打开，因此千段续行也有清理万段文档的成本。两组列表每两轮轮换一次打开顺序。
+另测 `--open` 共 104 对。计时覆盖 [ScrollPage.updateState](../packages/myre/src/block/scrollPage/index.ts) 中的旧块清理、新块创建和挂载收尾。编辑区重建包含这三个环节和少量其他操作。每项分别取中位数，不能相加推算总数。清理的是上一个文档的块。普通组按千段正文、万段正文、千段续行、万段续行依次打开，因此千段续行也有清理万段文档的成本。两组列表每两轮轮换一次打开顺序。
 
 | 样本       |        解析 |          清理 |           创建 |      挂载收尾 |      编辑区重建 | 重建更快 |
 | ---------- | ----------: | ------------: | -------------: | ------------: | --------------: | -------: |
@@ -1519,7 +1537,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 ### 打开文档后输入与桌面计时
 
-另用相同的三组文档和打开顺序复测 26 轮。沿用 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 的输入、计时与保存检查，在测试进程额外保留每次操作的起始时间。每个窗口打开第一份文档前开始采样，保存完第四份文档后停止，页面内未加入探针。两版共 52 个独立窗口、208 份文档、3,096 次插入，逐份核对保存字节及普通计时的摘要，复算检查通过。该组未并入前述两次普通计时。
+另用相同的三组文档和打开顺序复测 26 轮。沿用 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 的输入、计时与保存检查，在测试进程额外保留每次操作的起始时间。每个窗口打开第一份文档前开始采样，保存完第四份文档后停止，页面内未加入探针。两版共 52 个独立窗口、208 份文档、3,096 次插入，逐份核对保存字节及普通计时的摘要，复算检查通过。该组未并入前述两次普通计时。
 
 按上节定义检查桌面时间戳停留。采样前后各对时 12 次，每个窗口内的时钟偏移范围最宽为 0.064 毫秒。记录到 12,151 → 10,695 次桌面读数，共 33 → 31 段停留。慢输入指完整耗时超过 150 毫秒。确定重叠指在整个偏移范围内输入区间和停留区间都有交集。不确定指只有部分偏移量满足。按未取整的时间值计算，耗时单位为毫秒。
 
@@ -1638,7 +1656,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 每轮给首段、中段和末段各留一个弱引用。列表阶段和中间版本 `00dd8988` 中，编辑首段后 3 个块均可访问，编辑中段后中段和末段仍可访问。仅在中间版本的诊断窗口中断开已卸载块的相邻连接，结果与本轮一致。两种编辑场景都只有对应的已编辑块仍可访问，每多一轮增加 7 个节点。这个结果验证了相邻块可以释放，浏览器仍可能保留编辑过的局部内容。
 
-每轮核对文本和保存字节，返回长文后再核对撤销、重做和两份文件。[发布版回归](../packages/desktop/test/parity/muya.ts)还直接检查切走后原段落已脱离文档且两侧连接均为空。该检查在修复前的程序上能复现失败。
+每轮核对文本和保存字节，返回长文后再核对撤销、重做和两份文件。[发布版回归](../packages/desktop/test/parity/myre.ts)还直接检查切走后原段落已脱离文档且两侧连接均为空。该检查在修复前的程序上能复现失败。
 
 ### 本轮与原 Electron 对照
 
@@ -1707,12 +1725,12 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 ### 列表解析与保存重开
 
-- [列表往返样本](../packages/muya/test/spec/fixtures/marktext-round-trip/common/Lists.md)以单独一行的 `---` 及前后空行分段。原来 17 段中有 14 段能直接处理，整份文件回退。本轮 17 段和整份文件均能直接处理。这个数字只表示该样本的覆盖范围。
-- [索引对照](../packages/muya/test/rust/blockBoundaries.spec.ts)在开关扩展列表时检查分段和全文，覆盖 Tab、空标记后续行、子列表前空行、段落中断、HTML 注释和 UTF-16 偏移。另直接解码四份万段计时样本。[索引完整性](../packages/muya/test/rust/text.spec.ts)检查输入到一半、替换标记、缩进变化及残缺索引。正文中的 Tab、可能构成 Setext 标题或代码的缩进仍交给完整解析器。
-- [写回边界](../packages/muya/src/state/__tests__/listBlockBoundaries.spec.ts)和[代码空白](../packages/muya/src/state/__tests__/tabIndentation.spec.ts)检查空标记后的字面复选框、续行中的 Tab、同级列表、全角空格、不换行空格、代码末尾空白行及行尾空格。针对桌面与代码复核发现的问题，另检查父标记与 Tab 子项不合行、经过正文后恢复列表缩进偏好、独立空白段不并入空项、缩进代码 `--` 或 `**` 不变成分隔线。读取与写回使用一致的语法选项，先比较文档树，再比较重新打开后的结构和第二次写出的内容。
-- 对 `git ls-files` 中除 `archive/` 外的 54 份 Markdown，分别用 `674d6ce` 的解析与写回实现、当前版及停用模块的当前版读取。默认、扩展开和扩展关共 162 组，文档树、导出、重开及再次导出均一致。三种配置可由 Rust 直接解码的文件数分别由 50、50、47 增至 53、53、50，新增[语法说明](user/MARKDOWN_SYNTAX.md)以及[桌面](../packages/desktop/test/unit/data/common/Lists.md)和 [myRE](../packages/muya/test/spec/fixtures/marktext-round-trip/common/Lists.md) 两份列表样本。
+- [列表往返样本](../packages/myre/test/spec/fixtures/marktext-round-trip/common/Lists.md)以单独一行的 `---` 及前后空行分段。原来 17 段中有 14 段能直接处理，整份文件回退。本轮 17 段和整份文件均能直接处理。这个数字只表示该样本的覆盖范围。
+- [索引对照](../packages/myre/test/rust/blockBoundaries.spec.ts)在开关扩展列表时检查分段和全文，覆盖 Tab、空标记后续行、子列表前空行、段落中断、HTML 注释和 UTF-16 偏移。另直接解码四份万段计时样本。[索引完整性](../packages/myre/test/rust/text.spec.ts)检查输入到一半、替换标记、缩进变化及残缺索引。正文中的 Tab、可能构成 Setext 标题或代码的缩进仍交给完整解析器。
+- [写回边界](../packages/myre/src/state/__tests__/listBlockBoundaries.spec.ts)和[代码空白](../packages/myre/src/state/__tests__/tabIndentation.spec.ts)检查空标记后的字面复选框、续行中的 Tab、同级列表、全角空格、不换行空格、代码末尾空白行及行尾空格。针对桌面与代码复核发现的问题，另检查父标记与 Tab 子项不合行、经过正文后恢复列表缩进偏好、独立空白段不并入空项、缩进代码 `--` 或 `**` 不变成分隔线。读取与写回使用一致的语法选项，先比较文档树，再比较重新打开后的结构和第二次写出的内容。
+- 对 `git ls-files` 中除 `archive/` 外的 54 份 Markdown，分别用 `674d6ce` 的解析与写回实现、当前版及停用模块的当前版读取。默认、扩展开和扩展关共 162 组，文档树、导出、重开及再次导出均一致。三种配置可由 Rust 直接解码的文件数分别由 50、50、47 增至 53、53、50，新增[语法说明](user/MARKDOWN_SYNTAX.md)以及[桌面](../packages/desktop/test/unit/data/common/Lists.md)和 [myRE](../packages/myre/test/spec/fixtures/marktext-round-trip/common/Lists.md) 两份列表样本。
 - [语法说明](user/MARKDOWN_SYNTAX.md)中，带单引号标题的链接定义与行首 `:heart:` 各自会使旧版回退。新版在上述三种配置下都从 307 条索引还原 200 个顶层块。标题界符错配、含转义或跨行的定义、未写完的短码和可能是表格对齐行的 `:---:` 留给完整解析器。默认配置仍回退的[混合 HTML 样本](../packages/desktop/test/e2e/data/xss.md)含原始 HTML 标签，以及带特殊字符的围栏信息。此次只解析文本。
-- 仓库外的补充差分将 17,444 份输入分别套用两组扩展选项和六种缩进（1、2、3、4、`dfm`、`tab`），共 209,328 组。首次直接处理 46,248 组，写回后直接处理 67,238 组。启用模块和禁用模块在首次解析、写回、重开和再次写回时均一致。重开相对首读有 96 组多出一个 `<!-- -->`，逐项确认全部来自同样式的相邻扩展有序列表，去掉该节点后文档树一致。保留[已有分隔规则](../packages/muya/src/state/__tests__/fancyLists.spec.ts)，防止 Pandoc 将两个列表合并。全部样本二次写回稳定。该组合刻意包含大量回退输入，不能用来估计真实使用中的命中率。
+- 仓库外的补充差分将 17,444 份输入分别套用两组扩展选项和六种缩进（1、2、3、4、`dfm`、`tab`），共 209,328 组。首次直接处理 46,248 组，写回后直接处理 67,238 组。启用模块和禁用模块在首次解析、写回、重开和再次写回时均一致。重开相对首读有 96 组多出一个 `<!-- -->`，逐项确认全部来自同样式的相邻扩展有序列表，去掉该节点后文档树一致。保留[已有分隔规则](../packages/myre/src/state/__tests__/fancyLists.spec.ts)，防止 Pandoc 将两个列表合并。全部样本二次写回稳定。该组合刻意包含大量回退输入，不能用来估计真实使用中的命中率。
 - 仓库外另建四份各有 10,000 项的密集列表，分别为普通列表、任务列表、Tab 三级嵌套列表和两种标记交替的列表。直接解码、完整解析和写回重开结果一致。单个普通列表含 32,767 项时连同容器共 32,768 条索引，增加一项后整篇交回完整解析器。两种长度均完整重开且再次写回稳定。
 
 ### Windows 列表验证
@@ -1720,11 +1738,11 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 复用本机 Rust 1.100.1、Windows GNU x64、`wasm32-unknown-unknown`、Node.js 和工作区的 JS 依赖。直接调用现有工具，Cargo 使用 `--locked --offline`。调试与发布前端分别重建。程序只使用仓库外的专用测试资料和文档副本。本轮没有安装软件、下载依赖或更改锁文件。
 
 - Rust 格式、宿主及引擎 Clippy 均通过。引擎 31 项、宿主 79 项测试通过，宿主包含 `--include-ignored` 下的词典与 Pandoc 检查。
-- myRE 常规单测 5,297 项通过。单独运行 Markdown 规范和行内规范，分别通过 1,347、1,011 项。加载 [Windows 实际编译的 WASM](../packages/muya/vitest.rust.config.ts) 后通过 3,176 项，包含前述两组规范。计数有重叠，规范以项目已有基线判定。
+- myRE 常规单测 5,297 项通过。单独运行 Markdown 规范和行内规范，分别通过 1,347、1,011 项。加载 [Windows 实际编译的 WASM](../packages/myre/vitest.rust.config.ts) 后通过 3,176 项，包含前述两组规范。计数有重叠，规范以项目已有基线判定。
 - 复用 Edge 的 Chromium 内核运行 myRE 的 19 个浏览器测试文件，共 72 项通过。覆盖列表缩进、松紧切换、罗马数字、引用链接与图片、表情、输入、撤销重做和选区。组合输入使用模拟事件。
 - 桌面单测以两个工作进程运行，1,764 项通过、38 项跳过。myRE 的 ESLint、类型检查和声明生成、桌面的 `vue-tsc` 与两个改动脚本的 ESLint 通过。仓库级 ESLint 为 0 个错误，其他文件仍有 126 个警告。
 - 用 `parity-tests` 调试版在 Windows 上串行执行 12 个文件的 35 项桌面用例，均通过。覆盖多种块的写回、列表缩进与松紧、任务勾选、源码切换前提交、标签选区与视口、撤销和外部重载。
-- 在 150% 缩放下用 [muya.ts](../packages/desktop/test/parity/muya.ts) 对照本版的正常加载、禁用模块、编辑中模拟异常，以及未引入 WASM 的版本和第一阶段。五组共同场景的正文、任务状态、表格、列表、脚注、布局采样及保存结果一致。本版三种状态另测原始 Tab 三级列表、空标记与中断、表情与带单引号标题的链接。三级列表分别使用 UTF-8 无 BOM 的 LF 文件和带 BOM 的 CRLF 文件。正常加载时两份文件各自核对送入模块的全文和末级项的 UTF-16 范围，其他两种状态验证回退。撤销后确认磁盘文件仍为原文，保存时按字节核对 BOM、换行和正文，再关闭重开。首次编辑会规范化结构缩进，撤销回到原树时文本仍与原文件不同，故保留未保存状态。另用完整解析路径确认在其他段落编辑、转源码后立即切回、保存重开时，字面 `[x]`、正文 Tab 和代码空白都保留。
+- 在 150% 缩放下用 [myre.ts](../packages/desktop/test/parity/myre.ts) 对照本版的正常加载、禁用模块、编辑中模拟异常，以及未引入 WASM 的版本和第一阶段。五组共同场景的正文、任务状态、表格、列表、脚注、布局采样及保存结果一致。本版三种状态另测原始 Tab 三级列表、空标记与中断、表情与带单引号标题的链接。三级列表分别使用 UTF-8 无 BOM 的 LF 文件和带 BOM 的 CRLF 文件。正常加载时两份文件各自核对送入模块的全文和末级项的 UTF-16 范围，其他两种状态验证回退。撤销后确认磁盘文件仍为原文，保存时按字节核对 BOM、换行和正文，再关闭重开。首次编辑会规范化结构缩进，撤销回到原树时文本仍与原文件不同，故保留未保存状态。另用完整解析路径确认在其他段落编辑、转源码后立即切回、保存重开时，字面 `[x]`、正文 Tab 和代码空白都保留。
 - [editing.ts](../packages/desktop/test/parity/editing.ts) 与 [clipboard.ts](../packages/desktop/test/parity/clipboard.ts) 均通过。检查跨段选区、组合输入后立即保存、格式粘贴、窗口变化时保留编辑和撤销、整块复制、图片预览及相对路径跨文档粘贴。使用内存剪贴板和回环图片服务。真实输入法候选、跨应用剪贴板、多屏重连、安装和升级未在本轮验证。
 
 沿用[已有打包脚本](../packages/desktop/src-tauri/scripts/windows.mjs)的离线流程，使用仓库外的脚本副本将输出定向到 `dist/muya-rust-lists-win-x64/`，不覆盖旧对照程序。只生成便携目录和未签名 ZIP，未运行安装器。版本入口返回 `0.24.0-dev`、Windows x86_64、WebView2 `159.0.4402.78`。7-Zip 校验后独立解压，203 个文件与便携目录逐项一致，其中 202 个文件另与资源清单中的 SHA-256 对照。WASM 的独立构建与前端实际使用的文件摘要一致。
@@ -1732,12 +1750,12 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 | 对象                                         |       字节 | SHA-256                                                            |
 | -------------------------------------------- | ---------: | ------------------------------------------------------------------ |
 | `mdre.exe`                                   | 20,711,936 | `4b5e836d2b76dc36a028142196c8bf96697c186fb6e8373612075b44cd99e912` |
-| `muya_text.wasm`                             |     92,311 | `894719dd797ab3794ad0b5096b1ec84592cc0b63d47be24425b630a681d94c25` |
+| `myre_text.wasm`                             |     92,311 | `894719dd797ab3794ad0b5096b1ec84592cc0b63d47be24425b630a681d94c25` |
 | `mdRE-Tauri-0.24.0-dev-win-x64-portable.zip` | 88,697,608 | `ecde9151a4a8d88b2d8a9609fa3db4d96e50ac00f89d0212c8cd119ee8f4b5cf` |
 
 ### 两版 Tauri 的列表性能对照
 
-同一台 Windows x64 电脑、同一 WebView2，分别使用[第二阶段修复版](#修复版程序与验证)与本轮便携程序。在 `packages/desktop` 中运行 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts)，程序参数依次为仓库外测试目录、修复版和本轮版 `mdre.exe` 的绝对路径。三组末尾参数为 `8 indent`、`8 lists`、`10 standard`。每轮互换版本先后，每版使用新资料目录。两组列表样本每两轮轮换第一份文档。每份万段文档仅替换第 5,001 段。
+同一台 Windows x64 电脑、同一 WebView2，分别使用[第二阶段修复版](#修复版程序与验证)与本轮便携程序。在 `packages/desktop` 中运行 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts)，程序参数依次为仓库外测试目录、修复版和本轮版 `mdre.exe` 的绝对路径。三组末尾参数为 `8 indent`、`8 lists`、`10 standard`。每轮互换版本先后，每版使用新资料目录。两组列表样本每两轮轮换第一份文档。每份万段文档仅替换第 5,001 段。
 
 视口设为 1200 × 800、100%。打开从发送命令到段落数符合预期且字体就绪后再等两个帧回调。完整输入含自动化插入、字体就绪和两个帧回调。保存从按下 `Ctrl+S` 到未保存标记消失，之后逐字节检查文件。计时不注入模块探针。中位数在偶数样本时取中间两项平均，P95 取有序序列第 `ceil(0.95 × n)` 项。表格为修复版 → 本轮版，单位毫秒。
 
@@ -1788,7 +1806,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 #### 打开时的解析和编辑区重建
 
-另在三组命令末尾加 `--open`。只在测试窗口打开文件的过程中，记录 [JSONState.markdownToState](../packages/muya/src/state/index.ts) 和 [ScrollPage.updateState](../packages/muya/src/block/scrollPage/index.ts) 的同步调用。前者把 Markdown 转成文档树，后者清空原有编辑区、创建新块并挂载。每份文件要求两个方法按顺序各调用一次，输入前恢复原方法。后续布局、字体和帧回调不计入这两项。完整打开还包括文件读入、状态切换和页面等待。各列独立取中位数。 统计解析缩短的对数时，时间差须大于 `0.000001` 毫秒，以排除浮点舍入误差。
+另在三组命令末尾加 `--open`。只在测试窗口打开文件的过程中，记录 [JSONState.markdownToState](../packages/myre/src/state/index.ts) 和 [ScrollPage.updateState](../packages/myre/src/block/scrollPage/index.ts) 的同步调用。前者把 Markdown 转成文档树，后者清空原有编辑区、创建新块并挂载。每份文件要求两个方法按顺序各调用一次，输入前恢复原方法。后续布局、字体和帧回调不计入这两项。完整打开还包括文件读入、状态切换和页面等待。各列独立取中位数。 统计解析缩短的对数时，时间差须大于 `0.000001` 毫秒，以排除浮点舍入误差。
 
 | 样本         | 每版份数 |   解析中位数 | 解析缩短 | 编辑区重建中位数 |  完整打开中位数 |
 | ------------ | -------: | -----------: | -------: | ---------------: | --------------: |
@@ -1869,7 +1887,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 ### 解析异常与重开
 
-[扩展列表](../packages/muya/src/utils/marked/extensions/fancyLists.ts)在引用内按内容列恢复列表。[引用扩展](../packages/muya/src/utils/marked/extensions/multilineBlockquote.ts)隔离嵌套解析状态，给字面量 `>>>` 使用独立的行内队列。[之前的两类异常](#解析和导出差分)分别涉及读取 `raw` 与写入 `src`。使用相同输入与开关重放，92 份不同输入的 113 次异常全部修复。这些组合都走完整解析器。每次都检查结果非空、启用与停用模块的状态和导出一致、保存后重开状态相同、第二次导出字节稳定。
+[扩展列表](../packages/myre/src/utils/marked/extensions/fancyLists.ts)在引用内按内容列恢复列表。[引用扩展](../packages/myre/src/utils/marked/extensions/multilineBlockquote.ts)隔离嵌套解析状态，给字面量 `>>>` 使用独立的行内队列。[之前的两类异常](#解析和导出差分)分别涉及读取 `raw` 与写入 `src`。使用相同输入与开关重放，92 份不同输入的 113 次异常全部修复。这些组合都走完整解析器。每次都检查结果非空、启用与停用模块的状态和导出一致、保存后重开状态相同、第二次导出字节稳定。
 
 | 样本                  | 解析次数 | Rust 直接构造状态 | 旧异常已修复 | 旧版重开不稳定且本次恢复 | 仅围栏长度变化 | 新增重开差异 |
 | --------------------- | -------: | ----------------: | -----------: | -----------------------: | -------------: | -----------: |
@@ -1879,15 +1897,15 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 - 对每组输入使用与读取一致的 `fancyLists`、`frontMatter` 写入选项。核对完整文档树和 Markdown，再用相同配置重开并重新导出。全部 Rust 索引与完整解析结果相符。11 组仍有元数据变化，逐字段核对只涉及 `fenceLength` 从默认 3 增至 4 或从 4 增至 5。原有规则会加长围栏以保护正文，语言、正文和再次导出均稳定。
 - 旧版能打开的输入中，44,851 组的导出与修复前不同。其中 10,209 组首次解析状态也不同。44,800 组仅涉及空白或引用符号，34 组修正任务表头的重复复选框及列宽，17 组不再插入多余的空注释。这里统计样本差异，不代表实际文档的命中率。兼容性检查包含原始内容和结构，不以导出字符串相同作为唯一条件。
-- [可重复的专项检查](../packages/muya/test/rust/text.spec.ts)组合引用、列表标记、脚注、任务表格和语法选项，共 484 组。另对 1、2、3、4、`dfm` 和 `tab` 六种列表缩进逐项检查。每种覆盖 2,880 组提示块、252 组混合换行引用，共 18,792 组。核对两条解析路径的结构、保存结果、重开结构及二次导出。另见[列表及表格](../packages/muya/src/state/__tests__/listBlockBoundaries.spec.ts)、[块序列化](../packages/muya/src/state/__tests__/blockSerialization.spec.ts)及[多行引用](../packages/muya/src/state/__tests__/multilineBlockquote.spec.ts)。维护时保留针对首遍结构的断言，避免两套实现同时发生相同错误。
+- [可重复的专项检查](../packages/myre/test/rust/text.spec.ts)组合引用、列表标记、脚注、任务表格和语法选项，共 484 组。另对 1、2、3、4、`dfm` 和 `tab` 六种列表缩进逐项检查。每种覆盖 2,880 组提示块、252 组混合换行引用，共 18,792 组。核对两条解析路径的结构、保存结果、重开结构及二次导出。另见[列表及表格](../packages/myre/src/state/__tests__/listBlockBoundaries.spec.ts)、[块序列化](../packages/myre/src/state/__tests__/blockSerialization.spec.ts)及[多行引用](../packages/myre/src/state/__tests__/multilineBlockquote.spec.ts)。维护时保留针对首遍结构的断言，避免两套实现同时发生相同错误。
 
-**提示块开关。** 旧版会丢掉 GitHub 提示标记与正文之间单独成行的空引用。保留分隔行之后，一度在启用提示时输出 `> `，禁用时输出 `>`，仅切换渲染也会改变保存字节。[写入器](../packages/muya/src/state/stateToMarkdown.ts)现与普通引用使用同一种空行写法，不给 `>` 追加空格。[五种提示](../packages/muya/src/state/__tests__/githubAlerts.spec.ts)分别检查有无分隔行，关闭并重新启用后 Markdown 与文档树一致。两批样本对照修复这一处前后有 920 个写入结果变化，逐条核对只涉及该行的行尾空格。另有[从 HTML 粘贴再切换渲染](../packages/muya/e2e/tests/typing/github-alerts.spec.ts)的浏览器回归用例。
+**提示块开关。** 旧版会丢掉 GitHub 提示标记与正文之间单独成行的空引用。保留分隔行之后，一度在启用提示时输出 `> `，禁用时输出 `>`，仅切换渲染也会改变保存字节。[写入器](../packages/myre/src/state/stateToMarkdown.ts)现与普通引用使用同一种空行写法，不给 `>` 追加空格。[五种提示](../packages/myre/src/state/__tests__/githubAlerts.spec.ts)分别检查有无分隔行，关闭并重新启用后 Markdown 与文档树一致。两批样本对照修复这一处前后有 920 个写入结果变化，逐条核对只涉及该行的行尾空格。另有[从 HTML 粘贴再切换渲染](../packages/myre/e2e/tests/typing/github-alerts.spec.ts)的浏览器回归用例。
 
 **Unicode 脚注。** 对 5,640 份脚注样本分别使用默认及全部打开的扩展，覆盖中文、阿拉伯文、组合字符、表情、空定义、连续定义、LF 与 CRLF。11,280 组中模块与完整解析器结果一致，全部重开稳定。开启扩展后，2,160 组由 Rust 直接生成索引。原来重开有差异的 1,500 组已通过。
 
 **换行兼容。** 独立复核 960 组中英文提示块、列表、脚注和空行组合，含 480 组 CRLF。启用和停用模块时，文档树、导出和重开结果相同。50 组由 Rust 直接生成索引。按 [Windows 文件读取](../packages/desktop/src-tauri/src/markdown.rs)的规则先将 CRLF 转为 LF，用原始输入和 `9fd0558` 的实际导出分别往返，共 1,920 组通过，其中 160 组还切换了提示块渲染。直接给独立 myRE 传未经转换的 CRLF，30 组提示块会被识别为普通引用，与 `9fd0558` 的结构和输出一致。嵌入方需区分原始文件换行和编辑器内的换行。
 
-**规范输入的编辑往返。** 另外将 1,324 份 CommonMark 和 GFM 样本与 11 份[项目往返样本](../packages/muya/test/spec/fixtures/marktext-round-trip/)分别按默认、关闭及打开扩展读写。4,005 组均核对启用与停用 Rust 模块时的首遍结构、导出与重开结果。第二阶段原有 44 组重开变化，修复后剩 6 组，没有新增。6 组来自两套规范共有的一份代码块样本，只有 `fenceLength` 从默认 3 增至 4，正文和二次导出相同。另有三份两套规范共有的续行样本在首遍解析时保留了原来被去掉的四个空格，避免重开时误识别为新列表项。这项检查和 HTML 规范测试分别计数。
+**规范输入的编辑往返。** 另外将 1,324 份 CommonMark 和 GFM 样本与 11 份[项目往返样本](../packages/myre/test/spec/fixtures/marktext-round-trip/)分别按默认、关闭及打开扩展读写。4,005 组均核对启用与停用 Rust 模块时的首遍结构、导出与重开结果。第二阶段原有 44 组重开变化，修复后剩 6 组，没有新增。6 组来自两套规范共有的一份代码块样本，只有 `fenceLength` 从默认 3 增至 4，正文和二次导出相同。另有三份两套规范共有的续行样本在首遍解析时保留了原来被去掉的四个空格，避免重开时误识别为新列表项。这项检查和 HTML 规范测试分别计数。
 
 **重读旧版本的输出。** 从上述样本中取导出有变化的 44,851 组和仅围栏长度变化的 11 组。每组以修复前的第二阶段写入器实际生成的文本为输入，比较修复版两条解析路径，再导出、重开、导出。新增的检查曾发现 16 组不稳定，其中 14 组涉及引用内的混合换行，2 组涉及提示块中以 `0.` 开头的列表。修复后 44,862 组均能稳定重开，第二次导出完全一致。
 
@@ -1898,9 +1916,9 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 ### 长列表与完整解析器
 
-任务列表、无序列表与有序列表共用[容器扫描](../packages/muya/rust/src/blocks/containers.rs)。空项保留原始标记，嵌套列表的松紧度按空行所属层级确定。按分隔线拆开[列表往返样本](../packages/muya/test/spec/fixtures/marktext-round-trip/common/Lists.md)，17 段中可由 Rust 直接处理的从 3 段增至 14 段。整份样本仍走完整解析器。把 13 种片段分别放在万段文档的中间，Rust 能处理全文的从 4 种增至 11 种。[解析与重开](#解析异常与重开)统计的 560,591 组中，Rust 直接处理的由 121,700 组增至 123,208 组。与增加这些规则前的中间构建对照，文档树、导出和重开结果不变。
+任务列表、无序列表与有序列表共用[容器扫描](../packages/myre/rust/src/blocks/containers.rs)。空项保留原始标记，嵌套列表的松紧度按空行所属层级确定。按分隔线拆开[列表往返样本](../packages/myre/test/spec/fixtures/marktext-round-trip/common/Lists.md)，17 段中可由 Rust 直接处理的从 3 段增至 14 段。整份样本仍走完整解析器。把 13 种片段分别放在万段文档的中间，Rust 能处理全文的从 4 种增至 11 种。[解析与重开](#解析异常与重开)统计的 560,591 组中，Rust 直接处理的由 121,700 组增至 123,208 组。与增加这些规则前的中间构建对照，文档树、导出和重开结果不变。
 
-额外生成 21,870 份包含空项或嵌套列表的输入、50,400 份含相邻标记的输入，分别检查两组选项。又以固定种子枚举 320,000 个候选，复查其中 60,049 组，另对 2,792 个长输入核对嵌套和 4,096 字符缓存边界。均未发现新增差异。回归入口见[索引与原文校验](../packages/muya/test/rust/text.spec.ts)和[长文档解析](../packages/muya/src/state/__tests__/markdownToState.spec.ts)。
+额外生成 21,870 份包含空项或嵌套列表的输入、50,400 份含相邻标记的输入，分别检查两组选项。又以固定种子枚举 320,000 个候选，复查其中 60,049 组，另对 2,792 个长输入核对嵌套和 4,096 字符缓存边界。均未发现新增差异。回归入口见[索引与原文校验](../packages/myre/test/rust/text.spec.ts)和[长文档解析](../packages/myre/src/state/__tests__/markdownToState.spec.ts)。
 
 表中是 Node.js 24.24.0 进程内的解析时间中位数，单位毫秒。生成 `paragraph 0` 到 `paragraph 9999`，将第 5,001 段替换为对应片段。每种预热一次、测量十次，输入与模块开关轮换。表中对照本轮列表优化前的中间构建和最终构建，分批测量。每个样本单独核对启停模块的文档树、重开及导出。结果不含窗口启动、文件读取或绘制。
 
@@ -1923,13 +1941,13 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 - **重载日志**　[窗口初始化](../packages/desktop/src-tauri/src/desktop.rs)在刷新页面时替换原通信通道。分别对两种标题栏的正式程序强制刷新三次。六条 Tauri 回调已不存在的警告，其回调编号都对应旧通道的 `end: true` 结束通知。六次刷新后的正文、已保存状态和磁盘字节一致，未拦截警告。主动模拟恢复存储失败和渲染异常的负向用例仍会输出相应错误。
 - **标签测试的窗口归属**　在原有[标签用例](../packages/desktop/test/e2e/tabs.spec.ts)中，五个用例共用一个程序，另五个各自启动新程序。共享程序曾一直保留到全部用例结束。即使 Playwright 只有一个工作进程，前台保护连续三次在输入文字并启动第二个程序时中止了该组。对照本机锁定的 Tao 0.38.0，Windows 拒绝切到目标窗口时，窗口库可能模拟一次 Alt 键。仅凭空闲时间变化无法断定每次触发的原因。现将共用同一窗口的五项放在一起，等程序和 WebView2 退出后再运行独立用例。调整前后，Playwright 列出的 155 个文件、753 项测试的标题及预置状态一致，原有断言保留。 修改后的标签与文件重载组 16 项一次通过。
 - **图片重载**　[重载测试](../packages/desktop/test/e2e/source-mode-reload-images.spec.ts)原先只准备了引用相对路径的 Markdown，缺少对应图片，曾在两项通过的情况下记录 3 条 404。现在使用真实 PNG，进入源码模式前和回到正文后均核对宽高为 96 × 96。将同一路径的文件换成 64 × 64 的图片，重新加载后核对浏览器读到的图片原始尺寸。两项都检查通知送达和页面错误，复测未出现 404。
-- **提示块粘贴和保存**　[成品回归](../packages/desktop/test/parity/muya.ts)在 Rust 模块正常、加载失败和编辑中断后回退三种情况下粘贴 GitHub HTML，分别使用空文件与已有 LF 的文件。关闭再重新开启渲染，检查编辑器导出、未保存状态和磁盘原件。新空文件按 Windows 默认使用 CRLF，已有 LF 保留 LF。六次保存重开均逐字节核验。
-- **剪贴板补测**　[GitHub HTML 粘贴](../packages/muya/e2e/tests/typing/github-alerts.spec.ts)、[跨块复制](../packages/muya/e2e/tests/editing/copy-list-5753.spec.ts)、[表格矩形选区](../packages/muya/e2e/tests/editing/table-rect-clipboard.spec.ts)等共 34 项在隔离页面单独复测。临时测试夹具把浏览器剪贴板及系统快捷键的剪贴板操作改由内存中的 `DataTransfer` 和合成事件完成。原始断言保留，不向浏览器授予读写系统剪贴板的权限。首次复现了切换提示块渲染造成的空行差异，修复后全部通过。与直接执行的用例分别计数，不能替代真实的跨应用粘贴测试。
-- **浏览器分词**　测试宿主原先把 UMD 格式的分词库排除在 Vite 预构建之外。在隔离页面中移除 `Intl.Segmenter` 后，页面因 `createIntlSegmenterPolyfill is not a function` 无法启动。显式预构建该入口，宿主只在浏览器缺少构造函数时动态加载。[组合字符测试](../packages/muya/e2e/tests/editing/segmenter.spec.ts)覆盖普通启动和强制兼容路径，搜索、替换与撤销都保留组合附加符号和零宽连接符组成的表情。另核对英语分词和中英文混排的 UTF-16 边界，原生路径未请求兼容库。
+- **提示块粘贴和保存**　[成品回归](../packages/desktop/test/parity/myre.ts)在 Rust 模块正常、加载失败和编辑中断后回退三种情况下粘贴 GitHub HTML，分别使用空文件与已有 LF 的文件。关闭再重新开启渲染，检查编辑器导出、未保存状态和磁盘原件。新空文件按 Windows 默认使用 CRLF，已有 LF 保留 LF。六次保存重开均逐字节核验。
+- **剪贴板补测**　[GitHub HTML 粘贴](../packages/myre/e2e/tests/typing/github-alerts.spec.ts)、[跨块复制](../packages/myre/e2e/tests/editing/copy-list-5753.spec.ts)、[表格矩形选区](../packages/myre/e2e/tests/editing/table-rect-clipboard.spec.ts)等共 34 项在隔离页面单独复测。临时测试夹具把浏览器剪贴板及系统快捷键的剪贴板操作改由内存中的 `DataTransfer` 和合成事件完成。原始断言保留，不向浏览器授予读写系统剪贴板的权限。首次复现了切换提示块渲染造成的空行差异，修复后全部通过。与直接执行的用例分别计数，不能替代真实的跨应用粘贴测试。
+- **浏览器分词**　测试宿主原先把 UMD 格式的分词库排除在 Vite 预构建之外。在隔离页面中移除 `Intl.Segmenter` 后，页面因 `createIntlSegmenterPolyfill is not a function` 无法启动。显式预构建该入口，宿主只在浏览器缺少构造函数时动态加载。[组合字符测试](../packages/myre/e2e/tests/editing/segmenter.spec.ts)覆盖普通启动和强制兼容路径，搜索、替换与撤销都保留组合附加符号和零宽连接符组成的表情。另核对英语分词和中英文混排的 UTF-16 边界，原生路径未请求兼容库。
 - **无障碍检查**　使用相同的测试宿主、同一 Edge 和 axe-core 4.14.0，分别载入 `9fd0558` 的 myRE 源码及本次实现。对初始页、行内工具、斜杠菜单、链接、图片和表格逐项比较。六个状态报告的规则、严重程度和元素选择器一致，均无 `critical` 项。`serious` 项包括快速插入面板滚动区的键盘焦点、快捷键文字和图片工具的对比度。页面地标、标题层级另有 `moderate` 提示。这里是测试宿主的对照，不代表桌面程序通过无障碍认证。
-- [扩展列表对照](../packages/muya/src/state/__tests__/fancyLists.spec.ts)分别断言 myRE 与外部转换器的结果。对 `- x\n  ii. foo`，myRE 仍把第二行保留为段落续行，旧版 Pandoc 3.8.3 则读成罗马数字子列表。显式使用 `MARKTEXT_PANDOC` 校验版本和子列表结构。Windows Tauri 版内置的转换器按编辑器开关读取列表。[Electron HTML 导出](../packages/desktop/test/unit/specs/pandoc-reader.spec.ts)使用应用实际解析出的程序路径。[Word 往返](../packages/desktop/src-tauri/tests/pandoc.rs)用三组输入分别核对关闭扩展时的普通续行、关闭和开启扩展时的两项罗马数字列表。
+- [扩展列表对照](../packages/myre/src/state/__tests__/fancyLists.spec.ts)分别断言 myRE 与外部转换器的结果。对 `- x\n  ii. foo`，myRE 仍把第二行保留为段落续行，旧版 Pandoc 3.8.3 则读成罗马数字子列表。显式使用 `MARKTEXT_PANDOC` 校验版本和子列表结构。Windows Tauri 版内置的转换器按编辑器开关读取列表。[Electron HTML 导出](../packages/desktop/test/unit/specs/pandoc-reader.spec.ts)使用应用实际解析出的程序路径。[Word 往返](../packages/desktop/src-tauri/tests/pandoc.rs)用三组输入分别核对关闭扩展时的普通续行、关闭和开启扩展时的两项罗马数字列表。
 - [侧栏移动](../packages/desktop/test/unit/specs/sidebar-move.spec.ts)在 Windows 上用真实目录联接检查源、目标、祖先和随目录移动的内部链接，并核对原件与目标。另有文件链接标志的模拟用例。原生文件符号链接单独实测，只有创建首个测试链接时遇到 Windows `EPERM` 才明确跳过。该机器缺少此权限，未调整系统策略。
-- [Windows 保存路径](ARCHITECTURE.md#保存恢复与外部修改)只对合适大小的检查点尝试压缩。测试包含压缩失败、过大、截断、损坏、尾随数据、保存冲突与事件次数。[原生窗口用例](../packages/desktop/test/parity/muya.ts)校验最后一次输入、磁盘原件、恢复摘要和任务表格的四个单元格。[窗口关闭](../packages/desktop/test/e2e/session-recovery-single.spec.ts)中两份未命名草稿同时请求保存，第一份保存成功，第二份取消。检查第一份收到一次成功通知、磁盘文件及路径正确，第二份仍显示未保存且恢复正文完整。
+- [Windows 保存路径](ARCHITECTURE.md#保存恢复与外部修改)只对合适大小的检查点尝试压缩。测试包含压缩失败、过大、截断、损坏、尾随数据、保存冲突与事件次数。[原生窗口用例](../packages/desktop/test/parity/myre.ts)校验最后一次输入、磁盘原件、恢复摘要和任务表格的四个单元格。[窗口关闭](../packages/desktop/test/e2e/session-recovery-single.spec.ts)中两份未命名草稿同时请求保存，第一份保存成功，第二份取消。检查第一份收到一次成功通知、磁盘文件及路径正确，第二份仍显示未保存且恢复正文完整。
 
 ### 修复版程序与验证
 
@@ -1940,7 +1958,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 | 对象                    |       字节 | SHA-256                                                            |
 | ----------------------- | ---------: | ------------------------------------------------------------------ |
 | `mdre.exe`              | 20,708,864 | `7ba5aa9cab2f86c5ea24d746d98bb0c0dc86531de7fed27e2283d9dc85036080` |
-| 嵌入的 `muya_text.wasm` |     89,317 | `5b6947942c4326b147b9584feb912f402041491e1997f79fca492e700fceb4d6` |
+| 嵌入的 `myre_text.wasm` |     89,317 | `5b6947942c4326b147b9584feb912f402041491e1997f79fca492e700fceb4d6` |
 | x64 便携 ZIP            | 88,694,808 | `0fdd736fa7e81c38ef61ad9d6a49f81fe41803c9cbd43d06e947d2bde0e7c6b8` |
 | x64 NSIS 安装包         | 71,191,358 | `f024d32be58e81db378e58bb1eeec895e6e2a2dab7bbf286e16dc11801934b44` |
 
@@ -1954,12 +1972,12 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 | 仓库文档         | 对 54 份 Markdown 分别按默认、开启及关闭扩展复查。修复前后首遍状态和导出相同，启用与停用模块结果相同。两次导出稳定。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 静态检查         | 桌面 Vue、myRE 源码、实时行内用例和浏览器测试的类型检查通过。myRE 未发现循环依赖。myRE ESLint 通过，根目录 ESLint 0 错误、126 条警告，均在未改动的行。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 桌面单测         | 1,764 项通过、38 项跳过。含[大纲更新](../packages/desktop/test/unit/specs/editor-store-anchor.spec.ts)、[恢复宽度](../packages/desktop/test/unit/specs/window-recovery-outline.spec.ts)、[保存传输](../packages/desktop/test/unit/specs/windows-transport.spec.ts)和[实际 Pandoc 导出](../packages/desktop/test/unit/specs/pandoc-reader.spec.ts)。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 编辑器浏览器测试 | 在本机 Edge 加载本次 WebAssembly。完整运行 148 个测试文件，另从 8 个涉及系统剪贴板的文件选取不接触真实剪贴板的用例。共 754 项通过、6 项 macOS 专属用例跳过。另有 34 项在内存剪贴板下通过。按文件、行号和标题与 `--list` 核对，162 个文件中的 794 条记录无重复和遗漏。包括[搜索时隐藏标记与换行高亮](../packages/muya/e2e/tests/editing/search-replace.spec.ts)、[分词兼容](../packages/muya/e2e/tests/editing/segmenter.spec.ts)和[无障碍扫描](../packages/muya/e2e/tests/a11y/host-scan.spec.ts)。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 编辑器浏览器测试 | 在本机 Edge 加载本次 WebAssembly。完整运行 148 个测试文件，另从 8 个涉及系统剪贴板的文件选取不接触真实剪贴板的用例。共 754 项通过、6 项 macOS 专属用例跳过。另有 34 项在内存剪贴板下通过。按文件、行号和标题与 `--list` 核对，162 个文件中的 794 条记录无重复和遗漏。包括[搜索时隐藏标记与换行高亮](../packages/myre/e2e/tests/editing/search-replace.spec.ts)、[分词兼容](../packages/myre/e2e/tests/editing/segmenter.spec.ts)和[无障碍扫描](../packages/myre/e2e/tests/a11y/host-scan.spec.ts)。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Tauri 调试程序   | 从 155 个文件的 753 项桌面用例中，选取 112 个文件的 526 项。524 项通过、2 项跳过。按文件、行列和完整标题逐条比对，无重复或遗漏。[旧表格用例](../packages/desktop/test/e2e/paragraph-blocks.spec.ts)预期弹窗一打开就能按回车提交，原有跳过保留。Tab 移到确认按钮再按回车的实际路径通过。另一个跳过项为 [macOS 行内代码快捷键](../packages/desktop/test/e2e/host-keybindings.spec.ts)的专属用例。覆盖[带草稿关窗](../packages/desktop/test/e2e/issue-5596-unsaved-close.spec.ts)、[关闭途中收到输入](../packages/desktop/test/e2e/close-tabs-view-regressions.spec.ts)、[多窗口恢复](../packages/desktop/test/e2e/session-recovery-multi.spec.ts)及[标签操作](../packages/desktop/test/e2e/tabs.spec.ts)。另含[只读启动](../packages/desktop/test/e2e/cli-read-only.spec.ts)、[启动及恢复视图](../packages/desktop/test/e2e/startup-review-regressions.spec.ts)、[表格上下文菜单](../packages/desktop/test/e2e/editor-context-commands.spec.ts)与[键盘和无障碍名称](../packages/desktop/test/e2e/issue-4997-icon-button-names.spec.ts)。 |
 
 - **桌面补测**　原有 98 个文件的 461 项中，460 项通过，1 项跳过。补测 14 个文件的 65 项，64 项通过，1 项跳过。覆盖[界面语言](../packages/desktop/test/e2e/i18n-shell.spec.ts)、[段落菜单勾选](../packages/desktop/test/e2e/parity-pg1-menu-state.spec.ts)、[偏好设置与重开](../packages/desktop/test/e2e/preferences-window.spec.ts)、自定义快捷键、[文件及正文搜索](../packages/desktop/test/e2e/ripgrep-search.spec.ts)等。[PDF 导出](../packages/desktop/test/e2e/export-pdf.spec.ts)在隔离目录实际生成文件，并验证取消时没有新文件和成功事件。另核对[时序图箭头引用](../packages/desktop/test/e2e/issue-2423-sequence-arrows.spec.ts)及[导出容器不改变页面尺寸](../packages/desktop/test/e2e/issue-5541-export-render-container.spec.ts)。
 - **执行与日志**　正式计数取同一桌面参数下完整结束的组，每组一个 Playwright 工作进程。双进程试跑多次触发前台保护，未计入结果。修正测试命令中 PowerShell 对单文件数组的展开后，重新按实际清单核对。测试日志没有图片 404、Element Plus 插槽弃用或 `ResizeObserver` 循环错误。保留 3 条刷新时旧通道回调警告、9 条故意触发的恢复失败和 1 条主动抛出的渲染错误。
-- **发布程序**　解压出的便携程序分别检查正常加载、拒绝加载、编辑中模块异常三种模式，再与未接入 WebAssembly 和第一阶段的 Tauri 做公共场景对照。核对实际模块调用、表格、脚注、提示块中的有序列表、用制表符缩进的子列表及同级正文、代码高亮、选区、源码及正文切换、撤销重做、立即保存和重开。[相邻列表](../packages/desktop/test/parity/muya.ts)用同一文档核对八个列表项中的两个嵌套项、子项间空行、空项和不同序号分隔符，编辑嵌套项后检查历史、层级、位置及重开文件。新增异常输入仅在修复版运行。
+- **发布程序**　解压出的便携程序分别检查正常加载、拒绝加载、编辑中模块异常三种模式，再与未接入 WebAssembly 和第一阶段的 Tauri 做公共场景对照。核对实际模块调用、表格、脚注、提示块中的有序列表、用制表符缩进的子列表及同级正文、代码高亮、选区、源码及正文切换、撤销重做、立即保存和重开。[相邻列表](../packages/desktop/test/parity/myre.ts)用同一文档核对八个列表项中的两个嵌套项、子项间空行、空项和不同序号分隔符，编辑嵌套项后检查历史、层级、位置及重开文件。新增异常输入仅在修复版运行。
 - **隔离回归**　另用 [editing.ts](../packages/desktop/test/parity/editing.ts)、[clipboard.ts](../packages/desktop/test/parity/clipboard.ts) 和 [migration.ts](../packages/desktop/test/parity/migration.ts) 检查跨段编辑、合成输入、图片粘贴、重载、资料发现、草稿恢复与独立写入。旧资料副本未变。真实输入法候选、跨应用粘贴、安装升级与多屏环境仍需[独立验证](#已知问题与测试边界)。
 
 ### 修复版页面对照
@@ -2012,7 +2030,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 ### 修复前后同宿主测量
 
-使用 [muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 在同一 WebView2 上交替运行第二阶段与修复版各 10 轮。每轮换新资料，四种文档按表中顺序打开，每次只替换中间一个段落来构造列表续行。记录各自原始视口后，将两版测量视口固定为 1200 × 800，在 150% 桌面模拟 100%（实测像素比 `1.0000000298023224`）。真实窗口初始尺寸另用 [frames.ts](../packages/desktop/test/parity/frames.ts) 比较。每种千段样本输入 27 个字符，万段样本输入 12 个字符。两版合计打开并保存 80 份文档，逐字输入 1,560 次。正文、未保存状态和回读检查通过，同类样本的磁盘文件摘要全部相同。
+使用 [myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 在同一 WebView2 上交替运行第二阶段与修复版各 10 轮。每轮换新资料，四种文档按表中顺序打开，每次只替换中间一个段落来构造列表续行。记录各自原始视口后，将两版测量视口固定为 1200 × 800，在 150% 桌面模拟 100%（实测像素比 `1.0000000298023224`）。真实窗口初始尺寸另用 [frames.ts](../packages/desktop/test/parity/frames.ts) 比较。每种千段样本输入 27 个字符，万段样本输入 12 个字符。两版合计打开并保存 80 份文档，逐字输入 1,560 次。正文、未保存状态和回读检查通过，同类样本的磁盘文件摘要全部相同。
 
 每格为第二阶段 → 修复版，单位毫秒。插入指自动化输入调用，完整输入还包括字体就绪与两个帧回调。保存从按下 `Ctrl+S` 计至未保存标记消失。中位数在偶数样本时取中间两项平均，P95 取有序序列第 `ceil(0.95 × n)` 项。未剔除停顿。
 
@@ -2043,7 +2061,7 @@ Dracula 100% 下，复测时三张命令面板截图都只在面板外的任务�
 
 #### 万段文档插入不同列表
 
-单独运行 [`muyaBench.ts`](../packages/desktop/test/parity/muyaBench.ts) 的 `lists` 组，共 8 轮。与上表使用相同的两版程序和视口。每轮每版打开四份万段文档，替换第 5,001 段，每两轮轮换第一份文档。打开时间从发送打开命令到段落数达到预期并等待两帧。每份在首段逐字输入 12 次，再按 `Ctrl+S`。核对 64 份测试文件、768 次输入，保存字节在同类样本间相同。制表符分隔行按原有规则写成空行。
+单独运行 [`myreBench.ts`](../packages/desktop/test/parity/myreBench.ts) 的 `lists` 组，共 8 轮。与上表使用相同的两版程序和视口。每轮每版打开四份万段文档，替换第 5,001 段，每两轮轮换第一份文档。打开时间从发送打开命令到段落数达到预期并等待两帧。每份在首段逐字输入 12 次，再按 `Ctrl+S`。核对 64 份测试文件、768 次输入，保存字节在同类样本间相同。制表符分隔行按原有规则写成空行。
 
 每格为第二阶段 → 修复版，单位毫秒。打开和保存取中位数，完整输入按同类样本的所有输入合并计算 P95。缩短次数按同轮同文档配对。空项、子项分段和相邻列表可直接使用 Rust 块索引。含制表符分隔行的样本走完整解析器。
 
@@ -2193,13 +2211,13 @@ Windows x64 同机交替运行原 Electron 与修复版 Tauri，各 10 轮。原
 
 | 检查     | 本轮结果                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rust     | `muya-text` 原生 22 项、宿主 71 项通过，包含离线词典和 Pandoc 转换。格式和 Clippy 通过。发布和测试前端各包含一份相同的无外部导入模块。                                                                                                                                                                                                                                                                                                                   |
+| Rust     | `myre-text` 原生 22 项、宿主 71 项通过，包含离线词典和 Pandoc 转换。格式和 Clippy 通过。发布和测试前端各包含一份相同的无外部导入模块。                                                                                                                                                                                                                                                                                                                   |
 | myRE     | `test:rust` 2,514 项通过。启用模块和仅用 TypeScript 的两轮单测各通过 4,974 项、跳过 76 项。常规规范与往返 1,347 项、实时行内 1,011 项通过。显式启用 Pandoc 3.8.3 后，两条路径的扩展列表测试各通过 172 项，均复现嵌套 `ii.` 的既有失败。                                                                                                                                                                                                                  |
-| 静态检查 | myRE 类型、声明和循环依赖检查通过。全量 ESLint 没有错误，[format.ts](../packages/muya/src/block/base/format.ts) 原有 4 条正则警告。桌面类型和本次修改的测试脚本 ESLint 通过。                                                                                                                                                                                                                                                                            |
+| 静态检查 | myRE 类型、声明和循环依赖检查通过。全量 ESLint 没有错误，[format.ts](../packages/myre/src/block/base/format.ts) 原有 4 条正则警告。桌面类型和本次修改的测试脚本 ESLint 通过。                                                                                                                                                                                                                                                                            |
 | Edge     | 在已安装的 Edge 上运行 Chromium 项目。146 个文件通过 682 项。另在 14 个涉及系统剪贴板的文件中，选取 7 个文件内无需系统剪贴板的用例，追加通过 62 项。两组共跳过 6 项 macOS 专属用例，未运行需要系统剪贴板的用例。开发服务器使用原生 `Intl.Segmenter`，未覆盖缺失的兼容库。缺少 `@axe-core/playwright`，另用本机 `axe-core` 4.13.0 扫描 6 个界面状态。两条路径均无 `critical` 项，页面稳定后的规则、级别和元素一致，仍有颜色对比度、可滚动区域焦点等提示。 |
 | 桌面     | 单测 1,740 通过、39 跳过。两项文件系统用例因 Windows 不允许创建符号链接报 `EPERM`，与原有记录一致。Rust 调试程序运行 61 个文件，292 通过、1 跳过。跳过的是已标注 `test.skip` 的旧插表用例，另两个实际插入默认表格的用例通过。                                                                                                                                                                                                                            |
 
-- **发布程序**　[muya.ts](../packages/desktop/test/parity/muya.ts)比较第二阶段正常运行、拒绝加载、编辑中异常、尚未接入模块的 Tauri 和第一阶段 Tauri。用便携 ZIP 解压出的程序复测，五种情况下三份样本文档的正文、复选状态、表格、块位置和保存内容一致。包括修改源码后立即切回所见即所得、保存、关页和重开。第二阶段正常加载时直接解析了含续行与脚注的文档，捕获到 7 次 `fence_width` 调用。相邻脚注经编辑后按原规则补一个空行，撤销文字后仍可能显示未保存，沿用旧版结果。
+- **发布程序**　[myre.ts](../packages/desktop/test/parity/myre.ts)比较第二阶段正常运行、拒绝加载、编辑中异常、尚未接入模块的 Tauri 和第一阶段 Tauri。用便携 ZIP 解压出的程序复测，五种情况下三份样本文档的正文、复选状态、表格、块位置和保存内容一致。包括修改源码后立即切回所见即所得、保存、关页和重开。第二阶段正常加载时直接解析了含续行与脚注的文档，捕获到 7 次 `fence_width` 调用。相邻脚注经编辑后按原规则补一个空行，撤销文字后仍可能显示未保存，沿用旧版结果。
 - **便携包回归**　另运行 [editing.ts](../packages/desktop/test/parity/editing.ts)、[clipboard.ts](../packages/desktop/test/parity/clipboard.ts) 和 [migration.ts](../packages/desktop/test/parity/migration.ts)。跨段编辑、撤销重做、合成输入后立即保存、外部变更重载、跨文件图片和 HTML 粘贴通过。使用隔离的漫游、便携及旧版样本资料，验证首次发现、草稿恢复、二次启动和独立写入，旧资料字节未变。模拟合成事件及隔离剪贴板不能代替实机输入法和跨应用测试。
 
 ### 第二阶段页面对照
@@ -2230,13 +2248,13 @@ Windows x64 同机交替运行原 Electron 与修复版 Tauri，各 10 轮。原
 
 异常样本不计为通过。第一组中 5 例启用扩展列表时读取 `raw` 失败，例如 `> a. item\nb\n> c\n\nnext`。42 例在默认或关闭扩展时写入 `src` 失败，例如 `>>>\nhello\n>>>\n[^a]: A\n[^b]: B`。追加组合中 66 例均为前一种异常。两版在相同输入上均由完整解析器抛错。两类问题可分别用启用扩展列表的 `>a.\nn` 和默认配置的 `>>>\n\n>>>\n[^]:B` 复现。未修改原有错误处理或放宽测试断言。
 
-**仓库文档复核**　用 `git ls-files` 中除 `archive/` 外的 54 份 Markdown，分别加载第一、二阶段的解析器和配套模块。默认、打开扩展、关闭扩展三种配置共 162 组，文档状态及导出均一致。能直接从 Rust 索引生成完整文档的文件数分别从 48 增至 50、48 增至 50、45 增至 47。三组新增的都是两份 `Blockquotes.md` 测试样本。默认配置下[语法说明](user/MARKDOWN_SYNTAX.md)、[HTML 测试样本](../packages/desktop/test/e2e/data/xss.md)及[桌面](../packages/desktop/test/unit/data/common/Lists.md)和 [myRE](../packages/muya/test/spec/fixtures/marktext-round-trip/common/Lists.md) 的复杂列表样本仍走完整解析器。
+**仓库文档复核**　用 `git ls-files` 中除 `archive/` 外的 54 份 Markdown，分别加载第一、二阶段的解析器和配套模块。默认、打开扩展、关闭扩展三种配置共 162 组，文档状态及导出均一致。能直接从 Rust 索引生成完整文档的文件数分别从 48 增至 50、48 增至 50、45 增至 47。三组新增的都是两份 `Blockquotes.md` 测试样本。默认配置下[语法说明](user/MARKDOWN_SYNTAX.md)、[HTML 测试样本](../packages/desktop/test/e2e/data/xss.md)及[桌面](../packages/desktop/test/unit/data/common/Lists.md)和 [myRE](../packages/myre/test/spec/fixtures/marktext-round-trip/common/Lists.md) 的复杂列表样本仍走完整解析器。
 
 另以 `65369d1` 的写入器对照 6,900 份状态、4 种导出配置，共 27,600 组。启用和停用 Rust 时 Markdown 均逐字一致，原始状态未被改写。代码围栏另核对全部 65,536 个 UTF-16 单元的空白判定。生成样本仅用于差分检查，不能据此推算真实文档的命中率。
 
 ### 第二阶段同宿主测量
 
-[muyaBench.ts](../packages/desktop/test/parity/muyaBench.ts) 在同一台 Windows x64 机器的 WebView2 `159.0.4402.78` 上交替运行第一、二阶段的发布程序。主屏 144 Hz，实测视口 1,200 × 801，`devicePixelRatio` 为 1。每版每轮依次打开千段和万段普通文档，再打开将中间一个段落换成 `- 记录 📝\n  续行` 的两份文档。每轮都使用新资料。10 轮共 1,560 次逐字输入，80 份文件按样本种类分别逐字节相同。
+[myreBench.ts](../packages/desktop/test/parity/myreBench.ts) 在同一台 Windows x64 机器的 WebView2 `159.0.4402.78` 上交替运行第一、二阶段的发布程序。主屏 144 Hz，实测视口 1,200 × 801，`devicePixelRatio` 为 1。每版每轮依次打开千段和万段普通文档，再打开将中间一个段落换成 `- 记录 📝\n  续行` 的两份文档。每轮都使用新资料。10 轮共 1,560 次逐字输入，80 份文件按样本种类分别逐字节相同。
 
 下表单位为毫秒，左侧为第一阶段，右侧为第二阶段。每版每行有 10 次打开和保存，千段有 270 次输入，万段有 120 次。插入列计至自动化调用返回，完整输入还等待字体和两次帧回调。末列为完整输入超过 150 毫秒的次数。
 
@@ -2324,12 +2342,12 @@ Windows x64 同机交替运行原 Electron 与修复版 Tauri，各 10 轮。原
 
 ### 功能与页面
 
-按[构建和测试说明](../packages/desktop/src-tauri/README.md#myre-对照检查)编译实际模块，再运行 `pnpm -C packages/muya test:rust` 和 [muya.ts](../packages/desktop/test/parity/muya.ts)。单独执行常规测试只覆盖默认路径。下列套件有重叠，计数分别列出。
+按[构建和测试说明](../packages/desktop/src-tauri/README.md#myre-对照检查)编译实际模块，再运行 `pnpm -C packages/myre test:rust` 和 [myre.ts](../packages/desktop/test/parity/myre.ts)。单独执行常规测试只覆盖默认路径。下列套件有重叠，计数分别列出。
 
 | 检查                 | 结果                                                                                                                                                                                                                                               |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rust 原生            | `muya-text` 17 项和宿主 71 项通过，格式及 Clippy 检查通过                                                                                                                                                                                          |
-| 编译后的 WebAssembly | 2,507 项通过，包含 CommonMark、GFM、实时行内规则和[迁移对照用例](../packages/muya/test/rust/text.spec.ts)。未改已知失败清单                                                                                                                        |
+| Rust 原生            | `myre-text` 17 项和宿主 71 项通过，格式及 Clippy 检查通过                                                                                                                                                                                          |
+| 编译后的 WebAssembly | 2,507 项通过，包含 CommonMark、GFM、实时行内规则和[迁移对照用例](../packages/myre/test/rust/text.spec.ts)。未改已知失败清单                                                                                                                        |
 | myRE 常规套件        | 开启与关闭 WebAssembly 各通过 4,973 项，各跳过 76 项。单独指定 Pandoc 3.8.3 后，两条路径均出现已有的嵌套 `ii.` 断言差异                                                                                                                            |
 | 真实浏览器与桌面     | 已有 Edge 运行 myRE 用例，通过 682 项、跳过 5 项。Windows 测试宿主按 61 个文件去重，通过 292 项、跳过 1 项。桌面单测通过 1,740 项、跳过 39 项，两项文件符号链接遇到已有的 `EPERM`                                                                  |
 | 程序内对照           | 发布程序加载一次模块，观察到 2 次块解析命中、127 次行内命中、1 次反引号索引命中、4 次统计和 2 次独立保存标识计算。再分别模拟加载被拒、首次编辑中发生运行时异常，并运行旧程序。四组编辑结果、复选状态、表格对齐、位置和保存字节相同                 |
@@ -2401,7 +2419,7 @@ Windows x64 同机交替运行原 Electron 与修复版 Tauri，各 10 轮。原
 
 ### 变更与兼容性
 
-- [myRE 输出](../packages/muya/src/state/stateToMarkdown.ts)对无缩进文本直接保留原串，嵌套内容逐行插入前缀。[段落回归](../packages/muya/src/state/__tests__/blockSerialization.spec.ts)覆盖软换行、空段、末尾空白、分隔线、中文、表情和引用内的 Setext 标题。
+- [myRE 输出](../packages/myre/src/state/stateToMarkdown.ts)对无缩进文本直接保留原串，嵌套内容逐行插入前缀。[段落回归](../packages/myre/src/state/__tests__/blockSerialization.spec.ts)覆盖软换行、空段、末尾空白、分隔线、中文、表情和引用内的 Setext 标题。
 - [草稿写入](../packages/desktop/src-tauri/src/documents.rs)借用正文，直接序列化到预留容量的字节缓冲区。`draft_and_tombstone_bytes_match_version_one` 用旧格式逐字节核对未命名草稿、磁盘文件、空文档和丢弃记录，再从磁盘读取校验。检查点摘要算法和原子替换流程沿用原实现。
 - Rust 离线测试 70 项、myRE 定向单测 310 项、规范与往返 1,347 项、实时行内 1,011 项通过。Rust 格式及 Clippy、myRE 类型检查和改动文件 ESLint 通过。此处是定向复核，未重新执行全部桌面和 myRE 单测，见[已知问题](#已知问题与测试边界)。
 - Edge 无窗口模式下，16 个 myRE 浏览器测试文件共 77 项通过。Rust 调试程序的 35 项桌面测试通过，包括[混合块保存](../packages/desktop/test/e2e/all-blocks-roundtrip.spec.ts)、[源码切换](../packages/desktop/test/e2e/source-mode-flush.spec.ts)、[撤销与已保存状态](../packages/desktop/test/e2e/parity-source-undo-saved.spec.ts)、[会话恢复](../packages/desktop/test/e2e/session-recovery-single.spec.ts)和[离线帮助](../packages/desktop/test/e2e/command-palette.spec.ts)。重载用例出现一次 Tauri 回调找不到的警告，文档恢复断言通过。
@@ -2478,10 +2496,10 @@ Windows x64 同机交替运行原 Electron 与修复版 Tauri，各 10 轮。原
 
 测试通过表示结果符合已审核的预期。上面的 1,347 项包括比较器、往返样本和预期失败断言。
 
-- [静态 HTML 解析](../packages/muya/test/spec/conformance.md)中，CommonMark 通过 593/652，GFM 通过 600/672。
-- [实时行内解析](../packages/muya/test/inline-spec/README.md)单独统计。当前基线的 722 个示例中，690 个匹配，6 个为扩展差异，9 个为版本差异，17 个尚未覆盖。
+- [静态 HTML 解析](../packages/myre/test/spec/conformance.md)中，CommonMark 通过 593/652，GFM 通过 600/672。
+- [实时行内解析](../packages/myre/test/inline-spec/README.md)单独统计。当前基线的 722 个示例中，690 个匹配，6 个为扩展差异，9 个为版本差异，17 个尚未覆盖。
 
-修改行内逻辑时运行 `pnpm -C packages/muya test:inline-spec`，按示例编号核对差异报告。修复后若出现意外通过，先核对样例，再更新对应基线及统计。
+修改行内逻辑时运行 `pnpm -C packages/myre test:inline-spec`，按示例编号核对差异报告。修复后若出现意外通过，先核对样例，再更新对应基线及统计。
 
 ## 已知问题与测试边界
 

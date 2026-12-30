@@ -1,11 +1,11 @@
-// Exercise both sides of Muya's DataTransfer pipeline without reading or
+// Exercise both sides of MyRE's DataTransfer pipeline without reading or
 // replacing the desktop clipboard. Only the system clipboard calls are doubles.
 // tsx test/parity/clipboard.ts <outside repo> <extracted mdre.exe>
 import { strict as assert } from 'node:assert'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { Page } from 'playwright'
-import type { Muya } from '@muyajs/core'
+import type { MyRE } from '@myre/core'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { launchWindows, markWindowsProfile } from './webview'
@@ -207,18 +207,18 @@ const checkImageSelections = async(page: Page, dir: string, raw: string) => {
       expected = raw + '\n\n' + raw + '\n'
     } else if (cross) {
       const selection = await page.evaluate(anchor => {
-        type Content = HTMLElement & { __MUYA_BLOCK__: NonNullable<Muya['editor']['activeContentBlock']> }
-        const start = document.querySelector<Content>(anchor === 'code' ? '.mu-codeblock-content' : '.mu-language-input')?.__MUYA_BLOCK__
-        const end = [...document.querySelectorAll<Content>('.mu-paragraph-content')].find(el => el.textContent === 'after')?.__MUYA_BLOCK__
+        type Content = HTMLElement & { __MYRE_BLOCK__: NonNullable<MyRE['editor']['activeContentBlock']> }
+        const start = document.querySelector<Content>(anchor === 'code' ? '.mu-codeblock-content' : '.mu-language-input')?.__MYRE_BLOCK__
+        const end = [...document.querySelectorAll<Content>('.mu-paragraph-content')].find(el => el.textContent === 'after')?.__MYRE_BLOCK__
         if (!start?.parent || !end) throw new Error('Missing selection endpoints')
-        const muya = start.muya
-        muya.domNode.focus()
-        const applied = muya.setSelection({
+        const myRE = start.myRE
+        myRE.domNode.focus()
+        const applied = myRE.setSelection({
           kind: 'text',
           anchor: { path: anchor === 'language' ? [...start.parent.path, 'meta', 'lang'] : start.path, offset: 2 },
           focus: { path: end.path, offset: 2 }
-        } as Parameters<Muya['setSelection']>[0])
-        const state = muya.editor.selection.getTextSelection()
+        } as Parameters<MyRE['setSelection']>[0])
+        const state = myRE.editor.selection.getTextSelection()
         return { applied, same: state?.isSelectionInSameBlock, start: state?.anchor.block.blockName, cursor: start.getCursor() }
       }, kind)
       assert.deepEqual(selection, { applied: true, same: false, start: kind === 'code' ? 'codeblock.content' : 'language-input', cursor: null })
@@ -230,16 +230,16 @@ const checkImageSelections = async(page: Page, dir: string, raw: string) => {
     }
     if (kind === 'plain') {
       await page.evaluate(async text => {
-        const code = document.querySelector('.mu-codeblock-content') as HTMLElement & { __MUYA_BLOCK__: { muya: Muya } }
-        const { muya } = code.__MUYA_BLOCK__
+        const code = document.querySelector('.mu-codeblock-content') as HTMLElement & { __MYRE_BLOCK__: { myRE: MyRE } }
+        const { myRE } = code.__MYRE_BLOCK__
         const { read } = { async read() { return text } }
-        const previous = muya.options.clipboardText
-        muya.setOptions({ clipboardText: read })
+        const previous = myRE.options.clipboardText
+        myRE.setOptions({ clipboardText: read })
         try {
-          if (muya.options.clipboardText !== read) throw new Error('Plain text reader was not isolated')
-          await muya.pasteAsPlainText()
+          if (myRE.options.clipboardText !== read) throw new Error('Plain text reader was not isolated')
+          await myRE.pasteAsPlainText()
         } finally {
-          muya.setOptions({ clipboardText: previous })
+          myRE.setOptions({ clipboardText: previous })
         }
       }, payload.text)
     } else {
@@ -324,9 +324,9 @@ const run = async() => {
       Object.assign(clipboard, substitute)
       // The code block captures its writer at mount time.
       const content = document.querySelector('.editor-component .mu-content') as HTMLElement & {
-        __MUYA_BLOCK__: { muya: { options: { clipboardWriteText?: (text: string) => Promise<boolean> } } }
+        __MYRE_BLOCK__: { myRE: { options: { clipboardWriteText?: (text: string) => Promise<boolean> } } }
       }
-      const options = content.__MUYA_BLOCK__.muya.options
+      const options = content.__MYRE_BLOCK__.myRE.options
       options.clipboardWriteText = substitute.writeText
       if (options.clipboardWriteText !== substitute.writeText ||
         Object.entries(substitute).some(([key, value]) => Reflect.get(window.electron.clipboard, key) !== value)) {

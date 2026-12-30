@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import { launchWithMarkdown, focusEditor } from './helpers'
 
-// Validates that @muyajs/core renders a plantuml code block to a plantuml.com
+// Validates that @myre/core renders a plantuml code block to a plantuml.com
 // img. The new engine encodes the diagram via `plantuml-encoder` and builds a
 // `https://www.plantuml.com/plantuml/svg/<encoded>` URL (no `~1` deflate
 // prefix, unlike the legacy pako path).
@@ -26,7 +26,7 @@ test.describe('PlantUML render via plantuml-encoder', () => {
   })
 
   test('plantuml block renders an img with the default plantuml.com src', async() => {
-    // Muya renders code-block diagrams lazily; wait for the img to appear.
+    // MyRE renders code-block diagrams lazily; wait for the img to appear.
     const img = page.locator('img[src*="plantuml.com/plantuml"]').first()
     await expect(img).toHaveCount(1, { timeout: 10000 })
     const src = await img.getAttribute('src')

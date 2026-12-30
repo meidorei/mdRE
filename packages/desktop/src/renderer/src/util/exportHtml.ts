@@ -1,6 +1,6 @@
-// Desktop-side styled-HTML export wrapper for the @muyajs/core engine.
+// Desktop-side styled-HTML export wrapper for the @myre/core engine.
 //
-// The new engine (`@muyajs/core`) exposes `MarkdownToHtml(md, muya).generate()`
+// The new engine (`@myre/core`) exposes `MarkdownToHtml(md, myRE).generate()`
 // which produces a full standalone HTML document (markdown rendered, diagrams
 // rasterised, github-markdown-css + katex + prism linked, plus the engine
 // export stylesheet). It has NO equivalent of the legacy muyajs
@@ -9,8 +9,8 @@
 // / print. This helper reproduces that desktop-specific behaviour on top of the
 // engine output so the export result stays equivalent to the legacy engine.
 
-import type { Muya } from '@muyajs/core'
-import { MarkdownToHtml } from '@muyajs/core'
+import type { MyRE } from '@myre/core'
+import { MarkdownToHtml } from '@myre/core'
 import { sanitize, EXPORT_DOMPURIFY_CONFIG } from './dompurify'
 import { resolveLocalLinkHref } from './resolveLinkHref'
 import { getHtmlToc, type HtmlTocOptions } from './pdf'
@@ -159,7 +159,7 @@ export const injectHtmlToc = (article: string, toc: string): string => {
  * article in the page-container table for paged PDF / print export.
  */
 export const exportStyledHTML = async(
-  muya: Muya,
+  myRE: MyRE,
   markdown: string,
   options: ExportStyledHtmlOptions = {}
 ): Promise<string> => {
@@ -173,7 +173,7 @@ export const exportStyledHTML = async(
 
   // Render the engine's full HTML document. We re-extract its <article> body so
   // we can inject the TOC / header-footer, then re-emit the document shell.
-  const { html: fullDoc, headings } = await new MarkdownToHtml(markdown, muya).generateWithHeadings({
+  const { html: fullDoc, headings } = await new MarkdownToHtml(markdown, myRE).generateWithHeadings({
     title,
     extraCSS: extraCss,
     dir

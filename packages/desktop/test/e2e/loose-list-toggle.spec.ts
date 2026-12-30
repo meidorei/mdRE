@@ -12,7 +12,7 @@ import {
 // Item 41 — desktop e2e half of the loose/tight list-item toggle.
 //
 // The toggle ACTION (`updateParagraph('loose-list-item')`) is unit-covered in
-// packages/muya/src/__tests__/updateParagraph.spec.ts, and the menu CHECKMARK
+// packages/myre/src/__tests__/updateParagraph.spec.ts, and the menu CHECKMARK
 // reflection for an already-loose list is e2e-covered in
 // parity-pg1-menu-state.spec.ts (line 99). What was NOT covered is the
 // end-to-end "menu click flips the source blank-lines" path: a user with the
@@ -49,7 +49,7 @@ test.describe('Loose/tight list-item toggle', () => {
   // placed inside a list item (neither a synthetic click nor the keyup-based
   // placeCaretInEditor settles it), so the toggle no-ops and the source never
   // gains/loses the blank line. Passes on a headed display. The toggle ACTION
-  // itself is unit-covered in packages/muya/src/__tests__/updateParagraph.spec.ts
+  // itself is unit-covered in packages/myre/src/__tests__/updateParagraph.spec.ts
   // ('toggles loose/tight on the current list').
   test.fixme(!process.env.MDRE_E2E_WINDOWS_PATH, 'The original headless driver cannot establish the active item')
   test('menu click toggles a tight list loose (blank line) and back to tight', async() => {

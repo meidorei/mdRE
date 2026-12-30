@@ -433,7 +433,7 @@ fn quit_requires_current_permissions_for_every_dirty_version() {
 }
 
 #[test]
-fn muya_counts_follow_live_text_on_open_and_reinitialization() {
+fn myre_counts_follow_live_text_on_open_and_reinitialization() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("counts.md");
     fs::write(&path, "a文b 📝\n\nc").unwrap();

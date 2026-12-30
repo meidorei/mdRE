@@ -1,0 +1,16 @@
+{
+    "name": "myre-examples",
+    "version": "0.0.1",
+    "private": true,
+    "description": "myRE editor demo in TypeScript",
+    "author": "jocs <ransixi@gmail.com>",
+    "license": "MIT",
+    "keywords": [],
+    "scripts": {
+        "dev:demo": "vite"
+    },
+    "dependencies": {
+        "@myre/core": "workspace:*",
+        "intl-segmenter-polyfill": "^0.4.4"
+    }
+}

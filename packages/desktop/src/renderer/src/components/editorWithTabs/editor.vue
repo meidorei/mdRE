@@ -86,7 +86,7 @@ import {
 } from 'vue'
 import log from 'electron-log'
 import {
-  Muya,
+  MyRE,
   CodeBlockLanguageSelector,
   EmojiSelector,
   FootnoteTool,
@@ -105,19 +105,19 @@ import {
   TableDragBar,
   TableRowColumMenu,
   analyzeText,
-  wordCount as muyaWordCount,
+  wordCount as myREWordCount,
   type TSelectionState,
   type ISelectionChangePayload,
   SelectionType,
   type IPreviewDiagramPayload,
-  type IMuyaOptions,
+  type IMyREOptions,
   type IReplaceOption,
   type ISearchOption,
   type ISerializedHistory,
   type IHeadingFoldState
-} from '@muyajs/core'
-import { getMuyaLocale } from '@/util/muyaLocale'
-import { createMuyaShortcutResolvers } from '@/util/muyaShortcuts'
+} from '@myre/core'
+import { getMyRELocale } from '@/util/myreLocale'
+import { createMyREShortcutResolvers } from '@/util/myreShortcuts'
 import { useCommandCenterStore } from '@/store/commandCenter'
 import { exportStyledHTML, type HeaderFooterPart } from '@/util/exportHtml'
 import { applyCursor, isIndexCursor } from '@/util/cursor'
@@ -159,7 +159,7 @@ import { SyntheticHistory, type IFileHistoryLike } from './syntheticHistory'
 import { observeScrollLayer } from './scrollLayer'
 
 // Import the engine entrypoint for its editor styles.
-import '@muyajs/core'
+import '@myre/core'
 import '@/assets/themes/codemirror/one-dark.css'
 import { type InputNumberInstance } from 'element-plus'
 
@@ -256,8 +256,8 @@ const readingSelectionChanged = () => {
 
 
 // Preferences loaded from disk allow arbitrary strings; the engine accepts two themes.
-const toSequenceTheme = (value: string): IMuyaOptions['sequenceTheme'] =>
-  value as IMuyaOptions['sequenceTheme']
+const toSequenceTheme = (value: string): IMyREOptions['sequenceTheme'] =>
+  value as IMyREOptions['sequenceTheme']
 
 const defaultFontFamily = DEFAULT_EDITOR_FONT_FAMILY
 const resolveEditorFont = (family: string): string =>
@@ -266,8 +266,8 @@ const resolveCodeFont = (family: string): string =>
   family ? `${family}, ${DEFAULT_CODE_FONT_FAMILY}` : DEFAULT_CODE_FONT_FAMILY
 const selectionChange = ref<ISelectionChangePayload | null>(null)
 // `shallowRef`: the engine instance is `markRaw`d anyway, and a deep ref
-// would map `Muya` through `UnwrapRef` and lose the class's own type.
-const editor = shallowRef<Muya | null>(null)
+// would map `MyRE` through `UnwrapRef` and lose the class's own type.
+const editor = shallowRef<MyRE | null>(null)
 watch(() => commandCenterStore.activeKeybindings, () => {
   editor.value?.refreshShortcutHints()
 })
@@ -301,12 +301,12 @@ const importedMarkdown = new WeakMap<object, {
   serialized: string
   policy: number
 }>()
-const rememberImportedMarkdown = (muya: Muya, id: string, serialized: string, previous?: string): void => {
+const rememberImportedMarkdown = (myRE: MyRE, id: string, serialized: string, previous?: string): void => {
   const file = currentFile.value
   if (file?.id !== id) return
   const markdown = previous ?? file.markdown
   const policy = file.trimTrailingNewline
-  const position = muya.getHistoryPosition()
+  const position = myRE.getHistoryPosition()
   if (markdown === adjustTrailingNewlines(serialized, policy)) {
     importedMarkdown.delete(position)
   } else {
@@ -314,7 +314,7 @@ const rememberImportedMarkdown = (muya: Muya, id: string, serialized: string, pr
   }
 }
 
-// Muya owns the live tab's history. Only take a deep snapshot before
+// MyRE owns the live tab's history. Only take a deep snapshot before
 // setContent clears it. A single source-mode edit can put the entire
 // document in an undo entry, which must not be cloned on every keypress.
 const captureOutgoingHistory = (): void => {
@@ -437,7 +437,7 @@ const setSelectionWordCountFromText = (selectedText: string) => {
   const hasSelection = selectedText.trim().length > 0
   if (!hasSelection && editorStore.selectionWordCount == null) return
 
-  editorStore.SET_SELECTION_WORD_COUNT(hasSelection ? muyaWordCount(selectedText) : null)
+  editorStore.SET_SELECTION_WORD_COUNT(hasSelection ? myREWordCount(selectedText) : null)
 }
 
 // Watch tab IDs to prune history maps only when tabs are added or closed.
@@ -566,11 +566,11 @@ watch(frontmatterType, (value, oldValue) => {
 
 // `setOptions(..., true)` re-renders headings in place without emitting
 // `json-change`, so nothing else refreshes the outline after a toggle.
-const applyOutlineAffectingOption = (options: Partial<IMuyaOptions>): void => {
-  const muya = editor.value
-  if (!muya) return
-  muya.setOptions(options, true)
-  editorStore.REFRESH_TOC(muya.getTOC())
+const applyOutlineAffectingOption = (options: Partial<IMyREOptions>): void => {
+  const myRE = editor.value
+  if (!myRE) return
+  myRE.setOptions(options, true)
+  editorStore.REFRESH_TOC(myRE.getTOC())
 }
 
 watch(cjkEmphasis, (value, oldValue) => {
@@ -702,7 +702,7 @@ watch(autoCheck, (value, oldValue) => {
 watch(codeFontSize, (value, oldValue) => {
   if (value !== oldValue && editor.value) {
     editor.value.setOptions({ codeFontSize: value })
-    // Source-mode CodeMirror is a separate surface muya doesn't own.
+    // Source-mode CodeMirror is a separate surface myRE doesn't own.
     addCommonStyle({
       codeFontSize: value,
       codeFontFamily: codeFontFamily.value,
@@ -720,7 +720,7 @@ watch(codeBlockLineNumbers, (value, oldValue) => {
 watch(codeFontFamily, (value, oldValue) => {
   if (value !== oldValue && editor.value) {
     editor.value.setOptions({ codeFontFamily: resolveCodeFont(value) })
-    // Source-mode CodeMirror is a separate surface muya doesn't own.
+    // Source-mode CodeMirror is a separate surface myRE doesn't own.
     addCommonStyle({
       codeFontSize: codeFontSize.value,
       codeFontFamily: value,
@@ -797,7 +797,7 @@ watch(
         editor.value.flush()
         // Save a source-markdown cursor before the source view mounts and moves focus.
         if (currentFile.value) {
-          currentFile.value.muyaIndexCursor = editor.value.getCursorOffset() ?? null
+          currentFile.value.sourceIndexCursor = editor.value.getCursorOffset() ?? null
         }
         // Capture the block-key caret too (same fresh selection getCursorOffset
         // reads) so the post-handoff undo can restore it — see
@@ -962,7 +962,7 @@ const imageAction = async (
 // desktop's `imageAction(image, id, alt)`. The engine handles a single inline
 // image edit (no `id` round-trip / source-mode bus event), so we pass `null`
 // for `id`.
-const muyaImageAction = (state: { src: string; alt?: string; title?: string }): Promise<string> => {
+const myREImageAction = (state: { src: string; alt?: string; title?: string }): Promise<string> => {
   const id = currentFile.value?.id
   const result = imageAction(state.src, null, state.alt ?? '')
   // Don't tie a mode change to a remote uploader, which may require user input.
@@ -1085,8 +1085,8 @@ const insertImage = (src: unknown) => {
   }
 }
 
-// muya's search/replace/find return the live Search instance (circular:
-// Search -> muya -> ... -> ScrollPage) and each match carries a live `block`
+// myRE's search/replace/find return the live Search instance (circular:
+// Search -> myRE -> ... -> ScrollPage) and each match carries a live `block`
 // reference. The store deep-clones (JSON.stringify) its payload, so extract
 // only the plain { index, matches, value } the search UI needs.
 const toSearchMatches = (result: unknown) => {
@@ -1115,42 +1115,42 @@ const updateSearchSelection = (operation: () => unknown): void => {
 
 const handleSearch = (payload: unknown) => {
   if (!editor.value) return
-  const muya = editor.value
+  const myRE = editor.value
   const { value, opt } = payload as { value: string; opt?: ISearchOption }
-  updateSearchSelection(() => muya.search(value, opt))
+  updateSearchSelection(() => myRE.search(value, opt))
   if (opt?.selectHighlight) scrollToSearchResult()
 }
 
 const handleSearchVisibility = (visible: unknown) => {
   if (!editor.value) return
-  const muya = editor.value
-  updateSearchSelection(() => muya.setSearchVisible(visible === true))
+  const myRE = editor.value
+  updateSearchSelection(() => myRE.setSearchVisible(visible === true))
   if (visible === false && document.activeElement?.closest('.search-bar')) {
     editor.value.domNode.focus({ preventScroll: true })
   }
 }
 
 const focusSearchEditor = () => {
-  const muya = editor.value
-  if (!muya) return
-  const selection = muya.getSelectionState()
-  muya.domNode.focus({ preventScroll: true })
-  if (selection) muya.setSelection(selection)
+  const myRE = editor.value
+  if (!myRE) return
+  const selection = myRE.getSelectionState()
+  myRE.domNode.focus({ preventScroll: true })
+  if (selection) myRE.setSelection(selection)
 }
 
 const handReplace = (payload: unknown) => {
   if (!editor.value) return
-  const muya = editor.value
+  const myRE = editor.value
   const { value, opt } = payload as { value: string; opt?: IReplaceOption }
-  updateSearchSelection(() => muya.replace(value, { ...opt, fromSelection: true }))
+  updateSearchSelection(() => myRE.replace(value, { ...opt, fromSelection: true }))
   nextTick(scrollToSearchResult)
 }
 
 const handleFindAction = (action: unknown) => {
   if (!editor.value) return
-  const muya = editor.value
-  updateSearchSelection(() => muya.find(action as 'previous' | 'next'))
-  if (muya.editor.searchModule.matches.length) nextTick(scrollToSearchResult)
+  const myRE = editor.value
+  updateSearchSelection(() => myRE.find(action as 'previous' | 'next'))
+  if (myRE.editor.searchModule.matches.length) nextTick(scrollToSearchResult)
 }
 
 const handleUploadedImage = (url: unknown, deletionUrl?: unknown) => {
@@ -1175,7 +1175,7 @@ const getCursorY = (): number | null => {
         : range.startContainer.parentElement
     rects = parent ? parent.getClientRects() : rects
   }
-  // Match Muya's caret geometry at soft wraps (#3510).
+  // Match MyRE's caret geometry at soft wraps (#3510).
   return rects.length ? rects[range.collapsed ? rects.length - 1 : 0].y : null
 }
 
@@ -1326,8 +1326,8 @@ const handleExport = async (options: unknown) => {
     throw new Error(`Invalid type to export: "${type}".`)
   }
 
-  const muya = editor.value
-  if (!muya) return
+  const myRE = editor.value
+  if (!myRE) return
 
   editorStore.flushActiveEditor()
   const extraCss = await getCssForOptions(opts as unknown as PdfCssOptions)
@@ -1336,14 +1336,14 @@ const handleExport = async (options: unknown) => {
     tocIncludeTopHeading: opts.tocIncludeTopHeading
   }
   // The hidden WYSIWYG engine keeps its pre-source-mode document until the handoff.
-  const markdown = sourceCode.value ? (editorStore.currentFile?.markdown ?? '') : muya.getMarkdown()
+  const markdown = sourceCode.value ? (editorStore.currentFile?.markdown ?? '') : myRE.getMarkdown()
   const header = (opts.header ?? null) as HeaderFooterPart | null
   const footer = (opts.footer ?? null) as HeaderFooterPart | null
 
   switch (type) {
     case 'styledHtml': {
       try {
-        const content = await exportStyledHTML(muya, markdown, {
+        const content = await exportStyledHTML(myRE, markdown, {
           title: htmlTitle || '',
           printOptimization: false,
           extraCss,
@@ -1373,7 +1373,7 @@ const handleExport = async (options: unknown) => {
           isLandscape
         }
 
-        const html = await exportStyledHTML(muya, markdown, {
+        const html = await exportStyledHTML(myRE, markdown, {
           title: '',
           printOptimization: true,
           extraCss,
@@ -1399,7 +1399,7 @@ const handleExport = async (options: unknown) => {
     case 'print': {
       // NOTE: Print doesn't support page size or orientation.
       try {
-        const html = await exportStyledHTML(muya, markdown, {
+        const html = await exportStyledHTML(myRE, markdown, {
           title: '',
           printOptimization: true,
           extraCss,
@@ -1430,7 +1430,7 @@ const handlePrintServiceClearup = () => {
 }
 
 // Push the current selection to the application-menu / toolbar state. Called on
-// every muya selection-change, and again right after a paragraph action: a no-op
+// every myRE selection-change, and again right after a paragraph action: a no-op
 // action (e.g. "Paragraph" inside a list/quote) fires no selection-change, so the
 // clicked checkbox menu item's auto-toggled OS checkmark would otherwise linger.
 const pushSelectionMenuState = (changes: ISelectionChangePayload) => {
@@ -1524,14 +1524,14 @@ const setMarkdownToEditor = (payload: unknown) => {
     if (id) engineHistoryByTab.delete(id)
     // `setContent` resets the document and clears the undo history; only set a
     // cursor afterwards (a freshly-opened file has no history to restore).
-    const muya = editor.value
-    rebuildDocument(() => muya.setContent(newMarkdown ?? ''))
+    const myRE = editor.value
+    rebuildDocument(() => myRE.setContent(newMarkdown ?? ''))
     renderedDocumentId = id ?? currentFile.value?.id ?? null
     renderedMarkdown = newMarkdown ?? ''
     // Seed baseline ID 0 from engine serialization so undoing the first edit marks the tab clean.
     if (id) {
-      const baseline = muya.getMarkdown()
-      rememberImportedMarkdown(muya, id, baseline)
+      const baseline = myRE.getMarkdown()
+      rememberImportedMarkdown(myRE, id, baseline)
       resetSyntheticHistory(id, baseline)
     }
     if (newCursor) {
@@ -1560,7 +1560,7 @@ interface FileChangePayload {
   renderCursor?: boolean
   history?: unknown
   scrollTop?: number
-  muyaIndexCursor?: unknown
+  sourceIndexCursor?: unknown
   blocks?: unknown
   isReload?: boolean
 }
@@ -1571,7 +1571,7 @@ const handleFileChange = (payload: unknown) => {
     id,
     markdown: newMarkdown,
     cursor: newCursor,
-    muyaIndexCursor,
+    sourceIndexCursor,
     history: payloadHistory,
     scrollTop,
     isReload,
@@ -1582,7 +1582,7 @@ const handleFileChange = (payload: unknown) => {
   if (!container) return
 
   if (typeof newMarkdown === 'string') {
-    const muya = editor.value
+    const myRE = editor.value
     const file = currentFile.value
     const recordEquivalent = !!file && id === renderedDocumentId && file.id === id && file.markdown !== renderedMarkdown
     captureHeadingFolds()
@@ -1602,17 +1602,17 @@ const handleFileChange = (payload: unknown) => {
     // (see sourceCode.vue ~L368). Every tab-switch / file-reload emitter in
     // editor.ts carries both `cursor` and `history` alongside, so requiring
     // those absent reliably isolates the WYSIWYG<-source handoff from a tab
-    // activation that merely replays a tab's persisted `muyaIndexCursor`.
+    // activation that merely replays a tab's persisted `sourceIndexCursor`.
     const isSourceModeHandoff =
       reason === 'source-handoff' ||
-      (isIndexCursor(muyaIndexCursor) && !newCursor && payloadHistory == null)
+      (isIndexCursor(sourceIndexCursor) && !newCursor && payloadHistory == null)
 
     if (isSourceModeHandoff) {
       // Record source edits as one undo boundary; remap the caret even when content is unchanged.
       loadingContent = true
       try {
-        rebuildDocument(() => muya.replaceContent(newMarkdown, preSourceModeSelection, { recordEquivalent }))
-        if (id) rememberImportedMarkdown(muya, id, muya.getMarkdown())
+        rebuildDocument(() => myRE.replaceContent(newMarkdown, preSourceModeSelection, { recordEquivalent }))
+        if (id) rememberImportedMarkdown(myRE, id, myRE.getMarkdown())
         if (id && currentFile.value?.id === id)
           currentFile.value.history = makeSyntheticHistory(id, newMarkdown)
       } finally {
@@ -1622,19 +1622,19 @@ const handleFileChange = (payload: unknown) => {
       editorStore.UPDATE_TOC(editor.value.getTOC())
       // Map the CodeMirror `{ line, ch }` cursor onto a block-key cursor so the
       // WYSIWYG caret lands where the source-mode cursor was (PG2).
-      if (isIndexCursor(muyaIndexCursor)) editor.value.setCursorByOffset(muyaIndexCursor)
+      if (isIndexCursor(sourceIndexCursor)) editor.value.setCursorByOffset(sourceIndexCursor)
     } else if (isReload) {
       // Keep external disk reloads undoable, restoring the pre-reload document on the first undo.
       if (id) {
         // The tab already has the newly detected newline policy. The same
         // blocks can now serialize differently even for ordinary text.
-        if (recordEquivalent) rememberImportedMarkdown(muya, id, muya.getMarkdown(), renderedMarkdown)
+        if (recordEquivalent) rememberImportedMarkdown(myRE, id, myRE.getMarkdown(), renderedMarkdown)
         resetSyntheticHistory(id, newMarkdown)
       }
       loadingContent = true
       try {
-        rebuildDocument(() => muya.replaceContent(newMarkdown, undefined, { recordEquivalent }))
-        if (id) rememberImportedMarkdown(muya, id, muya.getMarkdown())
+        rebuildDocument(() => myRE.replaceContent(newMarkdown, undefined, { recordEquivalent }))
+        if (id) rememberImportedMarkdown(myRE, id, myRE.getMarkdown())
       } finally {
         loadingContent = false
       }
@@ -1645,16 +1645,16 @@ const handleFileChange = (payload: unknown) => {
     } else {
       // Restore the incoming history after replacing the document.
       captureOutgoingHistory()
-      rebuildDocument(() => muya.setContent(newMarkdown))
+      rebuildDocument(() => myRE.setContent(newMarkdown))
       // Tab switch swaps content without firing `json-change`, so re-seed the
       // TOC (otherwise returning to an open tab keeps the other tab's TOC).
       editorStore.UPDATE_TOC(editor.value.getTOC())
       if (newCursor) {
         applyCursor(editor.value, newCursor)
-      } else if (isIndexCursor(muyaIndexCursor)) {
+      } else if (isIndexCursor(sourceIndexCursor)) {
         // Source-mode handoff for a tab the engine has no history for (e.g.
         // first interaction after load): fall back to a caret-only remap.
-        editor.value.setCursorByOffset(muyaIndexCursor)
+        editor.value.setCursorByOffset(sourceIndexCursor)
       }
       const savedEngineHistory = id ? engineHistoryByTab.get(id) : undefined
       if (id && savedEngineHistory) {
@@ -1666,7 +1666,7 @@ const handleFileChange = (payload: unknown) => {
         const savedFolds = headingFoldsByTab.get(id)
         if (savedFolds || !savedEngineHistory || !syntheticHistoryByTab.has(id)) {
           const baseline = editor.value.getMarkdown()
-          rememberImportedMarkdown(muya, id, baseline)
+          rememberImportedMarkdown(myRE, id, baseline)
           getSyntheticHistory(id, baseline)
           // Paths are valid only for the captured document, including after source edits or disk reloads.
           if (savedFolds?.markdown === baseline) editor.value.setHeadingFoldState(savedFolds.folds)
@@ -1695,7 +1695,7 @@ const handleFileChange = (payload: unknown) => {
 }
 
 const handleInsertParagraph = (location: unknown) => {
-  editor.value && editor.value.insertParagraph(location as Parameters<Muya['insertParagraph']>[0])
+  editor.value && editor.value.insertParagraph(location as Parameters<MyRE['insertParagraph']>[0])
 }
 
 const blurEditor = () => {
@@ -1768,7 +1768,7 @@ const handleResetPaddingBottom = () => {
 const handleLanguageChanged = (newLocale?: unknown) => {
   if (editor.value) {
     const locale = typeof newLocale === 'string' ? newLocale : language.value
-    editor.value.locale(getMuyaLocale(locale))
+    editor.value.locale(getMyRELocale(locale))
     editorStore.REFRESH_TOC(editor.value.getTOC())
   }
 }
@@ -1779,43 +1779,43 @@ onMounted(() => {
   const ele = editorRef.value
   if (!ele) return
 
-  Muya.use(TableChessboard)
-  const shortcuts = createMuyaShortcutResolvers(commandCenterStore.getAccelerator, isMac)
-  Muya.use(ParagraphQuickInsertMenu, {
+  MyRE.use(TableChessboard)
+  const shortcuts = createMyREShortcutResolvers(commandCenterStore.getAccelerator, isMac)
+  MyRE.use(ParagraphQuickInsertMenu, {
     keyboardShortcuts: false,
     getShortcut: shortcuts.paragraph
   })
-  Muya.use(CodeBlockLanguageSelector)
-  Muya.use(EmojiSelector)
-  Muya.use(ImagePathPicker)
-  Muya.use(ImageEditTool, {
-    imageAction: muyaImageAction,
+  MyRE.use(CodeBlockLanguageSelector)
+  MyRE.use(EmojiSelector)
+  MyRE.use(ImagePathPicker)
+  MyRE.use(ImageEditTool, {
+    imageAction: myREImageAction,
     imagePathPicker,
     imagePathAutoComplete
   })
-  Muya.use(ImageResizeBar)
-  Muya.use(ImageToolBar)
-  Muya.use(InlineFormatToolbar, {
+  MyRE.use(ImageResizeBar)
+  MyRE.use(ImageToolBar)
+  MyRE.use(InlineFormatToolbar, {
     keyboardShortcuts: false,
     getShortcut: shortcuts.format
   })
-  Muya.use(ParagraphFrontButton)
-  Muya.use(ParagraphFrontMenu, { getShortcut: shortcuts.front })
-  Muya.use(PreviewToolBar)
-  Muya.use(LinkTools, {
+  MyRE.use(ParagraphFrontButton)
+  MyRE.use(ParagraphFrontMenu, { getShortcut: shortcuts.front })
+  MyRE.use(PreviewToolBar)
+  MyRE.use(LinkTools, {
     jumpClick
   })
-  Muya.use(FootnoteTool)
-  Muya.use(TableColumnToolbar)
-  Muya.use(TableDragBar)
-  Muya.use(TableRowColumMenu)
+  MyRE.use(FootnoteTool)
+  MyRE.use(TableColumnToolbar)
+  MyRE.use(TableDragBar)
+  MyRE.use(TableRowColumMenu)
 
-  const options: Partial<IMuyaOptions> = {
+  const options: Partial<IMyREOptions> = {
     focusMode: focus.value,
     groupParagraphs: groupParagraphs.value,
     markdown: props.markdown,
     readOnly: !!currentFile.value?.readOnly,
-    locale: getMuyaLocale(language.value),
+    locale: getMyRELocale(language.value),
     preferLooseListItem: preferLooseListItem.value,
     autoPairBracket: autoPairBracket.value,
     autoPairMarkdownSyntax: autoPairMarkdownSyntax.value,
@@ -1863,7 +1863,7 @@ onMounted(() => {
     clipboardImageAction: (src) => imageAction(clipboardImagePath(src), null),
     fetchLinkHtml: (url) => window.electron.fetchLinkHtml(url),
     // Clipboard and drag-drop handlers read these callbacks from engine options, separately from ImageEditTool.
-    imageAction: muyaImageAction,
+    imageAction: myREImageAction,
     beforeImageDrop,
     getPathForFile: (file: File) => window.electron.webUtils.getPathForFile(file)
   }
@@ -1879,13 +1879,13 @@ onMounted(() => {
   })
 
   // Keep the engine outside Vue proxies: DOM/block identity is required by rendering.
-  const muya = markRaw(new Muya(ele, options))
-  muya.init({ focus: editorStore.TAKE_OPEN_INTENT(currentFile.value?.pathname) !== false })
-  editor.value = muya
-  muya.on('image-drop-error', () => {
+  const myRE = markRaw(new MyRE(ele, options))
+  myRE.init({ focus: editorStore.TAKE_OPEN_INTENT(currentFile.value?.pathname) !== false })
+  editor.value = myRE
+  myRE.on('image-drop-error', () => {
     void notice.notify({ title: t('editor.imageDrop.failed'), type: 'error' })
   })
-  muya.on(
+  myRE.on(
     'reading-context-menu',
     ({ event, href, image }: { event: MouseEvent; href?: string; image?: string }) => {
       const hasSelection = document.getSelection()?.isCollapsed === false
@@ -1901,14 +1901,14 @@ onMounted(() => {
           {
             label: t('menu.edit.copyAsRich'),
             enabled: hasSelection,
-            click: () => muya.copyAsRich()
+            click: () => myRE.copyAsRich()
           },
           {
             label: t('menu.edit.copyAsHtml'),
             enabled: hasSelection,
-            click: () => muya.copyAsHtml()
+            click: () => myRE.copyAsHtml()
           },
-          { label: t('menu.edit.selectAll'), click: () => muya.selectAll() },
+          { label: t('menu.edit.selectAll'), click: () => myRE.selectAll() },
           ...(href
             ? [
                 {
@@ -1931,15 +1931,15 @@ onMounted(() => {
     }
   )
   document.addEventListener('selectionchange', readingSelectionChanged)
-  registerDocumentView((value) => muya.setReadOnly(value))
+  registerDocumentView((value) => myRE.setReadOnly(value))
   // The first document's content is set via constructor options, so no
   // `file-loaded` / `setMarkdownToEditor` runs for it — seed its TOC here.
-  editorStore.UPDATE_TOC(muya.getTOC())
+  editorStore.UPDATE_TOC(myRE.getTOC())
 
   // Seed the mount-loaded document before its first edit so pristine content maps to ID 0.
   if (currentFile.value?.id) {
-    const baseline = muya.getMarkdown()
-    rememberImportedMarkdown(muya, currentFile.value.id, baseline)
+    const baseline = myRE.getMarkdown()
+    rememberImportedMarkdown(myRE, currentFile.value.id, baseline)
     getSyntheticHistory(currentFile.value.id, baseline)
   }
 
@@ -1949,16 +1949,16 @@ onMounted(() => {
       // These themes blend both the track and the thumb with the page.
       // A separate layer rounds the two alpha blends differently.
       const blendedTrack = ['graphite', 'material-dark', 'ulysses'].includes(theme.value)
-      return !blendedTrack && muya.ui.shownFloat.size === 0
+      return !blendedTrack && myRE.ui.shownFloat.size === 0
     })
     scrollLayer = layer
     watch(theme, layer.refresh)
-    muya.on('muya-float', layer.refresh)
+    myRE.on('myre-float', layer.refresh)
   }
   renderedDocumentId = currentFile.value?.id ?? null
   renderedMarkdown = currentFile.value?.markdown ?? ''
-  releaseViewState = registerRenderedViewState({ documentId: () => renderedDocumentId, markdown: () => renderedMarkdown, view: { engine: muya, container, refreshToc: () => editorStore.UPDATE_TOC(muya.getTOC()) } })
-  muya.on('selection-change', documentViewChanged)
+  releaseViewState = registerRenderedViewState({ documentId: () => renderedDocumentId, markdown: () => renderedMarkdown, view: { engine: myRE, container, refreshToc: () => editorStore.UPDATE_TOC(myRE.getTOC()) } })
+  myRE.on('selection-change', documentViewChanged)
 
   bus.on('language-changed', handleLanguageChanged)
 
@@ -2249,7 +2249,7 @@ onBeforeUnmount(() => {
   clip-path: inset(100%);
 }
 
-/* `document.elementsFromPoint` ignores stacking, so muya's mousemove-driven
+/* `document.elementsFromPoint` ignores stacking, so myRE's mousemove-driven
    float tools would keep re-triggering under the open viewer (#4731 again). */
 .editor-wrapper.viewer-open .editor-component {
   pointer-events: none;

@@ -25,7 +25,7 @@ vi.mock('@/services/notification', () => ({
 
 import { useEditorStore } from '@/store/editor'
 
-// Source edits can lack a Muya history entry; dirty state follows text changes (#4455).
+// Source edits can lack a MyRE history entry; dirty state follows text changes (#4455).
 describe('useEditorStore LISTEN_FOR_CONTENT_CHANGE — source-mode dirty tracking (#4455)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

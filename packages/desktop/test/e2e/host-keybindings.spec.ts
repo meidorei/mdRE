@@ -1,5 +1,5 @@
-import type { Muya } from '@muyajs/core'
-import type Content from '@muyajs/core/block/base/content'
+import type { MyRE } from '@myre/core'
+import type Content from '@myre/core/block/base/content'
 import type { ElectronApplication, Page } from 'playwright'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
@@ -15,7 +15,7 @@ import {
   waitForMenuReady
 } from './helpers'
 
-type ContentElement = HTMLElement & { __MUYA_BLOCK__: Content & { muya: Muya } }
+type ContentElement = HTMLElement & { __MYRE_BLOCK__: Content & { myRE: MyRE } }
 const isMac = process.platform === 'darwin'
 const primary = isMac ? 'Command' : 'Ctrl'
 const label = (key: string) => (isMac ? `⇧⌘${key}` : `Ctrl+Shift+${key}`)
@@ -23,15 +23,15 @@ const label = (key: string) => (isMac ? `⇧⌘${key}` : `Ctrl+Shift+${key}`)
 const markdown = (page: Page) =>
   page.evaluate(() => {
     const content = document.querySelector('.editor-component .mu-content') as ContentElement
-    return content.__MUYA_BLOCK__.muya.getMarkdown()
+    return content.__MYRE_BLOCK__.myRE.getMarkdown()
   })
 
 async function selectText(page: Page, text = 'audit') {
   await page.evaluate((value) => {
     const content = document.querySelector('.editor-component .mu-content') as ContentElement
-    const muya = content.__MUYA_BLOCK__.muya
-    muya.setContent(value)
-    muya.editor.scrollPage!.firstContentInDescendant()!.setCursor(0, value.length, true)
+    const myRE = content.__MYRE_BLOCK__.myRE
+    myRE.setContent(value)
+    myRE.editor.scrollPage!.firstContentInDescendant()!.setCursor(0, value.length, true)
   }, text)
   await expect(page.locator('.mu-format-picker .item.strong')).toBeVisible()
 }
@@ -149,9 +149,9 @@ test.describe('host-owned keybindings', () => {
   test('slash navigation and clicks survive command-shortcut suppression', async() => {
     await page.evaluate(() => {
       const content = document.querySelector('.editor-component .mu-content') as ContentElement
-      const muya = content.__MUYA_BLOCK__.muya
-      muya.setContent('')
-      muya.editor.scrollPage!.firstContentInDescendant()!.setCursor(0, 0, true)
+      const myRE = content.__MYRE_BLOCK__.myRE
+      myRE.setContent('')
+      myRE.editor.scrollPage!.firstContentInDescendant()!.setCursor(0, 0, true)
     })
     await page.keyboard.type('/')
     const quick = page.locator('.mu-quick-insert')

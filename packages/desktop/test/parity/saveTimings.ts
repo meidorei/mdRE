@@ -1,4 +1,4 @@
-// Only muyaBench --save installs the probe. The outer clock includes Playwright
+// Only myreBench --save installs the probe. The outer clock includes Playwright
 // key dispatch, waiting for a clean tab, and the response to the driver.
 import { strict as assert } from 'node:assert'
 import type { Page } from 'playwright'

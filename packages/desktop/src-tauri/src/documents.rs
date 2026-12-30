@@ -337,7 +337,7 @@ impl Document {
         if !snapshot.valid() {
             return Err("Invalid document metadata".into());
         }
-        sanitize_source_scroll_anchor(&mut snapshot.view);
+        normalize_view_fields(&mut snapshot.view);
         if let Content::Recovery { content_revision } = snapshot.content {
             let record = record.ok_or("Missing recovery record")?;
             if record.content_revision != content_revision || record.status != "dirty" {
@@ -615,7 +615,7 @@ impl Document {
     // Only send counts with the exact text they describe. They are derived
     // on demand, never part of checkpoints, file contents or recovery records.
     pub(crate) fn word_count(&self) -> Value {
-        let count = muya_text::word_count(self.body.encode_utf16());
+        let count = myre_text::word_count(self.body.encode_utf16());
         json!({
             "word": count.word, "paragraph": count.paragraph,
             "character": count.character, "all": count.all,
@@ -631,12 +631,16 @@ impl Document {
     }
 }
 
-// A bad optional anchor must not discard the pixel fallback or the selections.
-// Keep the original JSON numbers, including fractional and negative CSS offsets.
-pub(crate) fn sanitize_source_scroll_anchor(view: &mut Value) {
+pub(crate) fn normalize_view_fields(view: &mut Value) {
     let Some(fields) = view.as_object_mut() else {
         return;
     };
+    // Old sessions used the engine name. A new, explicitly cleared selection wins.
+    if let Some(selection) = fields.remove("muyaSelection") {
+        fields.entry("renderedSelection").or_insert(selection);
+    }
+    // A bad optional anchor must not discard pixel offsets or selections.
+    // Preserve fractional and negative CSS offsets.
     let Some(anchor) = fields.get("sourceScrollAnchor") else {
         return;
     };
@@ -659,7 +663,7 @@ fn sanitized_view(mut view: Value) -> Value {
     {
         return Value::Null;
     }
-    sanitize_source_scroll_anchor(&mut view);
+    normalize_view_fields(&mut view);
     if let Some(keys) = view["collapsedOutlineKeys"].as_array_mut() {
         keys.retain(Value::is_string);
         keys.truncate(2000);
@@ -674,11 +678,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_rendered_selection_survives_restore_and_checkpoint() {
+        let selection = json!({
+            "kind": "text", "anchor": {"path": [0], "offset": 2},
+            "focus": {"path": [0], "offset": 0}
+        });
+        let mut view = json!({
+            "contentSha256": digest("ab"), "sourceSelection": null,
+            "muyaSelection": selection, "sourceScrollTopPx": 4.25,
+            "renderedScrollTopPx": 8, "collapsedOutlineKeys": []
+        });
+        let prefs = json!({});
+        let mut doc = Document::blank("doc".into(), "ab".into(), &prefs);
+        doc.snapshot.view = view.clone();
+        let bytes = doc.recovery_bytes(&id(), false).unwrap();
+        let record = serde_json::from_slice(&bytes).unwrap();
+        let restored = Document::restore(doc.snapshot, Some(record), &prefs).unwrap();
+        let normalized = restored.snapshot.view;
+        assert_eq!(normalized["renderedSelection"], selection);
+        assert!(normalized.get("muyaSelection").is_none());
+        assert_eq!(sanitized_view(view.clone()), normalized);
+        view["renderedSelection"] = Value::Null;
+        let cleared = sanitized_view(view);
+        assert_eq!(cleared.get("renderedSelection"), Some(&Value::Null));
+        assert!(cleared.get("muyaSelection").is_none());
+    }
+
+    #[test]
     fn source_scroll_anchor_is_optional_on_checkpoint_and_restore() {
         let legacy = json!({
             "contentSha256": digest(""),
             "sourceSelection": {"anchor": {"line": 0, "ch": 0}, "focus": {"line": 0, "ch": 0}},
-            "muyaSelection": null, "sourceScrollTopPx": 42.25, "renderedScrollTopPx": 96,
+            "renderedSelection": null, "sourceScrollTopPx": 42.25, "renderedScrollTopPx": 96,
             "collapsedOutlineKeys": ["heading"]
         });
         let prefs = json!({});

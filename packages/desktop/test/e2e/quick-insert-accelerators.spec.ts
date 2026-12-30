@@ -9,7 +9,7 @@ import {
 } from './helpers'
 
 // Desktop command shortcuts must run through Electron's before-input-event;
-// CDP keyboard input can bypass it and previously exercised Muya's hidden aliases.
+// CDP keyboard input can bypass it and previously exercised MyRE's hidden aliases.
 // Injected events verify app dispatch, not OS-level shortcut availability.
 const isMac = process.platform === 'darwin'
 const modifiers = isMac ? ['meta', 'alt'] : ['control', 'shift']
@@ -62,7 +62,7 @@ test.describe('Quick-insert accelerators (item 49)', () => {
     await expect(page.locator('.editor-component pre.mu-code-block')).toHaveCount(0)
   })
 
-  test('non-macOS windows ignore the old Muya Meta+Alt aliases', async() => {
+  test('non-macOS windows ignore the old MyRE Meta+Alt aliases', async() => {
     test.skip(isMac, 'These combinations are the desktop defaults on macOS')
     await page.keyboard.press('Meta+Alt+c')
     await page.keyboard.press('Meta+Alt+q')

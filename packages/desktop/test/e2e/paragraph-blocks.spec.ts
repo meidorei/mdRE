@@ -165,9 +165,9 @@ test.describe('Paragraph block transforms', () => {
 // Item 73 — the desktop createTable wiring: clicking the Paragraph › Table
 // menu item must open the el-dialog table picker, and confirming it must drive
 // the renderer's `editor.createTable(tableChecker)` (editor.vue
-// handleDialogTableConfirm) through to a real @muyajs/core table whose caret
+// handleDialogTableConfirm) through to a real @myre/core table whose caret
 // lands in a cell. The previously-skipped test above could not be trusted
-// because Muya needed a live cursor in an empty paragraph; the
+// because MyRE needed a live cursor in an empty paragraph; the
 // placeCaretInEditor helper now seeds the engine's activeContentBlock (via a
 // synthetic keyup on the editor root), which `_immediateBlockAtCursor` reads —
 // so the insert survives the dialog stealing DOM focus.
@@ -234,7 +234,7 @@ test.describe('Insert table dialog (item 73)', () => {
 // alignment. No prior desktop spec consumed a mixed-alignment table fixture;
 // fixture-render.spec.ts only asserts the table RENDERS (cell count), never the
 // source-mode round-trip or that the :--- / :--: / ---: alignment markers
-// survive the WYSIWYG → source toggle. The muya serializer normalises delimiter
+// survive the WYSIWYG → source toggle. The myRE serializer normalises delimiter
 // column widths, so we assert the alignment MARKERS survive (left/center/right)
 // rather than byte-for-byte equality. We then edit a cell and assert the tab
 // picks up the unsaved/modified indicator.

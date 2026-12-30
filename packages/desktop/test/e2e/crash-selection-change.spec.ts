@@ -1,5 +1,5 @@
 // Regression guard for "selectionChange: expected cursor but cursor is null"
-// (issues #4160, #3942 — thrown at src/muya/lib/contentState/paragraphCtrl.js:27).
+// (issues #4160, #3942 — thrown at src/myre/lib/contentState/paragraphCtrl.js:27).
 //
 // The throw is reachable when both the DOM selection has been cleared and
 // `this.cursor` is null. We attempt the closest user-action recipe (lose DOM

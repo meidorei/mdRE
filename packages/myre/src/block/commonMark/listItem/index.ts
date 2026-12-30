@@ -1,0 +1,55 @@
+import type { MyRE } from '../../../myre';
+import type { IListItemState } from '../../../state/types';
+import { CLASS_NAMES } from '../../../config';
+import { mixins } from '../../../utils';
+import { LinkedList } from '../../base/linkedList/linkedList';
+import Parent from '../../base/parent';
+import IContainerQueryBlock from '../../mixins/containerQueryBlock';
+import { ScrollPage } from '../../scrollPage';
+
+@mixins(IContainerQueryBlock)
+class ListItem extends Parent {
+    public override children: LinkedList<Parent> = new LinkedList();
+    public meta?: IListItemState['meta'];
+
+    static override blockName = 'list-item';
+
+    static create(myRE: MyRE, state: IListItemState) {
+        const listItem = new ListItem(myRE);
+        listItem.meta = state.meta;
+
+        listItem.append(
+            ...state.children.map(child =>
+                ScrollPage.loadBlock(child.name).create(myRE, child),
+            ),
+        );
+
+        return listItem;
+    }
+
+    override get path() {
+        const { path: pPath } = this.parent!;
+        const offset = this.parent!.offset(this);
+
+        return [...pPath, offset, 'children'];
+    }
+
+    constructor(myRE: MyRE) {
+        super(myRE);
+        this.tagName = 'li';
+        this.classList = [CLASS_NAMES.MU_LIST_ITEM];
+        this.createDomNode();
+    }
+
+    override getState(): IListItemState {
+        const state: IListItemState = {
+            name: 'list-item',
+            ...(this.meta ? { meta: { ...this.meta } } : {}),
+            children: this.children.map(child => child.getState()),
+        };
+
+        return state;
+    }
+}
+
+export default ListItem;

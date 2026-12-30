@@ -1,4 +1,4 @@
-//! Match Muya's CJK emphasis boundaries without changing the Unicode
+//! Match MyRE's CJK emphasis boundaries without changing the Unicode
 //! punctuation rules for ordinary words. Only mark the extra boundaries,
 //! leaving nesting and delimiter pairing to the CommonMark parser.
 use super::{MAX_EVENTS, Options, inline::AUTO};
@@ -7,7 +7,7 @@ use pulldown_cmark::{Event, LinkType, Parser, Tag};
 use regex::Regex;
 use std::{io::Result, sync::LazyLock};
 
-// Keep in sync with packages/muya/src/utils/inlineCharacters.ts.
+// Keep in sync with packages/myre/src/utils/inlineCharacters.ts.
 fn cjk(c: char) -> bool {
     matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' |
         '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{ac00}'..='\u{d7af}' |

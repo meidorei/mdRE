@@ -4,7 +4,7 @@
 
 mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按需切到源码查看 Markdown。两种模式编辑同一份文件，界面默认使用简体中文。
 
-**本分支继续开发 Windows x64 的 Tauri 2 + Rust 版。** Rust 已接管桌面窗口、文件、会话恢复与工作区搜索。页面沿用 Vue 3 和 Pinia，正文由 [myRE](packages/muya/README.md)（原名 Muya）编辑，源码模式仍用 CodeMirror。[myRE 的 Rust 模块](docs/ARCHITECTURE.md#myre-的-rust-计算)处理常见 Markdown 块、列表续行与空项、部分引用与脚注、代码围栏长度、行内纯文本扫描、字数和保存状态计算。原有解析器处理其余语法。原 Electron 版保留用于对照和回退。
+**本分支继续开发 Windows x64 的 Tauri 2 + Rust 版。** Rust 已接管桌面窗口、文件、会话恢复与工作区搜索。页面沿用 Vue 3 和 Pinia，正文由 [myRE](packages/myre/README.md)（原名 Muya）编辑，源码模式仍用 CodeMirror。[myRE 的 Rust 模块](docs/ARCHITECTURE.md#myre-的-rust-计算)处理常见 Markdown 块、列表续行与空项、部分引用与脚注、代码围栏长度、行内纯文本扫描、字数和保存状态计算。原有解析器处理其余语法。原 Electron 版保留用于对照和回退。
 
 [用户指南](docs/user/README.md) · [Markdown 语法](docs/user/MARKDOWN_SYNTAX.md) · [Windows 构建](packages/desktop/src-tauri/README.md) · [工程文档](#工程文档) · [重构交接](docs/HANDOFF.md) · [myRE 计划](docs/REQUIREMENTS.md#myre-第三至第八阶段计划)
 
@@ -61,8 +61,8 @@ pnpm run dev
 | [Rust 宿主](packages/desktop/src-tauri/src/) · [Windows 适配](packages/desktop/src/renderer/src/host/)  | 窗口、文件、迁移、搜索、菜单、系统集成                    |
 | [共享界面](packages/desktop/src/renderer/src/) · [桌面接口](packages/desktop/src/shared/host/bridge.ts) | Vue 3 页面、标签、源码模式、两套宿主共用的调用契约        |
 | [Electron 主进程](packages/desktop/src/main/) · [preload](packages/desktop/src/preload/index.ts)        | 原版实现、菜单模板、快捷键定义和行为对照                  |
-| [myRE 编辑引擎](packages/muya/README.md)                                                                | 所见即所得编辑、Markdown 转换、事务、选区、历史、浮动工具 |
-| [开发约定](AGENTS.md) · [myRE 约定](packages/muya/AGENTS.md)                                            | 修改边界、代码风格、按风险验证                            |
+| [myRE 编辑引擎](packages/myre/README.md)                                                                | 所见即所得编辑、Markdown 转换、事务、选区、历史、浮动工具 |
+| [开发约定](AGENTS.md) · [myRE 约定](packages/myre/AGENTS.md)                                            | 修改边界、代码风格、按风险验证                            |
 | [上游归档](archive/marktext/)                                                                           | MarkText 历史资料，当前构建与行为以工作区代码为准         |
 
 ## 许可证

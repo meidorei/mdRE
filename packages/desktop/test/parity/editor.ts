@@ -1,7 +1,7 @@
 import type { Page } from 'playwright'
 import { setTimeout as delay } from 'node:timers/promises'
 
-// A synthetic DataTransfer still triggers Muya's optional Windows file lookup.
+// A synthetic DataTransfer still triggers MyRE's optional Windows file lookup.
 // Keep these text/HTML fixtures independent of the system clipboard.
 export const isolatePasteFiles = async(page: Page): Promise<void> => {
   await page.evaluate(() => {

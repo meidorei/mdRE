@@ -61,7 +61,7 @@ const imagePacket = (metadata: Record<string, unknown>, data: Uint8Array): Uint8
 }
 
 // Never resolve an untitled document's relative links against the application
-// origin. Once the document has a path, Muya provides its complete file URL.
+// origin. Once the document has a path, MyRE provides its complete file URL.
 export const resolveDisplayImage = (src: string): string => {
   if (/^file:\/\//i.test(src)) return 'http://mdre.localhost/image?' + new URLSearchParams({ src })
   return /^[a-z][a-z\d+.-]*:/i.test(src) || src.startsWith('//') ? src : ''

@@ -86,7 +86,7 @@ const capture = async(dir: string, exe: string, mode: string, kind: Fixture, dev
           getComputedStyle(parent).backgroundColor === expected
       }, 'rgb(' + rgb.join(', ') + ')')
       // A newly focused window can receive a late hover over the document.
-      // Move away again and wait for Muya's throttled handler to hide the button.
+      // Move away again and wait for MyRE's throttled handler to hide the button.
       await page.mouse.move(2, 2)
       await page.waitForFunction(() => [...document.querySelectorAll('.mu-front-button-wrapper')].every(button =>
         getComputedStyle(button).opacity === '0'))

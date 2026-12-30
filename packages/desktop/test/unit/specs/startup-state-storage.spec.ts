@@ -22,12 +22,35 @@ afterEach(() => {
 })
 
 describe('application metadata storage', () => {
+  it('migrates old rendered selections and respects an explicitly cleared selection', () => {
+    const { document, contentSha256 } = dirtyRecord()
+    const view = {
+      contentSha256,
+      sourceSelection: null,
+      sourceScrollTopPx: 4.25,
+      renderedScrollTopPx: 8,
+      collapsedOutlineKeys: []
+    }
+    const selection = {
+      kind: 'text',
+      anchor: { path: [0], offset: 2 },
+      focus: { path: [0], offset: 0 }
+    }
+    const read = (fields: object) => parseDocument({ ...document, view: { ...view, ...fields } })?.view
+    expect(read({ muyaSelection: selection })).toStrictEqual({ ...view, renderedSelection: selection })
+    expect(read({ muyaSelection: selection, renderedSelection: null })).toStrictEqual({
+      ...view,
+      renderedSelection: null
+    })
+    expect(read({ muyaSelection: { kind: 'text' } })).toBeNull()
+  })
+
   it('round-trips signed source offsets and drops only an invalid or unknown anchor', () => {
     const { document, contentSha256 } = dirtyRecord()
     const legacy = {
       contentSha256,
       sourceSelection: { anchor: { line: 0, ch: 0 }, focus: { line: 0, ch: 1 } },
-      muyaSelection: null,
+      renderedSelection: null,
       sourceScrollTopPx: 42.25,
       renderedScrollTopPx: 96,
       collapsedOutlineKeys: ['heading']
@@ -297,7 +320,7 @@ describe('latest document recovery storage', () => {
       contentSha256: record.contentSha256,
       sourceSelection,
       sourceScrollAnchor,
-      muyaSelection: null,
+      renderedSelection: null,
       sourceScrollTopPx: 0,
       renderedScrollTopPx: 0,
       collapsedOutlineKeys: []

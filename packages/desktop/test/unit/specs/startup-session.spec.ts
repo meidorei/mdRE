@@ -263,7 +263,7 @@ describe('startup planning without filesystem or Electron effects', () => {
     dirty.view = {
       contentSha256: 'a'.repeat(64),
       sourceSelection: null,
-      muyaSelection: null,
+      renderedSelection: null,
       sourceScrollTopPx: 200,
       renderedScrollTopPx: 100,
       collapsedOutlineKeys: ['heading']
@@ -328,7 +328,7 @@ describe('startup planning without filesystem or Electron effects', () => {
             const reading = {
               contentSha256: 'a'.repeat(64),
               sourceSelection: { anchor: { line: 5, ch: 2 }, focus: { line: 5, ch: 2 } },
-              muyaSelection: null,
+              renderedSelection: null,
               sourceScrollTopPx: 100,
               renderedScrollTopPx: 120,
               collapsedOutlineKeys: ['heading']

@@ -73,7 +73,7 @@ const getByPath = (obj: unknown, dotPath: string): unknown => {
 // en.json` below enforces that, because a path that has gone stale is skipped
 // silently by the `typeof value === 'string'` guard and the check it belongs to
 // stops running (#5501). The quick-insert menu strings are NOT among these:
-// they live in the engine's own locales, guarded by muya's
+// they live in the engine's own locales, guarded by myRE's
 // localeCompleteness.spec.ts.
 const TECHNICAL_TERMS: Array<{ path: string; mustContain: string }> = [
   { path: 'menu.paragraph.frontMatter', mustContain: 'Front Matter' },

@@ -1,4 +1,4 @@
-// Muya temporarily inserts ![loading-id](...) while resolving a local asset.
+// MyRE temporarily inserts ![loading-id](...) while resolving a local asset.
 // Its continuation patches the originating block after the promise resolves.
 // A synchronous editor flush alone cannot commit this asynchronous change.
 const inFlight = new Map<string, Set<Promise<string>>>()

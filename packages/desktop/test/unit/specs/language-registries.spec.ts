@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { getSupportedLanguages } from '../../../src/common/i18n'
 import { getLanguageOptions } from '../../../src/renderer/src/prefComponents/general/config'
-import { MUYA_LOCALES } from '../../../src/renderer/src/util/muyaLocale'
+import { MYRE_LOCALES } from '../../../src/renderer/src/util/myreLocale'
 
 /**
  * Adding a UI language means editing several lists that nothing else ties
@@ -69,8 +69,8 @@ describe('language registries agree', () => {
     expect([...offered].sort()).toEqual([...supported].sort())
   })
 
-  it('maps every supported language to an engine locale (util/muyaLocale.ts)', () => {
-    expect(Object.keys(MUYA_LOCALES).sort()).toEqual([...supported].sort())
+  it('maps every supported language to an engine locale (util/myreLocale.ts)', () => {
+    expect(Object.keys(MYRE_LOCALES).sort()).toEqual([...supported].sort())
   })
 
   describe('packaged Electron locale resources (electron-builder.yml)', () => {

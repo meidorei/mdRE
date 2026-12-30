@@ -27,8 +27,8 @@ const printServiceCss = readFileSync(
 )
 
 // See exportHtml.spec.ts: the engine's export path only reads a few optional
-// `muya.options.*` flags, so a bare `null` instance is enough here.
-const NO_MUYA = null as unknown as Parameters<typeof exportStyledHTML>[0]
+// `myRE.options.*` flags, so a bare `null` instance is enough here.
+const NO_MYRE = null as unknown as Parameters<typeof exportStyledHTML>[0]
 
 const LONG_LINE =
   'dnf install -y wget openssl-devel bzip2-devel libffi-devel zlib-devel ' +
@@ -52,7 +52,7 @@ const printWrapSelectors = (css: string): string[] => {
 }
 
 const renderPrintContainer = async(markdown: string): Promise<Element> => {
-  const html = await exportStyledHTML(NO_MUYA, markdown, {})
+  const html = await exportStyledHTML(NO_MYRE, markdown, {})
   const article = /<article class="markdown-body">[\s\S]*<\/article>/.exec(html)
   expect(article).not.toBeNull()
   await new MarkdownPrint().renderMarkdown(article![0])

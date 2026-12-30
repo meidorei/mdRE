@@ -1,7 +1,7 @@
-# packages/muya (@muyajs/core) self-formats via its own ESLint config (antfu /
+# packages/myre (@myre/core) self-formats via its own ESLint config (antfu /
 # @stylistic: 4-space indent + semicolons), which differs from the root Prettier
-# style (2-space, no semi). Skip it so `pnpm format` doesn't fight muya's own lint.
-packages/muya/
+# style (2-space, no semi). Skip it so `pnpm format` doesn't fight myRE's own lint.
+packages/myre/
 archive/marktext/
 
 # pnpm owns this file's formatting; Prettier reformats it wholesale and pnpm

@@ -88,7 +88,7 @@ describe('theme.ts style injection helpers', () => {
       }
     )
 
-    it('overrides the active @muyajs/core width variable, not only the legacy one', () => {
+    it('overrides the active @myre/core width variable, not only the legacy one', () => {
       // The WYSIWYG engine reads the kebab-case `--editor-area-width`
       // (`.mu-container` max-width); the legacy camelCase `--editorAreaWidth`
       // only reaches source mode. Both must be set or the preference is a no-op

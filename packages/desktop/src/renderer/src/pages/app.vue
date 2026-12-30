@@ -23,7 +23,7 @@
         v-if="hasCurrentFile && init"
         :markdown="markdown"
         :cursor="cursor"
-        :muya-index-cursor="muyaIndexCursor"
+        :source-index-cursor="sourceIndexCursor"
         :source-code="sourceCode && !currentFile?.readOnly"
         :show-tab-bar="showTabBar"
         :text-direction="textDirection"
@@ -102,10 +102,10 @@ const isSaved = computed(() => currentFile.value?.isSaved)
 const markdown = computed<string>(() => currentFile.value?.markdown ?? '')
 const cursor = computed(() => currentFile.value?.cursor)
 const wordCount = computed(() => currentFile.value?.wordCount)
-// `muyaIndexCursor` is loosely typed as `unknown` on the editor store; the
+// `sourceIndexCursor` is loosely typed as `unknown` on the editor store; the
 // downstream prop expects `Object | undefined`. Cast at the boundary.
-const muyaIndexCursor = computed<Record<string, unknown> | undefined>(
-  () => currentFile.value?.muyaIndexCursor as Record<string, unknown> | undefined
+const sourceIndexCursor = computed<Record<string, unknown> | undefined>(
+  () => currentFile.value?.sourceIndexCursor as Record<string, unknown> | undefined
 )
 
 const hasCurrentFile = computed<boolean>(() => {
@@ -164,7 +164,7 @@ const setupDragDropHandler = (): void => {
         e.dataTransfer.dropEffect = 'copy'
       } else if (e.dataTransfer.types.indexOf('text/uri-list') >= 0) {
         // A web-link / web-image drag (e.g. an <img> dragged from a browser).
-        // The muya editor's own dragover/drop handlers accept these and insert
+        // The myRE editor's own dragover/drop handlers accept these and insert
         // an image block, so leave the drop enabled — forcing dropEffect='none'
         // here would clobber the editor's 'copy' and suppress the drop event.
       } else {

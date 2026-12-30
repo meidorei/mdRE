@@ -12,7 +12,7 @@
 //
 // As of develop (post-electron-vite refactor), none of these recipes
 // reproduce the crash anymore — the existing clamp at
-// src/muya/lib/selection/index.js:528 plus other cumulative fixes appear to
+// src/myre/lib/selection/index.js:528 plus other cumulative fixes appear to
 // have closed the bug surface. The tests assert zero
 // `mt::handle-renderer-error` IPC events (captured via the helper installed
 // by launchElectron); if they start failing, the offset clamp has regressed.
@@ -67,7 +67,7 @@ test.describe('Crash: setStart Range offset', () => {
 
   test('Issue #3737: backspace at start of a code block does not crash', async() => {
     // Build a code block via the markdown source-mode round-trip.
-    // (Code blocks are rendered as CodeMirror instances inside Muya; the
+    // (Code blocks are rendered as CodeMirror instances inside MyRE; the
     // crash from #3737 happens when the user backspaces from the first
     // character of the code into the block container.)
     const { setSourceMarkdown } = await import('./helpers')

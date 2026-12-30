@@ -1,5 +1,5 @@
 // Headings copy through the desktop IPC bridge. Selection copies go through
-// Muya's copy listener, which writes both plain text and HTML.
+// MyRE's copy listener, which writes both plain text and HTML.
 import type { ElectronApplication, Page } from 'playwright'
 import { windowsSession } from './specHost'
 

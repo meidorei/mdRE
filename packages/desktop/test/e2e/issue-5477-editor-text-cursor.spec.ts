@@ -4,7 +4,7 @@ import { launchWithMarkdown } from './helpers'
 
 // #5477: only headings showed the I-beam. #2850 split the affordance in two —
 // `cursor: default` on the scrolling mount (`.editor-component`) and
-// `cursor: text` on the text column (legacy `#ag-editor-id`) — but the muya
+// `cursor: text` on the text column (legacy `#ag-editor-id`) — but the myRE
 // rewrite dropped the second half, so the inherited `default` reached every
 // block and h1-h6's own `cursor: text` was the lone survivor.
 

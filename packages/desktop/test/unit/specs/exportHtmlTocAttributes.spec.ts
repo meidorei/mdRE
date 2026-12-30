@@ -4,7 +4,7 @@ vi.hoisted(() => {
   Object.assign(window, { path: { sep: '/' }, DIRNAME: '/docs' })
 })
 
-import { MarkdownToHtml } from '@muyajs/core'
+import { MarkdownToHtml } from '@myre/core'
 import { injectHtmlToc } from '@/util/exportHtml'
 
 const TOC = '<div class="toc-container">Contents</div>'

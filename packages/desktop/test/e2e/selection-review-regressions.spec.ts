@@ -1,4 +1,4 @@
-import type { Muya } from '@muyajs/core'
+import type { MyRE } from '@myre/core'
 import type { ElectronApplication, Page } from 'playwright'
 import { expect, test } from '@playwright/test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -12,7 +12,7 @@ const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
 const TABLE_DOCUMENT =
   'Before selection table\n\n| Product | Count |\n| --- | --- |\n| Pencils | 24 |\n\nAfter entire document\n'
 
-type ContentElement = HTMLElement & { __MUYA_BLOCK__: { muya: Muya } }
+type ContentElement = HTMLElement & { __MYRE_BLOCK__: { myRE: MyRE } }
 
 const imageTools = async(page: Page) =>
   page.evaluate(() => {
@@ -21,7 +21,7 @@ const imageTools = async(page: Page) =>
       ?.closest<HTMLElement>('.mu-float-wrapper')
     const content = document.querySelector('.editor-component .mu-content') as ContentElement
     return {
-      kind: content.__MUYA_BLOCK__.muya.getSelection()?.kind,
+      kind: content.__MYRE_BLOCK__.myRE.getSelection()?.kind,
       toolbar: wrapper?.style.opacity === '1',
       handles: document.querySelectorAll('.mu-transformer .bar').length
     }
@@ -108,12 +108,12 @@ test.describe('selection review regressions in MarkText Electron', () => {
       if (dismissal === 'hideAllFloatTools') {
         await page.evaluate(() => {
           const content = document.querySelector('.editor-component .mu-content') as ContentElement
-          content.__MUYA_BLOCK__.muya.hideAllFloatTools()
+          content.__MYRE_BLOCK__.myRE.hideAllFloatTools()
         })
       } else {
         await page.evaluate(() => {
           const content = document.querySelector('.editor-component .mu-content') as ContentElement
-          content.__MUYA_BLOCK__.muya.domNode.dispatchEvent(new Event('scroll'))
+          content.__MYRE_BLOCK__.myRE.domNode.dispatchEvent(new Event('scroll'))
         })
         await page.locator('.editor-component').evaluate((element) => {
           element.scrollTop += 65
@@ -164,11 +164,11 @@ test.describe('selection review regressions in MarkText Electron', () => {
     await clipboard.copy()
     const observed = await page.evaluate(() => {
       const content = document.querySelector('.editor-component .mu-content') as ContentElement
-      const muya = content.__MUYA_BLOCK__.muya
+      const myRE = content.__MYRE_BLOCK__.myRE
       return {
-        readOnly: muya.isReadOnly,
-        kind: muya.getSelection()?.kind,
-        selectedText: muya.getSelectedText(),
+        readOnly: myRE.isReadOnly,
+        kind: myRE.getSelection()?.kind,
+        selectedText: myRE.getSelectedText(),
         nativeText: document.getSelection()?.toString()
       }
     })
@@ -196,10 +196,10 @@ test.describe('selection review regressions in MarkText Electron', () => {
       const { app, page } = await launch('Active editor selection\n')
       const observed = await page.evaluate((collapsed) => {
         const content = document.querySelector('.editor-component .mu-content') as ContentElement
-        const active = content.__MUYA_BLOCK__.muya
+        const active = content.__MYRE_BLOCK__.myRE
         // MarkText has one engine per window. Use its actual bundled constructor
         // to exercise the shared-document ownership contract in this renderer.
-        const Engine = active.constructor as typeof Muya
+        const Engine = active.constructor as typeof MyRE
         const host = document.createElement('div')
         document.body.appendChild(host)
         const inactive = new Engine(host, {

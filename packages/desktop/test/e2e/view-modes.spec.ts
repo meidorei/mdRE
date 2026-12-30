@@ -155,7 +155,7 @@ test.describe('View modes', () => {
 })
 
 // Click into a top-level block the way parity-pg1-menu-state.spec.ts:41 does —
-// a real bubbling click on the content span drives Muya's selection handling,
+// a real bubbling click on the content span drives MyRE's selection handling,
 // which flips the `.mu-active` ancestor-chain class that focus mode keys off.
 const placeCaretIn = async(page: Page, selector: string): Promise<void> => {
   await page.evaluate((sel) => {
@@ -176,7 +176,7 @@ const placeCaretIn = async(page: Page, selector: string): Promise<void> => {
 // Item 250 — 专注模式：活动块与非活动块计算后不透明度不同. Real Chromium computes the
 // `.mu-focus-mode .mu-container > *` { opacity: 0.25 } / `> .mu-active`
 // { opacity: 1 } cascade (blockSyntax.css), so we can assert the *computed*
-// opacity differs — something the happy-dom muya unit can only do by class.
+// opacity differs — something the happy-dom myRE unit can only do by class.
 test.describe('View modes — focus mode dims non-active blocks (item 250)', () => {
   let app: ElectronApplication
   let page: Page

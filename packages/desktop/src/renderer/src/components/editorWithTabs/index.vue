@@ -16,7 +16,7 @@
         <source-code
           v-if="sourceCode"
           :markdown="markdown"
-          :muya-index-cursor="muyaIndexCursor"
+          :source-index-cursor="sourceIndexCursor"
           :text-direction="textDirection"
         />
       </div>
@@ -39,7 +39,7 @@ defineProps<{
   markdown: string
   // Tab cursor payloads cross the store boundary as unknown.
   cursor: unknown
-  muyaIndexCursor?: unknown
+  sourceIndexCursor?: unknown
   sourceCode: boolean
   showTabBar: boolean
   textDirection: string

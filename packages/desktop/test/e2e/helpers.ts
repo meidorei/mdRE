@@ -559,11 +559,11 @@ export const typeIntoEditor = async(page: Page, text: string): Promise<void> => 
   await page.keyboard.type(text, { delay: 0 })
 }
 
-// The @muyajs/core engine wraps editable paragraph text in
+// The @myre/core engine wraps editable paragraph text in
 // `span.mu-paragraph-content` (inside `p.mu-paragraph`). Selecting the inner
 // content span is what the engine's selection logic expects, so we target it.
 // Place a selection inside the first non-empty paragraph content span and let
-// the engine commit it to its model. The @muyajs/core engine derives its
+// the engine commit it to its model. The @myre/core engine derives its
 // `activeContentBlock` from `click`/`input`/`keydown`/`keyup` events on the
 // editor root (see editor/index.ts), so a bare `selectionchange` is not enough
 // — we dispatch a synthetic `keyup` on the editor so the active block updates.
@@ -597,7 +597,7 @@ const commitSelection = (collapse: boolean) => {
 
 export const focusEditor = async(page: Page): Promise<void> => {
   await page.evaluate(commitSelection, false)
-  // Allow muya's selectionchange listener to commit the selection to its model.
+  // Allow myRE's selectionchange listener to commit the selection to its model.
   await page.waitForTimeout(150)
 }
 

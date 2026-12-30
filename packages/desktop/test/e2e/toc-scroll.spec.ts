@@ -26,7 +26,7 @@ const buildLongDoc = (): string => {
 }
 
 // Read the live editor scroll container's scrollTop. The scroll container is
-// muya's root element (`.mu-editor`, which also carries `.editor-component`),
+// myRE's root element (`.mu-editor`, which also carries `.editor-component`),
 // NOT `.mu-container` (the inner scrollPage that holds the headings).
 const getScrollTop = (page: Page): Promise<number> =>
   page.evaluate(() => {

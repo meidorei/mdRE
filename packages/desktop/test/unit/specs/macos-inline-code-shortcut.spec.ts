@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { isEqualAccelerator } from 'common/keybinding'
 import keybindingsDarwin from 'main_renderer/keyboard/keybindingsDarwin'
-import inlineFormatIcons from '@muyajs/core/ui/inlineFormatToolbar/config'
+import inlineFormatIcons from '@myre/core/ui/inlineFormatToolbar/config'
 
-vi.mock('@muyajs/core/config', () => ({ isOsx: true }))
+vi.mock('@myre/core/config', () => ({ isOsx: true }))
 
 describe('macOS inline code shortcut (#3085)', () => {
   it('leaves window cycling unbound and keeps inline code distinct from rich-text copy', () => {

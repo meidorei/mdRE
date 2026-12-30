@@ -16,11 +16,11 @@ import {
 // G7: the WYSIWYG -> source-code handoff must open CodeMirror at the same caret.
 // The engine now exposes `getCursorOffset()` (the READ inverse of
 // `setCursorByOffset`); editor.vue emits the resulting `{ line, ch }` cursor as
-// `muyaIndexCursor` on every selection/content change, and sourceCode.vue
+// `sourceIndexCursor` on every selection/content change, and sourceCode.vue
 // positions the CodeMirror caret from it.
 //
 // G8: switching the UI language mid-session must refresh the already-rendered
-// inline placeholder hints. `Muya.locale()` now re-renders the block tree, so an
+// inline placeholder hints. `MyRE.locale()` now re-renders the block tree, so an
 // empty paragraph's quick-insert hint updates immediately.
 
 // Place a collapsed caret at character offset `ch` inside the first text node
@@ -141,16 +141,16 @@ test.describe('Parity G8 — language switch refreshes inline hints', () => {
 // Coverage backfill (checklist item 270). Typing `#`/`##` to create an ATX
 // heading converts the paragraph to an AtxHeading block, which appends a
 // HeadingCopyLink attachment whose constructor calls
-// `muya.i18n.t('Copy anchor link to this heading')`. Two converged migration
+// `myRE.i18n.t('Copy anchor link to this heading')`. Two converged migration
 // bugs (#4424 / #4427) crashed that single i18n.t call under a NON-en locale.
 // The engine layer pins the crash class comprehensively in
-// packages/muya/src/__tests__/headingLocaleCrash.spec.ts (boots all 9 locales,
+// packages/myre/src/__tests__/headingLocaleCrash.spec.ts (boots all 9 locales,
 // types `# Heading`, asserts the translated copy-anchor aria-label, no throw).
 //
 // This desktop-e2e adds only the integration confirmation: through the REAL
 // Electron renderer + Vue shell, switch the app locale to zh-CN (the same
 // `language-changed` + `mt::user-preference` sequence the G8 test uses, which
-// routes through editor.vue handleLanguageChanged -> muya.locale(zhCN) and
+// routes through editor.vue handleLanguageChanged -> myRE.locale(zhCN) and
 // re-renders the block tree), then drive the live "type `# x`" input path and
 // confirm the heading renders with the right text and the renderer does NOT
 // crash. Launch with suppressErrorDialog so the renderer-error counter is
@@ -193,7 +193,7 @@ test.describe('Heading creation under zh-CN does not crash the renderer (item 27
     const markdown = await getMarkdownContent(page, app)
     expect(markdown).toContain('# Hello')
 
-    // The whole point of the guard: building HeadingCopyLink via muya.i18n.t
+    // The whole point of the guard: building HeadingCopyLink via myRE.i18n.t
     // under zh-CN must not surface a renderer error.
     await expectNoRendererErrors(app)
   })

@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-/* Muya mounts this affordance on body, outside the editor's stacking context. */
+/* MyRE mounts this affordance on body, outside the editor's stacking context. */
 body:has(.document-outline.is-floating.is-visible) .mu-front-button-wrapper {
   visibility: hidden;
 }

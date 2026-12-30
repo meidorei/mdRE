@@ -14,7 +14,7 @@ vi.hoisted(() => {
 // common <style> sheet (`#ag-common-style`) by `addCommonStyle`. We mock
 // `@/util` per test to flip the platform branch and re-import the module, then
 // assert the patched CSS still targets the engine `.mu-emoji-picker` selector so
-// a future mu-*/ag-* selector drift is caught (regression: muyajs -> @muyajs/core).
+// a future mu-*/ag-* selector drift is caught (regression: muyajs -> @myre/core).
 const EMOJI_SELECTOR = '.mu-emoji-picker section .emoji-wrapper .item span'
 const EMOJI_FONT = 'Noto Color Emoji'
 

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
-import { sha256 } from './muyaComparison'
+import { sha256 } from './myreComparison'
 import { markWindowsProfile, startPortable } from './webview'
 
 type Mode = 'quick' | 'sidebar'

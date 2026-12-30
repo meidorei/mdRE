@@ -254,8 +254,8 @@ class WindowSession {
         isPendingCreation: document.resource.kind === 'file' && document.resource.pendingCreation,
         isSaved: document.content.kind !== 'recovery',
         ...document.saveFormat,
-        cursor: deepClone(document.view?.muyaSelection ?? null),
-        muyaIndexCursor: deepClone(document.view?.sourceSelection ?? null),
+        cursor: deepClone(document.view?.renderedSelection ?? null),
+        sourceIndexCursor: deepClone(document.view?.sourceSelection ?? null),
         scrollTop: document.view?.renderedScrollTopPx ?? 0
       },
       document.id
@@ -281,7 +281,7 @@ class WindowSession {
     this._context = initialized.context
     this._sequence = 0
     this._preferences.SET_USER_PREFERENCE({ ...initialized.preferences })
-    // Preference watchers can rebuild Muya blocks; load the document after those updates.
+    // Preference watchers can rebuild MyRE blocks; load the document after those updates.
     await nextTick()
     if (preserve) {
       const restoring = this._project.restoringSession
@@ -433,7 +433,7 @@ class WindowSession {
     if (pending.capture) {
       const selection = this._preferences.sourceCode && !file.readOnly
         ? file.viewState?.sourceSelection
-        : file.viewState?.muyaSelection
+        : file.viewState?.renderedSelection
       if (!selection) {
         // A mode without a previous view keeps the editor's initial caret handoff.
         this._pendingRestore = null

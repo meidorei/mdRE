@@ -7,7 +7,7 @@ import {
   clearRendererErrors
 } from './helpers'
 
-// 1x1 red SVG, base64-encoded. `getImageSrc` (packages/muya/src/utils/image.ts)
+// 1x1 red SVG, base64-encoded. `getImageSrc` (packages/myre/src/utils/image.ts)
 // recognises this via DATA_URL_REG so the preview path resolves a real src.
 const SVG_DATA_URI =
   'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxIiBoZWlnaHQ9IjEiPjxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiIGZpbGw9IiNmMDAiLz48L3N2Zz4='

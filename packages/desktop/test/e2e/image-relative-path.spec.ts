@@ -9,7 +9,7 @@ import { launchElectron, localSource, waitForEditor, waitForMenuReady } from './
 // Checklist 122 — integration coverage for the Phase G "G1" blocker: a
 // relative-path image (`![](assets/cat.png)`) in a saved document must resolve
 // to a DIRNAME-anchored `file://` URL so Chromium can load it off disk. The
-// engine-unit half is pinned by packages/muya/src/utils/__tests__/image.spec.ts
+// engine-unit half is pinned by packages/myre/src/utils/__tests__/image.spec.ts
 // (getImageSrc). This spec drives the REAL built Electron app: it saves a doc
 // next to a sibling `assets/cat.png`, opens it (so the renderer populates
 // `window.DIRNAME` from the document directory), and asserts the rendered

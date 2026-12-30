@@ -7,7 +7,7 @@ mdRE 是单栏所见即所得的桌面 Markdown 编辑器。参考 Typora 的写
 ## 修改边界
 
 - 改动前检查工作区、相关实现与测试，保护已有修改。先明确用户场景、预期交互和验收条件。解析、文件迁移、偏好及快捷键默认值变更要兼容已有文档和配置。
-- 通用编辑行为放在 `packages/muya/`。涉及引擎时遵循 [myRE 约定](packages/muya/AGENTS.md)，通过公开 API 和事务更新内容、历史与选区。桌面层负责标签、菜单、偏好、快捷键和系统集成。
+- 通用编辑行为放在 `packages/myre/`。涉及引擎时遵循 [myRE 约定](packages/myre/AGENTS.md)，通过公开 API 和事务更新内容、历史与选区。桌面层负责标签、菜单、偏好、快捷键和系统集成。
 - 两个模式编辑同一文档。先找共享命令与同步入口，保存、切换模式或文档前按 `flush()` 契约提交待处理编辑。保护未保存状态、光标、视口、编码和相对资源路径，避免外部修改覆盖本地内容。
 - Windows 宿主在 `packages/desktop/src-tauri/`。共用 `src/shared/host/bridge.ts` 和 `mt::` 契约，经 `src/renderer/src/host/` 对接 Rust。核对窗口角色、路径授权、会话令牌和版本。迁移保持旧资料只读，新资料独立。测试用仓库外的专用资料目录与文档副本。
 - Electron 渲染进程保持 `contextIsolation: true`、`sandbox: true`、`nodeIntegration: false`。文件、窗口与系统操作通过有类型的 preload API 和 IPC 交给主进程。新增通道沿用 `mt::`，同步契约、类型和调用方。

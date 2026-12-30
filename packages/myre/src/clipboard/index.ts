@@ -1,0 +1,347 @@
+import type Content from '../block/base/content';
+import type Parent from '../block/base/parent';
+import type { MyRE } from '../myre';
+import type { IResolvedTextSelection } from '../selection/types';
+import type { Nullable } from '../types';
+import type { IClipboardPayload } from './copyData';
+import Format from '../block/base/format';
+import { classifyInputKind } from '../history';
+import { isClipboardEvent, isInputEvent, isKeyboardEvent } from '../utils';
+import { getBlockClipboardData, getClipboardData, writeClipboardData } from './copyData';
+import { cutSelection, deleteTableSelection, insertTextAtCursor } from './cut';
+import { pastePlainText, pasteSelection } from './paste';
+import { pasteImageSrc } from './pasteImage';
+import { CopyType, PasteType } from './types';
+
+// Only editing keys may replace the selection; unknown hardware/navigation keys
+// must stay harmless (#5900), as must modifier shortcuts such as Ctrl+C (#3491).
+export function shouldCrossBlockCut(key: string, metaKey: boolean, ctrlKey: boolean): boolean {
+    if (metaKey || ctrlKey)
+        return false;
+
+    return key === 'Backspace' || key === 'Delete' || key === 'Enter' || Array.from(key).length === 1;
+}
+
+const FOREIGN_INPUT_TYPES = new Set([
+    'deleteByCut',
+    'deleteByDrag',
+    'deleteCompositionText',
+    'insertCompositionText',
+    'insertFromDrop',
+    'insertFromPaste',
+    'insertFromPasteAsQuotation',
+    'insertLineBreak',
+    'insertParagraph',
+]);
+
+export function crossBlockReplacement(inputType: string, data: Nullable<string>): Nullable<string> {
+    if (FOREIGN_INPUT_TYPES.has(inputType))
+        return null;
+
+    switch (classifyInputKind(inputType)) {
+        case 'delete':
+            return '';
+        case 'insert':
+            return data ?? '';
+        default:
+            return null;
+    }
+}
+
+// JSONState shares untouched subtrees between revisions. Checking just the
+// covered top-level blocks also catches task and table edits with identical
+// text, without concatenating every paragraph in a large selection.
+function selectedBlocks(myRE: MyRE, { anchor, focus }: IResolvedTextSelection) {
+    const a = anchor.path[0];
+    const b = focus.path[0];
+    if (typeof a !== 'number' || typeof b !== 'number')
+        return [];
+    return myRE.editor.transactions.candidateState.slice(Math.min(a, b), Math.max(a, b) + 1);
+}
+
+class Clipboard {
+    public copyType: CopyType = CopyType.NORMAL;
+    public pasteType: PasteType = PasteType.NORMAL;
+    public copyInfo: string = '';
+
+    get selection() {
+        return this.myRE.editor.selection;
+    }
+
+    get scrollPage() {
+        return this.myRE.editor.scrollPage;
+    }
+
+    static create(myRE: MyRE) {
+        const clipboard = new Clipboard(myRE);
+        clipboard._listen();
+
+        return clipboard;
+    }
+
+    constructor(public myRE: MyRE) {}
+
+    // Replacing the document can reuse both the block and its DOM node.
+    isCurrentTarget(block: Nullable<Content>, documentGeneration: number): boolean {
+        return documentGeneration === this.myRE.editor.documentGeneration
+            && !this.myRE.isReadOnly && this.myRE.isBlockInDocument(block);
+    }
+
+    // A delayed read must not replace a later selection in the same paragraph.
+    // Only compare the target text so edits to other blocks can still commit.
+    captureTextTarget(block: Content, documentGeneration: number, cursor = block.getCursor()) {
+        const { text } = block;
+        return () => {
+            if (!cursor || !this.isCurrentTarget(block, documentGeneration) || block.text !== text)
+                return false;
+            const current = block.getCursor();
+            return !!current && current.start.offset === cursor.start.offset
+                && current.end.offset === cursor.end.offset && current.direction === cursor.direction;
+        };
+    }
+
+    private _listen() {
+        const ownsEvent = () => {
+            if (this.myRE.hasFocus())
+                return true;
+            return this.myRE.isReadOnly
+                && !document.activeElement?.matches('input, textarea, [contenteditable="true"]')
+                && this.myRE.domNode.contains(document.getSelection()?.anchorNode ?? null);
+        };
+
+        const copyCutHandler = (event: Event) => {
+            if (!ownsEvent() || !isClipboardEvent(event))
+                return;
+            event.preventDefault();
+            event.stopPropagation();
+
+            const isCut = event.type === 'cut';
+            if (isCut && this.myRE.isReadOnly)
+                return;
+
+            this.copyHandler(event);
+
+            if (isCut)
+                this.cutHandler();
+        };
+
+        const keydownHandler = (event: Event) => {
+            if (this.myRE.isReadOnly)
+                return;
+            if (!ownsEvent() || !isKeyboardEvent(event))
+                return;
+            const { key, metaKey } = event;
+
+            if (this.selection.table.hasSelection) {
+                if (!metaKey && (key === 'Backspace' || key === 'Delete')) {
+                    event.preventDefault();
+                    deleteTableSelection(this);
+                }
+                return;
+            }
+
+            const selection = this.selection.getTextSelection();
+            if (selection?.isSelectionInSameBlock)
+                return;
+
+            if (!shouldCrossBlockCut(key, metaKey, event.ctrlKey))
+                return;
+
+            // Enter over a cross-block selection: suppress the corrupting native
+            // Enter and mirror the same-block path — delete then split (#2443).
+            if (key === 'Enter') {
+                event.preventDefault();
+                this.cutHandler();
+                const block = this.myRE.editor.activeContentBlock;
+                if (!event.shiftKey && block instanceof Format)
+                    block.enterHandler(event);
+                return;
+            }
+
+            if (key === 'Backspace' || key === 'Delete') {
+                event.preventDefault();
+                this.cutHandler();
+            }
+            // A printable key may start an IME session or produce no text.
+            // Wait for beforeinput to cut and insert in a single transaction.
+            else if (!selection || !('onbeforeinput' in this.myRE.domNode)) {
+                this.cutHandler();
+            }
+        };
+
+        const beforeInputHandler = (event: Event) => {
+            if (this.myRE.isReadOnly)
+                return;
+            if (!ownsEvent() || !isInputEvent(event) || !event.cancelable)
+                return;
+
+            const replacement = crossBlockReplacement(event.inputType, event.data);
+            if (replacement == null || document.getSelection()?.isCollapsed !== false)
+                return;
+
+            if (this.selection.getTextSelection()?.isSelectionInSameBlock !== false)
+                return;
+
+            event.preventDefault();
+            this.cutHandler();
+
+            if (replacement)
+                insertTextAtCursor(this, replacement);
+        };
+
+        const pasteHandler = (event: Event) => {
+            if (ownsEvent() && isClipboardEvent(event))
+                this.pasteHandler(event);
+        };
+
+        const { eventCenter } = this.myRE;
+
+        eventCenter.attachDOMEvent(document, 'copy', copyCutHandler);
+        eventCenter.attachDOMEvent(document, 'cut', copyCutHandler);
+        eventCenter.attachDOMEvent(document, 'paste', pasteHandler);
+        eventCenter.attachDOMEvent(document, 'keydown', event => this.myRE.transact(() => keydownHandler(event)));
+        eventCenter.attachDOMEvent(document, 'beforeinput', event => this.myRE.transact(() => beforeInputHandler(event)));
+    }
+
+    getClipboardData(): IClipboardPayload {
+        return getClipboardData(this);
+    }
+
+    copyHandler(event: ClipboardEvent): void {
+        writeClipboardData(this, event);
+    }
+
+    cutHandler(): void {
+        if (!this.myRE.canMutate)
+            return;
+        this.myRE.transact(() => cutSelection(this));
+    }
+
+    pasteHandler(
+        event: ClipboardEvent,
+        rawText?: string,
+        rawHtml?: string,
+    ): Promise<void> {
+        if (!this.myRE.canMutate)
+            return Promise.resolve();
+        return pasteSelection(this, event, rawText, rawHtml);
+    }
+
+    copyAsMarkdown() {
+        this.copyType = CopyType.COPY_AS_MARKDOWN;
+        document.execCommand('copy');
+        this.copyType = CopyType.NORMAL;
+    }
+
+    copyAsHtml() {
+        this.copyType = CopyType.COPY_AS_HTML;
+        document.execCommand('copy');
+        this.copyType = CopyType.NORMAL;
+    }
+
+    copyAsRich() {
+        this.copyType = CopyType.COPY_AS_RICH;
+        document.execCommand('copy');
+        this.copyType = CopyType.NORMAL;
+    }
+
+    // Copies the whole block; resolves false when the clipboard refuses the write. Uses the
+    // Clipboard API, not execCommand: the block menu has taken focus from the editor (#5808).
+    async copyBlockAs(block: Parent, copyType: CopyType): Promise<boolean> {
+        const { html, text } = getBlockClipboardData(this, block, copyType);
+        try {
+            if (html) {
+                await navigator.clipboard.write([new ClipboardItem({
+                    'text/html': new Blob([html], { type: 'text/html' }),
+                    'text/plain': new Blob([text], { type: 'text/plain' }),
+                })]);
+            }
+            else {
+                await navigator.clipboard.writeText(text);
+            }
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
+
+    // Read explicitly: Chromium no longer dispatches paste for execCommand('paste').
+    async pasteAsPlainText(): Promise<void> {
+        const isCurrent = this.captureReadTarget();
+        if (!isCurrent)
+            return;
+        const text = await this._readClipboardText();
+        if (text && isCurrent())
+            await pastePlainText(this, text);
+    }
+
+    captureReadTarget(selection = this.selection.getTextSelection()) {
+        if (!selection)
+            return;
+        const { anchor, focus, isSelectionInSameBlock } = selection;
+        const { documentGeneration } = this.myRE.editor;
+        if (!this.isCurrentTarget(anchor.block, documentGeneration))
+            return;
+        if (isSelectionInSameBlock)
+            return this.captureTextTarget(anchor.block, documentGeneration);
+
+        // Commit earlier input before capturing the nodes the paste can replace.
+        this.myRE.flush();
+        const blocks = selectedBlocks(this.myRE, selection);
+        if (!blocks.length)
+            return;
+        const anchorText = anchor.block.text;
+        const focusText = focus.block.text;
+        return () => {
+            if (!this.isCurrentTarget(anchor.block, documentGeneration) || !this.isCurrentTarget(focus.block, documentGeneration)
+                || anchor.block.text !== anchorText || focus.block.text !== focusText) {
+                return false;
+            }
+            const current = this.selection.getTextSelection();
+            if (current?.anchor.block !== anchor.block || current.anchor.offset !== anchor.offset
+                || current.focus.block !== focus.block || current.focus.offset !== focus.offset) {
+                return false;
+            }
+            const next = selectedBlocks(this.myRE, current);
+            return next.length === blocks.length && next.every((block, i) => block === blocks[i]);
+        };
+    }
+
+    pasteImage(src: string): Promise<void> {
+        return pasteImageSrc(this, src);
+    }
+
+    private async _readClipboardText(): Promise<string> {
+        // Sandboxed hosts supply a clipboard bridge; standalone browsers use the Clipboard API.
+        const reader = this.myRE.options.clipboardText;
+        if (typeof reader === 'function') {
+            try {
+                return await reader();
+            }
+            catch {
+                return '';
+            }
+        }
+
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+            try {
+                return await navigator.clipboard.readText();
+            }
+            catch {
+                return '';
+            }
+        }
+
+        return '';
+    }
+
+    copy(type: CopyType, info: string) {
+        this.copyType = type;
+        this.copyInfo = info;
+        document.execCommand('copy');
+        this.copyType = CopyType.NORMAL;
+    }
+}
+
+export default Clipboard;

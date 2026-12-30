@@ -79,7 +79,7 @@ test('long source follows wheel, outer scrollbar and keyboard, then saves and fi
   const { app, page, filePath } = await launch()
   try {
     await enterSourceMode(page, app)
-    // Muya's floating tools inspect the whole hit stack, including elements
+    // MyRE's floating tools inspect the whole hit stack, including elements
     // behind the visible source editor (#4731).
     expect(await page.locator('.source-code').evaluate((pane) => {
       const { left, top, width } = pane.getBoundingClientRect()

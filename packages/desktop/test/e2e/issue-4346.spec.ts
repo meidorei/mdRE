@@ -2,7 +2,7 @@
 // 'bulletMarkerOrDelimiter' of 'block2.children[0]' as it is undefined.
 //
 // Adjacent-stack reproduction covers the same null-block-guard family the
-// original stack lives in (Muya.dispatchChange -> getMarkdown ->
+// original stack lives in (MyRE.dispatchChange -> getMarkdown ->
 // ExportMarkdown.generate). The bug surface is list/backspace mutation in
 // packages/muyajs/lib/contentState/ + packages/muyajs/lib/utils/exportMarkdown.js.
 import { expect, test } from '@playwright/test'

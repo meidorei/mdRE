@@ -4,7 +4,7 @@ import { launchWithMarkdown, sendIpcToRenderer, focusEditor } from './helpers'
 
 // Regression: selecting a word and opening the find bar (Cmd+F) must prefill
 // the find input with the selection and run the search. The migration to
-// @muyajs/core made the engine emit a collapsed `selection-change` when the
+// @myre/core made the engine emit a collapsed `selection-change` when the
 // find bar steals editor focus; the store used to clobber `searchMatches` on
 // that empty selection, wiping the just-prefilled value and the match list.
 test.describe('Find bar prefill from selection', () => {

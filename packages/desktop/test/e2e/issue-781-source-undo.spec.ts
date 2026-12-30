@@ -8,9 +8,9 @@ import {
 } from './helpers'
 
 // Issue #781 — Undo/redo while in Source Code mode must act on the CodeMirror
-// editor, not the hidden WYSIWYG (muya) engine. The Edit › Undo menu item and
+// editor, not the hidden WYSIWYG (myRE) engine. The Edit › Undo menu item and
 // Cmd/Ctrl+Z both route through `mt::editor-edit-action` → bus `undo`. Before the
-// fix only editor.vue subscribed and called muya.undo() (invisible in source
+// fix only editor.vue subscribed and called myRE.undo() (invisible in source
 // mode), so undo did nothing. sourceCode.vue now also subscribes and runs
 // CodeMirror's `undo`/`redo` command, and editor.vue's handler bails out while
 // source mode is active.

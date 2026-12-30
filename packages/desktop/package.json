@@ -27,8 +27,8 @@
     "test": "vitest run",
     "test:unit": "vitest run test/unit",
     "test:e2e": "playwright test test/e2e",
-    "typecheck": "pnpm --filter @muyajs/core build:types && vue-tsc --noEmit -p tsconfig.json",
-    "typecheck:watch": "pnpm --filter @muyajs/core build:types && vue-tsc --noEmit -p tsconfig.json --watch"
+    "typecheck": "pnpm --filter @myre/core build:types && vue-tsc --noEmit -p tsconfig.json",
+    "typecheck:watch": "pnpm --filter @myre/core build:types && vue-tsc --noEmit -p tsconfig.json --watch"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
@@ -36,7 +36,7 @@
     "@intlify/core-base": "^11.4.16",
     "@jsr/std__path": "^1.1.6",
     "@marktext/file-icons": "^1.1.0",
-    "@muyajs/core": "workspace:*",
+    "@myre/core": "workspace:*",
     "@vscode/ripgrep": "^1.18.0",
     "arg": "^5.0.2",
     "axios": "^1.21.0",

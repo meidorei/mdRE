@@ -52,9 +52,9 @@ test.describe('Find bar', () => {
 // Coverage backfill (checklist items 152, 153, 180, 181, 183, 184, 185, 186,
 // 187, 189, 191, 194). Each test exercises the DESKTOP find-bar Vue component
 // (packages/desktop/src/renderer/src/components/search/index.vue) wired to the
-// @muyajs/core engine through the renderer bus + `mt::editor-edit-action` IPC.
+// @myre/core engine through the renderer bus + `mt::editor-edit-action` IPC.
 // The engine-side search/replace/matchString behaviors are already unit-tested
-// in packages/muya; these specs only lock the desktop UI + IPC wiring.
+// in packages/myRE; these specs only lock the desktop UI + IPC wiring.
 // ---------------------------------------------------------------------------
 
 const SEARCH_BAR = '.search-bar'
