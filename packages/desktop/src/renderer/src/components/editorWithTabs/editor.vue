@@ -523,8 +523,9 @@ watch(tabSize, (value, oldValue) => {
   }
 })
 
-watch([theme, mermaidLightTheme, mermaidDarkTheme], () => {
-  if (!editor.value) return
+watch([theme, mermaidLightTheme, mermaidDarkTheme, sourceCode], () => {
+  // Rebuilding MyRE restores its selection. Defer that until CodeMirror closes.
+  if (!editor.value || sourceCode.value) return
   const dark = isDarkThemeId(theme.value)
   const mermaidTheme = resolveMermaidTheme(
     theme.value,

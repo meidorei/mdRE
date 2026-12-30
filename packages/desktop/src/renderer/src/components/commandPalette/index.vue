@@ -50,7 +50,7 @@
                   class="command-item"
                   :class="{ active: index === selectedCommandIndex, disabled: !canRun(item.id) }"
                   :aria-disabled="!canRun(item.id)"
-                  @click="search(item.id)"
+                  @click="search(item.id, $event)"
                 >
                   <span
                     class="title"
@@ -102,6 +102,7 @@ import { useProjectStore } from '@/store/project'
 import { useEditorStore } from '@/store/editor'
 import { ref, shallowRef, onMounted, onBeforeUnmount, nextTick, onBeforeUpdate, computed, watch } from 'vue'
 import { useCommandCenterStore } from '@/store/commandCenter'
+import { rememberThemeClick } from '@/util/themeTransition'
 import log from 'electron-log'
 import bus from '../../bus'
 import loading from '../loading/index.vue'
@@ -288,7 +289,7 @@ const handleEnter = (event: KeyboardEvent) => {
   search()
 }
 
-const search = (commandId: string | null = null) => {
+const search = (commandId: string | null = null, event?: MouseEvent) => {
   if (query.value.trim() !== requestedQuery) {
     updateCommands()
     return
@@ -296,7 +297,7 @@ const search = (commandId: string | null = null) => {
   if (pendingSearch.value && !availableCommands.value.length) return
 
   if (commandId) {
-    executeCommand(commandId)
+    executeCommand(commandId, event)
     return
   } else if (
     selectedCommandIndex.value >= 0 &&
@@ -359,7 +360,7 @@ const updateCommands = () => {
   selectedCommandIndex.value = availableCommands.value.length ? 0 : -1
 }
 
-const executeCommand = (commandId: string) => {
+const executeCommand = (commandId: string, event?: MouseEvent) => {
   if (!canRun(commandId) || !canRun(currentCommand.value?.id ?? '')) return
   const command = availableCommands.value.find((c) => c.id === commandId)
   if (!command) {
@@ -371,6 +372,9 @@ const executeCommand = (commandId: string) => {
   if (!cmd) return
   const { executeSubcommand } = cmd
   if (executeSubcommand) {
+    if (cmd.id === 'window.change-theme' && event && typeof command.value === 'string') {
+      rememberThemeClick(command.value, event)
+    }
     showCommandPalette.value = false
     executeSubcommand(commandId, command.value)
   } else {

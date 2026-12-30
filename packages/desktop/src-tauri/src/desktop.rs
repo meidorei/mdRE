@@ -306,7 +306,16 @@ impl Host {
         if let Some(map) = live.as_object_mut() {
             // Existing frames cannot switch their decorations in place.
             map.remove("titleBarStyle");
-            if !map.is_empty() {
+            if map.contains_key("theme") {
+                // Native menu clicks never reach the webview. Sample once and
+                // send each window only the position within its own content.
+                let app = window.app_handle();
+                let cursor = app.cursor_position().ok();
+                for (label, target) in app.webview_windows() {
+                    let origin = cursor.and_then(|p| windows::theme_origin(&target, p));
+                    self.event(&label, "mt::user-preference", (&live, origin));
+                }
+            } else if !map.is_empty() {
                 self.broadcast("mt::user-preference", json!([live]));
             }
         }

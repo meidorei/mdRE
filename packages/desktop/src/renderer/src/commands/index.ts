@@ -703,9 +703,7 @@ export const getCommandsWithDescriptions = async(): Promise<CommandDescriptor[]>
             subcommand.description = t('menu.theme.ulyssesLight')
           }
         }
-      }
-
-      if (subcommands && Array.isArray(subcommands)) {
+      } else if (subcommands && Array.isArray(subcommands)) {
         updateDescriptions(subcommands)
       }
     }

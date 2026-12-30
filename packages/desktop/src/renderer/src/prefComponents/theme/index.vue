@@ -97,7 +97,7 @@
           :class="{ active: selectedTheme === item.name }"
           :aria-label="themeLabel(item.name)"
           :aria-pressed="selectedTheme === item.name"
-          @click="selectTheme(item.name)"
+          @click="selectTheme(item.name, $event)"
         >
           <theme-preview :name="item.name" />
           <span>{{ themeLabel(item.name) }}</span>
@@ -112,6 +112,7 @@ import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { isDarkThemeId } from 'common/theme'
+import { rememberThemeClick } from '@/util/themeTransition'
 import { usePreferencesStore, type PreferencesState } from '@/store/preferences'
 import { preferenceLabel } from '../registry'
 import Bool from '../common/bool/index.vue'
@@ -143,7 +144,10 @@ const openPicker = (target: ThemeTarget): void => {
   filter.value = 'all'
   pickerOpen.value = true
 }
-const selectTheme = (name: string): void => {
+const selectTheme = (name: string, event: MouseEvent): void => {
+  if (pickerTarget.value === 'theme' || isDarkThemeId(name) === isDarkThemeId(theme.value)) {
+    rememberThemeClick(name, event)
+  }
   onSelectChange(pickerTarget.value, name)
   pickerOpen.value = false
 }

@@ -8,6 +8,7 @@ import type { IKeyboardLayoutInfo, IKeyboardMapping } from 'native-keymap'
 import type { TabOptions, SidebarOpenOptions, PageOptions, ExportType, SerializedStat, LineEnding, FileChangeDetail, PandocExportPayload } from './files'
 import type { MenuTemplate, MenuPopupPosition } from './menu'
 import type { PandocCommandInfo } from './pandoc'
+import type { StateIpcInvokeChannels, StateIpcMainEvents, WorkspaceDescriptor } from './applicationState'
 
 export interface SaveDialogRequest {
   title?: string
@@ -33,7 +34,8 @@ export type SaveDocumentResult =
   | { status: 'saved'; pathname: string; filename: string; savedMarkdown: string }
   | { status: 'canceled' | 'failed' }
 
-import type { StateIpcInvokeChannels, StateIpcMainEvents, WorkspaceDescriptor } from './applicationState'
+// Fractions of the receiving window's content area, independent of DPI and page zoom.
+export type ThemeOrigin = [x: number, y: number]
 
 export interface UpdateStatus {
   phase: 'idle' | 'checking' | 'current' | 'manual' | 'available' | 'downloading' | 'ready' | 'invalid' | 'error' | 'failed'
@@ -289,7 +291,7 @@ export interface IpcMainEventChannels extends StateIpcMainEvents {
   'mt::toggle-view-mode-entry': [entry: string]
   'mt::update-file': [payload: { type: 'add' | 'change' | 'unlink'; change: FileChangeDetail }]
   'mt::update-object-tree': [payload: ProjectTreeEvent]
-  'mt::user-preference': [partial: unknown]
+  'mt::user-preference': [partial: unknown, themeOrigin?: ThemeOrigin | null]
   'mt::window-active-status': [active: boolean]
   'mt::window-enter-full-screen': []
   'mt::window-leave-full-screen': []

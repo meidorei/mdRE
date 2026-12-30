@@ -176,6 +176,17 @@ fn native_theme(prefs: &Value) -> Option<tauri::Theme> {
     }
 }
 
+pub fn theme_origin(
+    window: &WebviewWindow,
+    cursor: tauri::PhysicalPosition<f64>,
+) -> Option<[f64; 2]> {
+    let pos = window.inner_position().ok()?;
+    let size = window.inner_size().ok()?;
+    let x = (cursor.x - f64::from(pos.x)) / f64::from(size.width);
+    let y = (cursor.y - f64::from(pos.y)) / f64::from(size.height);
+    ((0.0..1.0).contains(&x) && (0.0..1.0).contains(&y)).then_some([x, y])
+}
+
 pub fn apply_theme(app: &AppHandle, prefs: &Value) {
     let theme = native_theme(prefs);
     let color = theme_background(prefs["theme"].as_str().unwrap_or("light"));

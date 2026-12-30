@@ -1,7 +1,8 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, screen } from 'electron'
 import type { BrowserWindow as IBrowserWindow } from 'electron'
 import log from 'electron-log'
 import { TypedEmitter } from '@shared/types/typedEmitter'
+import type { ThemeOrigin } from '@shared/types/ipc'
 import Watcher, {
   WATCHER_STABILITY_THRESHOLD,
   WATCHER_STABILITY_POLL_INTERVAL
@@ -447,8 +448,18 @@ class WindowManager extends TypedEmitter<WindowManagerEvents> {
         delete prefs.titleBarStyle
       }
       if (Object.keys(prefs).length > 0) {
+        const cursor = typeof prefs.theme === 'string' ? screen.getCursorScreenPoint() : null
         for (const { browserWindow } of this._windows.values()) {
-          browserWindow?.webContents.send('mt::user-preference', prefs)
+          if (!browserWindow) continue
+          if (cursor) {
+            const { x, y, width, height } = browserWindow.getContentBounds()
+            const origin: ThemeOrigin = [(cursor.x - x) / width, (cursor.y - y) / height]
+            if (origin.every(n => n >= 0 && n < 1)) {
+              browserWindow.webContents.send('mt::user-preference', prefs, origin)
+              continue
+            }
+          }
+          browserWindow.webContents.send('mt::user-preference', prefs)
         }
       }
     })

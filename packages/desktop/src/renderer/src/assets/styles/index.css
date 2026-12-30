@@ -101,6 +101,28 @@
   --notificationErrorBg: #ff6969;
 }
 
+/* Reveal the new window over a stationary, opaque snapshot of the old theme. */
+:root.theme-reveal::view-transition {
+  pointer-events: none;
+}
+
+:root.theme-reveal::view-transition-old(root),
+:root.theme-reveal::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* Keep a closing picker or palette out of both snapshots. */
+:root.theme-reveal :is(.pref-theme, .command-palette) .dialog-fade-leave-active {
+  display: none;
+}
+
+/* The title's own fade would put light text over the new light background. */
+:root.theme-reveal .title-bar,
+:root.theme-reveal .title-bar :is(.title, .filename) {
+  transition: none;
+}
+
 ::-webkit-scrollbar,
 ::-webkit-scrollbar-corner {
   background: var(--floatHoverColor);

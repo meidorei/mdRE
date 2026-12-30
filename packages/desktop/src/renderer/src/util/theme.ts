@@ -64,6 +64,7 @@ export const addThemeStyle = (theme: string): void => {
     themeStyleEle.id = THEME_STYLE_ID
     document.head.appendChild(themeStyleEle)
   }
+  themeStyleEle.dataset.theme = theme
 
   switch (theme) {
     case 'light':
