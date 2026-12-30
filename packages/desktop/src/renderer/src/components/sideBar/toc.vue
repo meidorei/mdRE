@@ -50,7 +50,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useEditorStore } from '@/store/editor'
 import { usePreferencesStore } from '@/store/preferences'
 import { deriveKeyedToc } from '@/util/tocKeys'
-import { updateTocRows, type TocRow } from './tocRows'
+import { remapTocFolds, updateTocRows, type TocRow } from './tocRows'
 import { sanitize, TOC_DOMPURIFY_CONFIG } from '@/util/dompurify'
 import bus from '../../bus'
 import { storeToRefs } from 'pinia'
@@ -161,6 +161,15 @@ const branchKeys = computed(() => {
   visit(keyedToc.value)
   return keys
 })
+watch([() => currentFile.value?.id, branchKeys], ([tabId, keys], [previousId, previous]) => {
+  const file = currentFile.value
+  if (tabId !== previousId || !file?.tocCollapsedKeys?.length) return
+  const folded = remapTocFolds(file.tocCollapsedKeys, previous, keys)
+  if (!folded) return
+  file.tocCollapsedKeys = folded
+  documentViewChanged()
+})
+
 const canToggleAll = computed(() => branchKeys.value.size > 0)
 const allCollapsed = computed(() => keyedToc.value.every(node =>
   !node.children.length || collapsedKeys.value.has(node.key)

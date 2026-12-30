@@ -97,6 +97,35 @@ test.describe('TOC state belongs to each open tab (#4914)', () => {
     await expect.poll(() => visibleLabels(page)).toEqual(renamed)
   })
 
+  for (const folded of ['B', 'C']) {
+    test(`the fold follows ${folded} when the first section takes the second section's name`, async() => {
+      const before = folded === 'B' ? ['A', 'B', 'C', 'C1'] : ['A', 'B', 'B1', 'B2', 'C']
+      const renamed = before.map(label => label === 'B' ? 'C' : label)
+      await toggleNode(page, folded)
+      await expect.poll(() => visibleLabels(page)).toEqual(before)
+
+      const first = page.locator('.mu-editor h2').first()
+      await first.click()
+      await page.keyboard.press('End')
+      await page.keyboard.press('Shift+ArrowLeft')
+      await page.keyboard.insertText('C')
+      const headings = page.locator('.side-bar-toc .el-tree-node__label:visible').filter({ hasText: /^C$/ })
+      await expect(headings).toHaveCount(2)
+      await expect(headings.first()).toHaveAttribute('data-toc-key', '["c",0]')
+      await expect(headings.last()).toHaveAttribute('data-toc-key', '["c",1]')
+      await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect.poll(() => visibleLabels(page)).toEqual(before)
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y')
+      await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+      await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, MARKDOWN)
+      await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
+      await switchTab(app, page, 0)
+      await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+    })
+  }
+
   test('keeps folds separate from document contents without dirtying the document', async() => {
     await toggleNode(page, 'B')
     const state = await page.evaluate(() => {

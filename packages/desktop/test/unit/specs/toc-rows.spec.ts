@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowRef, watch } from 'vue'
-import { updateTocRows } from '@/components/sideBar/tocRows'
+import { remapTocFolds, updateTocRows } from '@/components/sideBar/tocRows'
 import { deriveKeyedToc } from '@/util/tocKeys'
 
 const outline = (label: string, html: string) => deriveKeyedToc([
@@ -9,6 +9,29 @@ const outline = (label: string, html: string) => deriveKeyedToc([
   ] },
   { slug: 'three', label: 'Note', githubSlug: 'note' }
 ])
+
+describe('outline folds', () => {
+  const original = new Map([['first', 'b'], ['second', 'c'], ['nested', 'sub']])
+  const renamed = new Map([['first', 'c'], ['second', 'c-2'], ['nested', 'sub']])
+
+  it('tracks both branches when renaming also changes the occurrence of the next heading', () => {
+    expect(remapTocFolds(['b'], original, renamed)).toEqual(['c'])
+    expect(remapTocFolds(['c'], original, renamed)).toEqual(['c-2'])
+    const keys = ['b', 'sub', 'c']
+    const result = remapTocFolds(keys, original, renamed)
+    expect(result).toEqual(['c', 'sub', 'c-2'])
+    expect(remapTocFolds(['c', 'sub', 'c-2'], renamed, original)).toEqual(keys)
+    expect(keys).toEqual(['b', 'sub', 'c'])
+  })
+
+  it('leaves unrelated folds and a replacement set of live blocks alone', () => {
+    expect(remapTocFolds(['sub'], original, renamed)).toBeUndefined()
+    const replaced = new Map([['new-first', 'c'], ['new-second', 'c-2']])
+    expect(remapTocFolds(['b', 'c'], original, replaced)).toBeUndefined()
+    expect(remapTocFolds(['b', 'c-2'], original, renamed)).toEqual(['c', 'c-2'])
+    expect(remapTocFolds(['c', 'c-2'], original, renamed)).toEqual(['c-2'])
+  })
+})
 
 describe('outline rows', () => {
   it('updates the edited label without replacing the tree or invalidating an unaffected label', () => {

@@ -46,3 +46,19 @@ export const updateTocRows = (rows: TocRow[], nodes: KeyedTocNode[]): TocRow[] =
   })
   return markRaw(create(nodes))
 }
+
+// Content keys are numbered in document order. Resolve every change against
+// the same snapshot so B → C and C → C(2) do not move the first fold twice.
+export const remapTocFolds = (
+  folded: readonly string[],
+  previous: ReadonlyMap<string, string>,
+  current: ReadonlyMap<string, string>
+): string[] | undefined => {
+  const changed = new Map<string, string>()
+  for (const [treeKey, key] of previous) {
+    const next = current.get(treeKey)
+    if (next && key !== next) changed.set(key, next)
+  }
+  if (!folded.some(key => changed.has(key))) return
+  return [...new Set(folded.map(key => changed.get(key) ?? key))]
+}
