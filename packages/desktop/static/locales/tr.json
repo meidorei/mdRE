@@ -2,7 +2,7 @@
   "updates": {
     "check": "Güncellemeleri denetle",
     "whatsNew": "Yenilikler",
-    "highlights": "Kurulu ve taşınabilir sürümler için Yardım menüsünden GitHub sürümlerini denetleyin.\n\nmdRE imzayı doğrular ve kaydedilmemiş belgeleri sorar. Ayarlar için mdRE Hakkında bölümüne bakın.",
+    "highlights": "Uzun belgelerde başlıkları düzenlerken içindekiler tablosu da güncellenir. Daraltılmış bir bölüme başka bir bölümle aynı başlığı verseniz bile bölüm daraltılmış olarak kalır.\n\nHızlı Aç artık köşeli ayraç içeren dosya adlarını doğru eşleştirir. Giriş yönteminin önerisini onaylamak için Enter tuşuna bastığınızda yanlışlıkla dosya açılmaz.",
     "automatic": "Otomatik indir ve çıkışta yükle",
     "notify": "GitHub güncellemelerini otomatik denetle",
     "checking": "GitHub denetleniyor…",

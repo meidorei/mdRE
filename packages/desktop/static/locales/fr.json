@@ -2,7 +2,7 @@
   "updates": {
     "check": "Rechercher des mises à jour",
     "whatsNew": "Nouveautés",
-    "highlights": "Le menu Aide permet de vérifier les versions sur GitHub, en mode installé ou portable.\n\nmdRE vérifie la signature et signale les documents non enregistrés. Réglages dans « À propos de mdRE ».",
+    "highlights": "Dans les longs documents, la table des matières se met à jour pendant la modification des titres. Une section repliée le reste même si vous lui donnez le même titre qu’à une autre section.\n\n« Ouverture rapide » reconnaît désormais les noms de fichiers contenant des crochets. Appuyer sur Entrée pour valider une suggestion de la méthode de saisie n’ouvre plus de fichier par erreur.",
     "automatic": "Télécharger automatiquement et installer à la fermeture",
     "notify": "Vérifier automatiquement les versions sur GitHub",
     "checking": "Vérification sur GitHub…",

@@ -2,7 +2,7 @@
   "updates": {
     "check": "Nach Updates suchen",
     "whatsNew": "Neu in dieser Version",
-    "highlights": "Das Hilfemenü sucht für die installierte und die portable Version nach Updates auf GitHub.\n\nmdRE prüft die Signatur und fragt nach ungespeicherten Änderungen. Einstellungen unter „Über mdRE“.",
+    "highlights": "In langen Dokumenten aktualisiert sich das Inhaltsverzeichnis beim Bearbeiten von Überschriften. Eingeklappte Abschnitte bleiben auch dann eingeklappt, wenn Sie ihnen denselben Titel wie einem anderen Abschnitt geben.\n\n„Schnell öffnen“ findet jetzt auch Dateinamen mit eckigen Klammern. Wenn Sie einen Vorschlag der Eingabemethode mit der Eingabetaste bestätigen, öffnet sich keine Datei mehr versehentlich.",
     "automatic": "Updates automatisch laden und beim Beenden installieren",
     "notify": "Automatisch auf GitHub nach Updates suchen",
     "checking": "GitHub wird geprüft…",

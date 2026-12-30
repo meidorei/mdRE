@@ -2,7 +2,7 @@
   "updates": {
     "check": "Buscar actualizaciones",
     "whatsNew": "Novedades",
-    "highlights": "Busca versiones en GitHub desde Ayuda, tanto en la edición instalada como en la portátil.\n\nmdRE verifica la firma y pregunta por los cambios sin guardar. Configura las actualizaciones en Acerca de mdRE.",
+    "highlights": "La tabla de contenidos se actualiza al editar los títulos de documentos largos. Si cambias el título de una sección contraída y coincide con el de otra, la sección sigue contraída.\n\nApertura Rápida ya reconoce los nombres de archivo con corchetes. Pulsar Intro para confirmar una sugerencia del método de entrada ya no abre un archivo por error.",
     "automatic": "Descargar automáticamente e instalar al salir",
     "notify": "Buscar actualizaciones en GitHub automáticamente",
     "checking": "Consultando GitHub…",

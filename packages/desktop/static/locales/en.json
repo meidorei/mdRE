@@ -2,7 +2,7 @@
   "updates": {
     "check": "Check for updates",
     "whatsNew": "What’s new",
-    "highlights": "Check GitHub for new releases from the Help menu in both installed and portable editions.\n\nBefore updating, mdRE verifies the signature and asks about unsaved work. Manage updates in About mdRE.",
+    "highlights": "The outline updates as you edit headings in long documents. A collapsed section stays collapsed even if you give it the same title as another section.\n\nQuick Open now matches file names containing square brackets. Pressing Enter to confirm an input method suggestion no longer opens a file by mistake.",
     "automatic": "Download updates automatically and install on exit",
     "notify": "Check GitHub for updates automatically",
     "checking": "Checking GitHub releases…",

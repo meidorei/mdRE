@@ -2,7 +2,7 @@
   "updates": {
     "check": "Verificar atualizações",
     "whatsNew": "Novidades",
-    "highlights": "Consulte as versões do GitHub no menu Ajuda, tanto na edição instalada como na portátil.\n\nO mdRE verifica a assinatura e pergunta sobre alterações não salvas. Configure as atualizações em Sobre o mdRE.",
+    "highlights": "Em documentos longos, o índice é atualizado enquanto você edita os títulos. Uma seção recolhida continua recolhida mesmo que você dê a ela o mesmo título de outra seção.\n\nA Abertura Rápida agora reconhece nomes de arquivos com colchetes. Pressionar Enter para confirmar uma sugestão do método de entrada não abre mais um arquivo por engano.",
     "automatic": "Baixar automaticamente e instalar ao sair",
     "notify": "Verificar automaticamente atualizações no GitHub",
     "checking": "Consultando o GitHub…",

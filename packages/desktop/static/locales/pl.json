@@ -2,7 +2,7 @@
   "updates": {
     "check": "Sprawdź aktualizacje",
     "whatsNew": "Co nowego",
-    "highlights": "W menu Pomoc sprawdzisz wydania na GitHubie w wersji zainstalowanej i przenośnej.\n\nPrzed aktualizacją mdRE sprawdza podpis i pyta o niezapisane dokumenty. Ustawienia znajdziesz w sekcji O mdRE.",
+    "highlights": "W długich dokumentach konspekt aktualizuje się podczas edycji nagłówków. Zwinięta sekcja pozostaje zwinięta, nawet jeśli nadasz jej taki sam tytuł jak innej sekcji.\n\n„Szybkie otwieranie” poprawnie wyszukuje nazwy plików z nawiasami kwadratowymi. Zatwierdzenie podpowiedzi metody wprowadzania klawiszem Enter nie otwiera już przypadkowo pliku.",
     "automatic": "Pobieraj automatycznie i instaluj przy zamykaniu",
     "notify": "Automatycznie sprawdzaj aktualizacje na GitHubie",
     "checking": "Sprawdzanie wydań…",

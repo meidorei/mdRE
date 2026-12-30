@@ -2,7 +2,7 @@
   "updates": {
     "check": "Zoeken naar updates",
     "whatsNew": "Wat is er nieuw",
-    "highlights": "Zoek via Help naar GitHub-releases voor de geïnstalleerde en draagbare versie.\n\nmdRE controleert de handtekening en vraagt naar niet-opgeslagen werk. Beheer updates via Over mdRE.",
+    "highlights": "In lange documenten wordt de inhoudsopgave bijgewerkt terwijl je koppen bewerkt. Een ingeklapte sectie blijft ingeklapt, ook als je deze dezelfde titel geeft als een andere sectie.\n\n‘Snel openen’ vindt nu ook bestandsnamen met vierkante haken. Als je met Enter een suggestie van de invoermethode bevestigt, wordt er geen bestand meer per ongeluk geopend.",
     "automatic": "Automatisch downloaden en bij afsluiten installeren",
     "notify": "Automatisch op GitHub naar updates zoeken",
     "checking": "GitHub controleren…",

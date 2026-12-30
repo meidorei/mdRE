@@ -2,7 +2,7 @@
   "updates": {
     "check": "Cerca aggiornamenti",
     "whatsNew": "Novità",
-    "highlights": "Dal menu Aiuto puoi cercare nuove versioni su GitHub, sia per la versione installata che per quella portatile.\n\nmdRE verifica la firma e segnala le modifiche non salvate. Gestisci gli aggiornamenti in Informazioni su mdRE.",
+    "highlights": "Nei documenti lunghi il sommario si aggiorna mentre modifichi i titoli. Una sezione compressa rimane tale anche se le dai lo stesso titolo di un’altra sezione.\n\n«Apri rapidamente» ora riconosce i nomi di file con parentesi quadre. Premere Invio per confermare un suggerimento del metodo di input non apre più un file per errore.",
     "automatic": "Scarica automaticamente e installa alla chiusura",
     "notify": "Cerca automaticamente aggiornamenti su GitHub",
     "checking": "Verifica su GitHub…",
