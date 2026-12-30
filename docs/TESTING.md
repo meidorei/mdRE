@@ -106,6 +106,27 @@
 
 回退时先退出新版，保留其未保存内容和资料副本。具体路径见[资料与回退](user/APPLICATION_DATA_DIRECTORY.md)。应用资料分离无法撤回两版写入同一 Markdown 文件的修改。
 
+## myRE 界面与焦点回归
+
+2026-12-30 在 Windows x64 验证 [PR #6](https://github.com/meidorei/mdRE/pull/6) 的代码提交 `62def78`。从干净的工作区用 `pnpm run build:tauri` 离线生成 mdRE `0.24.0`，产物和 `SHA256SUMS.txt` 位于 `dist/myre-verified-win-x64/`。程序未签名，未安装或发布。本次没有增加第三阶段的性能样本。
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `mdRE-Tauri-win-x64/mdre.exe` | 24,952,320 | `74b16d947d90a31d531521b3de23cdeae879bc867be7eda29f9a4f5e4925b026` |
+| `mdRE-Tauri-0.24.0-win-x64-portable.zip` | 50,991,172 | `769bf5676d4ce01bc0c77ceea1092cb25e1f28565a469b048e42fab9132bd7f3` |
+| `mdRE-Tauri-0.24.0-win-x64-setup.exe` | 48,190,048 | `8216fb4a2417c645cf1f7a3e17630ecf1cefdb81037bcdd44fd81463c065ac63` |
+
+- [解包校验](../packages/desktop/test/parity/package.ts)逐文件核对了 ZIP 和 NSIS 中的 199 个应用文件，内容均与程序目录一致。NSIS 另含 4 个安装与卸载文件。两种包均未打入 Pandoc，[正式程序实测](../packages/desktop/test/parity/native.ts)确认内置转换设置没有外部命令或路径。
+- **源码焦点**受点击时序影响。点击段落后立刻切换源码，myRE 可能在下一帧重设选区，把焦点从 CodeMirror 拉回隐藏的正文。Windows 实窗修复前 5 次复测有 2 次失败。新增的[引擎用例](../packages/myre/src/block/base/__tests__/formatClickCursor.spec.ts)在修复前捕获到一次多余的 `setCursor`。失去焦点时跳过延迟回调后，该文件 4 项通过，[实窗用例](../packages/desktop/test/e2e/theme-reveal.spec.ts)连续 10 次通过，覆盖源码选区替换、撤销和返回正文后的图表配色。
+- **两套宿主均通过同一组回归**。Tauri 的 `parity-tests` 调试程序和 Electron 对照程序各通过 42 项。范围为 `theme-reveal`、`preferences-window`、`outline-layout-regressions`、`command-palette`、`command-palette-localization`、`issue-5832-diagram-theme`、`themes` 和 `titlebar-selection-word-count`。包含窄窗口查找替换、设置页开关的空格与回车、减少动态效果和连续切换主题。
+- [设置窗口测试](../packages/desktop/test/e2e/preferences-window.spec.ts)先按实际宿主检查转换入口，再用独立用例模拟命令检测。Windows 显示内置转换且隐藏检测栏。前端内嵌的英文和简体中文与 Rust 宿主对齐，只改写转换标题、描述和详细说明，保留共享组件所需的检测消息。
+- **空白页按钮**恢复使用主题的主按钮配色。除[样式与对比度单测](../packages/desktop/test/unit/specs/empty-state-button-contrast.spec.ts)外，在正式程序切换默认浅色和 32 个内置主题，核对文件栏、搜索栏和关闭最后一个标签后的新建文件按钮。对照元素放在按钮所在容器，使用主题主按钮的前景和背景变量。99 次比较的文字色、背景色和渐变均与对照一致。这项检查只比较同一主题内的按钮，不代表所有主题都满足固定对比度阈值。
+- [正式程序编辑回归](../packages/desktop/test/parity/myre.ts)覆盖列表、引文、脚注、表格、保存重开及 WASM 回退。用改名前的短章节版选中“开头 📝 中英”，在新版连续重启两次，选区路径和偏移均保留，文件字节与摘要一致。会话读取 `muyaSelection`，写回 `renderedSelection`。[模式往返](../packages/desktop/test/parity/myreViews.ts)使用 `1 --sections` 在两版分别验证千段和万段文档，4 份样本的选区、输入、撤销重做和保存均通过。
+- 桌面单测通过 1,839 项，跳过 41 项。myRE 单测通过 5,370 项，跳过 76 项。实际 WASM 测试通过 3,388 项，跳过 76 项。规范与行内测试分别通过 1,347 项和 1,011 项。各套件有重复覆盖。myRE 库构建、引擎和桌面类型检查通过。引擎 ESLint 通过，根目录 ESLint 报告 0 个错误、126 条警告。
+- Rust 格式检查通过。离线锁定依赖运行 `myre-text` 和 `mdre-convert` 测试，分别通过 37 项和 171 项，两个库的 Clippy 均以 `-D warnings` 通过。
+- 在已有 Edge 上运行[无障碍扫描](../packages/myre/e2e/tests/a11y/host-scan.spec.ts)，6 个场景均无 `critical` 结果。仍有 `serious` 级别的滚动区域键盘焦点问题和斜杠菜单颜色对比度提示，以及页面地标和标题相关的 `moderate` 提示。侧栏按钮的相对对比度测试不覆盖这些项目。
+- 用已有 Edge 运行浏览器套件，首轮 804 项通过、6 项因仅适用于 macOS 而跳过、1 项连接失败。[链接后标点换行用例](../packages/myre/e2e/tests/inline/link-punctuation-wrap.spec.ts)直接访问 `http://localhost:5174/`。首轮服务器在隔离端口上，访问固定地址得到 `net::ERR_CONNECTION_REFUSED`。使用项目默认端口单独复测通过，未改动断言。
+
 ## myRE 改名后的 Windows 构建
 
 2026-12-30 在 Windows x64 用 `pnpm run build:tauri` 离线构建 mdRE `0.24.0`。输出目录为 `dist/myre-release-win-x64/`，包含构建时工作区已有的界面改动。保留版本号，未签名、安装、推送或发布。与此前同版本的包按 SHA-256 区分。
@@ -122,7 +143,7 @@
 - [源码模式往返](../packages/desktop/test/parity/myreViews.ts)用 `1 --sections` 在短章节版和本次程序上各测千段和万段文档。4 份样本的光标、输入、模式切换、撤销重做和保存均通过。这轮只验证功能。用 [myreResults.ts](../packages/desktop/test/parity/myreResults.ts) 重新汇总改名前的 `rename` 组 8 轮存档，结果与原摘要一致。第三阶段的进度仍为 1/12 组。
 - 引擎单测通过 5,369 项，跳过 76 项。WASM 测试通过 3,388 项，跳过 76 项。规范与行内解析分别通过 1,347 和 1,011 项，各套件有重复覆盖。用已安装的 Edge 运行 61 项浏览器测试，覆盖公开 API、语言、选区、跨块输入、工具栏和选项。示例验证临时引用浏览器测试包已有的 `intl-segmenter-polyfill@0.4.4`。
 - 桌面单测复测通过 1,837 项，跳过 41 项。[侧栏按钮对比度](../packages/desktop/test/unit/specs/empty-state-button-contrast.spec.ts)有 2 项失败，测试仍从 `tree.vue` 和 `search.vue` 提取 `.is-text.is-has-bg` 的局部颜色规则。改名前的工作区已移除这两处规则，这次没有改动两个组件和该测试。首次超时的窗口布局测试单独和全量复测均通过。
-- 在正式程序切换默认浅色和 32 个内置主题，分别检查文件栏与搜索栏的文件夹按钮。按测试中的相对标准，在实际背景上合成文字与背景色，比较同一主题的标准主按钮。共 66 次比较，以下 7 个主题的两处按钮对比度较低，仍待界面工作处理。受影响的主题为 `ayu-dark`、`ayu-mirage`、`everforest-dark`、`one-dark`、`palenight`、`solarized-dark`、`tokyo-night-light`。
+- 该包的文件栏与搜索栏在 33 个主题下共测 66 次。初次记录 7 个主题低于各自主按钮的对比度，复核后更正为 6 个，分别是 `ayu-dark`、`ayu-mirage`、`everforest-dark`、`palenight`、`solarized-dark` 和 `tokyo-night-light`。初测只读取 `backgroundColor`，将 `one-dark` 的渐变背景当成透明色。其主按钮白字与两个渐变端点的对比度约为 3.98 和 4.31，该包的文件栏按钮为 5.65。修复与复测见[界面与焦点回归](#myre-界面与焦点回归)。
 
 ## 长文档中的短章节
 

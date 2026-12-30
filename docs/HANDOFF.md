@@ -2,7 +2,7 @@
 
 **2026-12-30 · `codex/t` · 基于 `v0.24.0`（`0eb0238`）· myRE 第三阶段已暂停**
 
-[暂停位置与恢复顺序](#暂停位置与恢复顺序) · [第三至第八阶段计划](REQUIREMENTS.md#myre-第三至第八阶段计划) · [本轮验证](#本轮验证)
+[PR #6](https://github.com/meidorei/mdRE/pull/6) · [暂停位置与恢复顺序](#暂停位置与恢复顺序) · [第三至第八阶段计划](REQUIREMENTS.md#myre-第三至第八阶段计划) · [本轮验证](#本轮验证)
 
 mdRE 是桌面应用，myRE（原名 Muya）是所见即所得编辑引擎。引擎在 [packages/myre/](../packages/myre/README.md)，桌面和示例从 `@myre/core` 导入 `MyRE` 类。Rust 包名为 `myre-text`，生成的 WebAssembly 模块为 `myre_text.wasm`。
 
@@ -91,8 +91,14 @@ Windows x64 从 `v0.24.0` 开始使用正式更新公钥。后续发版使用[�
 | `b26ff2c` | 核对重复输入和保存，单独追踪首字符的编译 | [首次输入与脚本编译](TESTING.md#短章节版的首次输入与脚本编译) |
 | `b8dec8c` | 分开核对输入、连续保存和图形线程等待 | [帧间隔与垂直同步查询](TESTING.md#帧间隔与垂直同步查询) |
 | `f91f857` | 统一 myRE 显示名，记录第三至第八阶段计划 | [阶段计划](REQUIREMENTS.md#myre-第三至第八阶段计划) |
+| `1d891b6` | 迁移 myRE 包名、目录和 API，兼容旧会话的选区 | [改名验证](TESTING.md#myre-改名后的-windows-构建) |
+| `e12f4a6` | 补齐模块职责和输入后立即保存的调用路径 | [模块导览](ARCHITECTURE.md#模块导览) |
+| `1b55cae` | 两个宿主按点击位置切换主题，源码模式下暂缓图表重绘 | [主题回归](../packages/desktop/test/e2e/theme-reveal.spec.ts) |
+| `27c0529` · `1dff142` | 对齐内置转换文案，调整设置页和开关的键盘操作 | [设置窗口回归](../packages/desktop/test/e2e/preferences-window.spec.ts) |
+| `3f6a426` | 调整标签、侧栏、编辑区与查找替换，修复空白页按钮配色 | [对比度回归](../packages/desktop/test/unit/specs/empty-state-button-contrast.spec.ts) |
+| `62def78` | 正文点击的延迟回调在焦点转移后停止恢复光标 | [光标回归](../packages/myre/src/block/base/__tests__/formatClickCursor.spec.ts) |
 
-本轮从 `0eb0238` 继续，重构分阶段提交到 `codex/t`。工作区另有未提交的文档、样式与偏好设置相关修改。继续开发前先核对提交、工作区和未跟踪文件。列表项内引用的对照程序为上一轮的 `dist/muya-rust-paragraphs-win-x64/mdRE-Tauri-win-x64/mdre.exe`（`1fce0606`）。正式版 `dist/releases/v0.24.0/`（`0e266d18`）与 `dist/update-validation/`（`f2591382`）用于复核历史数据。
+本轮从 `0eb0238` 继续，重构、界面和文档修改已分批提交到 `codex/t`，见 [PR #6](https://github.com/meidorei/mdRE/pull/6)。继续开发前先核对提交、工作区和未跟踪文件。列表项内引用的对照程序为上一轮的 `dist/muya-rust-paragraphs-win-x64/mdRE-Tauri-win-x64/mdre.exe`（`1fce0606`）。正式版 `dist/releases/v0.24.0/`（`0e266d18`）与 `dist/update-validation/`（`f2591382`）用于复核历史数据。
 
 ```sh
 git status --short --branch --untracked-files=all
@@ -103,8 +109,9 @@ git ls-files --others --exclude-standard -- packages/desktop packages/myre
 ```
 
 - 先读[项目约定](../AGENTS.md)，涉及引擎再读 [myRE 约定](../packages/myre/AGENTS.md)。核对 [Cargo.lock](../packages/desktop/src-tauri/Cargo.lock)、[构建脚本](../packages/desktop/src-tauri/scripts/windows.mjs)、[前端入口](../packages/desktop/src/renderer/src/host/tauri-entry.ts)及[对照用例](../packages/desktop/test/parity/)。
+- 最近核验的是 [界面与焦点修复版](TESTING.md#myre-界面与焦点回归)，对应代码 `62def78`。本机目录为 `dist/myre-verified-win-x64/`，程序、便携包和安装包的 SHA-256 前缀分别为 `74b16d94`、`769bf567`、`8216fb4a`。文件名与既有 `0.24.0` 包相同，核对时请使用该目录的 `SHA256SUMS.txt`。
 - [myRE 改名后的本地 Release](TESTING.md#myre-改名后的-windows-构建) 位于 `dist/myre-release-win-x64/`。程序、便携包和安装包的 SHA-256 前缀分别为 `c9158e46`、`92819369`、`f359be95`。原先的性能对照继续使用下列历史版本及其原路径。
-- 改名前已有的侧栏修改使两项按钮对比度测试失败。正式程序中有 7 个主题的文件夹按钮对比度低于主按钮，见[实测记录](TESTING.md#myre-改名后的-windows-构建)。旧会话恢复、正文与源码切换、保存重开和两种包的文件校验均已通过。
+- 早期改名构建中失败的两项侧栏按钮测试已修复。主按钮背景使用 `background`，保证 One Dark 的渐变生效。若更改全局按钮样式，需要同时检查文件栏、搜索栏和关闭最后一个标签后显示的新建文件按钮。
 - [短章节版](TESTING.md#短章节版-windows-构建)在 `dist/muya-rust-short-chapters-win-x64/`。普通程序、便携包和安装包的 SHA-256 前缀分别为 `ec906717`、`70555af1`、`873f7009`。含构建时已有的界面修改，测试请用 `--user-data-dir` 指向仓库外专用资料目录，只编辑文档副本。
 - [标题编辑版](TESTING.md#标题编辑版-windows-构建)在 `dist/muya-rust-outline-rows-win-x64/`。普通程序、便携包和安装包的 SHA-256 前缀分别为 `5a765f60`、`74aece9b`、`bb4133ae`。用于对照改名、首段和文中输入。
 - [大纲文本版](TESTING.md#大纲文本版-windows-构建)在 `dist/muya-rust-outline-text-win-x64/`（`cbf3d370`），用于对照大纲折叠、方向键和标题密集文档。
