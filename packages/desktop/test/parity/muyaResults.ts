@@ -19,7 +19,8 @@ const cases = {
   'item-headings': ['10000-项首标题', '10000-段后标题', '10000-任务项标题', '10000-引用内子项标题'],
   'after-quote': ['10000-项首引用后正文', '10000-两次引用后正文', '10000-任务引用后正文', '10000-嵌套引用后正文'],
   outline: ['1000-10个标题', '10000-100个标题', '1000-100个标题', '10000-1000个标题'],
-  rename: ['1000-改名-10个标题', '10000-改名-100个标题', '1000-改名-100个标题', '10000-改名-1000个标题']
+  rename: ['1000-改名-10个标题', '10000-改名-100个标题', '1000-改名-100个标题', '10000-改名-1000个标题'],
+  middle: ['1000-文中-10个标题', '10000-文中-100个标题', '1000-文中-100个标题', '10000-文中-1000个标题']
 }
 interface Report {
   hashes: { before: string; after: string }
@@ -162,6 +163,7 @@ for (let round = 0; round < rounds; round++) {
       }
       if (group) {
         assert.equal(row.name, label)
+        assert.equal(row.paragraphIndex, group === 'middle' ? size / 2 - 6 : undefined, 'Unexpected edit position')
         assert.equal(row.wrapped, label.endsWith('-续行'))
         assert.equal('opening' in row, option === '--open')
         assert.equal('phases' in row, option === '--events')
