@@ -202,7 +202,7 @@ declare global {
     diagram: DiagramAPI
     process: ProcessShim
     rgPath: string
-    // Set by the legacy editor store at runtime; consumed by muya internals.
+    // Set by the legacy editor store at runtime; consumed by myRE internals.
     DIRNAME: string
     resolveDisplayImage?: (url: string) => string
     marktext?: {

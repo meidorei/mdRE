@@ -10,7 +10,7 @@ const checker = require('license-checker')
 // workspace exclusions at runtime from each package's own package.json so
 // version bumps stay in sync automatically.
 const repoRoot = path.resolve(__dirname, '..')
-const workspaceExclusions = ['packages/desktop', 'packages/muya']
+const workspaceExclusions = ['packages/desktop', 'packages/myre']
   .map((rel) => {
     const { name, version } = require(path.join(repoRoot, rel, 'package.json'))
     return `${name}@${version}`

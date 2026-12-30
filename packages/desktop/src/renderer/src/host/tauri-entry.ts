@@ -110,6 +110,12 @@ const start = async(): Promise<void> => {
       console.warn('Unable to prepare the editor session before mount.')
     }
   }
+  // The async bridge can receive the session before the HTML and CSS.
+  // Keep Vue, editor layout and cursor restoration behind the original
+  // stylesheets, including when one of the stylesheet requests failed.
+  if (document.readyState !== 'complete') {
+    await new Promise<void>(resolve => window.addEventListener('load', () => resolve(), { once: true }))
+  }
   const { installShortcuts } = await import('./shortcuts')
   installShortcuts(events.dispatch)
   if (editor) {

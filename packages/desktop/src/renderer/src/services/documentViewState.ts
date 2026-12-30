@@ -1,5 +1,5 @@
 import type CodeMirror from 'codemirror'
-import type { Muya, TSelectionState } from '@muyajs/core'
+import type { MyRE, TSelectionState } from '@myre/core'
 import type { DocumentViewState, SourcePosition, SourceScrollAnchor, IFileState } from '@shared/types/files'
 import { STATE_LIMITS } from '@shared/types/applicationState'
 import { getHash } from '@/util/fileSystem'
@@ -15,7 +15,7 @@ interface SourceView {
   syncScroll?: (saved?: SourceScrollAnchor) => void
 }
 interface RenderedView {
-  engine: Pick<Muya, 'getMarkdown' | 'getSelectionState' | 'setSelection' | 'setCursorByOffset'>
+  engine: Pick<MyRE, 'getMarkdown' | 'getSelectionState' | 'setSelection' | 'setCursorByOffset'>
   container: HTMLElement
   refreshToc?(): void
 }
@@ -85,8 +85,8 @@ export class DocumentViewAdapter {
             focus: position(source.editor, source.editor.getCursor('head'))
           }
           : null,
-      muyaSelection: selection
-        ? (JSON.parse(JSON.stringify(selection)) as DocumentViewState['muyaSelection'])
+      renderedSelection: selection
+        ? (JSON.parse(JSON.stringify(selection)) as DocumentViewState['renderedSelection'])
         : null,
       sourceScrollTopPx: nonnegative(ports.source?.container.scrollTop ?? 0),
       ...(scrollAnchor && { sourceScrollAnchor: scrollAnchor }),
@@ -120,9 +120,9 @@ export class DocumentViewAdapter {
     if (ports.rendered) {
       const { engine, container } = ports.rendered
       let restored = false
-      if (!ports.preserveCaret && matching && state?.muyaSelection) {
+      if (!ports.preserveCaret && matching && state?.renderedSelection) {
         try {
-          const selection = JSON.parse(JSON.stringify(state.muyaSelection)) as TSelectionState
+          const selection = JSON.parse(JSON.stringify(state.renderedSelection)) as TSelectionState
           restored = engine.setSelection(selection)
         } catch {
           restored = false
@@ -196,8 +196,8 @@ export const captureDocumentView = async(
       captured.sourceScrollTopPx = previous.sourceScrollTopPx
       if (previous.sourceScrollAnchor) captured.sourceScrollAnchor = { ...previous.sourceScrollAnchor }
     } else {
-      captured.muyaSelection = previous.muyaSelection
-        ? JSON.parse(JSON.stringify(previous.muyaSelection))
+      captured.renderedSelection = previous.renderedSelection
+        ? JSON.parse(JSON.stringify(previous.renderedSelection))
         : null
       captured.renderedScrollTopPx = previous.renderedScrollTopPx
     }

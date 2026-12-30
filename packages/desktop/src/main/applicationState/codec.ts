@@ -176,23 +176,24 @@ const view = (value: unknown): DocumentSnapshot['view'] => {
     (!object(source) || !sourcePosition(source.anchor) || !sourcePosition(source.focus))
   )
     return null
-  const muya = value.muyaSelection
-  if (muya !== null) {
-    if (!object(muya)) return null
-    if (muya.kind === 'text') {
-      if (!endpoint(muya.anchor) || !endpoint(muya.focus)) return null
-    } else if (muya.kind === 'image') {
+  // In older sessions the field was named after the editor. Preserve an explicit null.
+  const rendered = Object.hasOwn(value, 'renderedSelection') ? value.renderedSelection : value.muyaSelection
+  if (rendered !== null) {
+    if (!object(rendered)) return null
+    if (rendered.kind === 'text') {
+      if (!endpoint(rendered.anchor) || !endpoint(rendered.focus)) return null
+    } else if (rendered.kind === 'image') {
       if (
-        !blockPath(muya.path) ||
-        !object(muya.range) ||
-        !nonnegative(muya.range.start) ||
-        !nonnegative(muya.range.end) ||
-        muya.range.end < muya.range.start ||
-        typeof muya.raw !== 'string'
+        !blockPath(rendered.path) ||
+        !object(rendered.range) ||
+        !nonnegative(rendered.range.start) ||
+        !nonnegative(rendered.range.end) ||
+        rendered.range.end < rendered.range.start ||
+        typeof rendered.raw !== 'string'
       )
         return null
-    } else if (muya.kind === 'table') {
-      if (!blockPath(muya.tablePath) || !tablePosition(muya.anchor) || !tablePosition(muya.focus))
+    } else if (rendered.kind === 'table') {
+      if (!blockPath(rendered.tablePath) || !tablePosition(rendered.anchor) || !tablePosition(rendered.focus))
         return null
     } else return null
   }
@@ -200,7 +201,7 @@ const view = (value: unknown): DocumentSnapshot['view'] => {
   return {
     contentSha256: value.contentSha256,
     sourceSelection: source as SourceSelection | null,
-    muyaSelection: muya as NonNullable<DocumentSnapshot['view']>['muyaSelection'],
+    renderedSelection: rendered as NonNullable<DocumentSnapshot['view']>['renderedSelection'],
     sourceScrollTopPx: value.sourceScrollTopPx,
     renderedScrollTopPx: value.renderedScrollTopPx,
     ...(anchor && { sourceScrollAnchor: anchor }),

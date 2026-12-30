@@ -126,7 +126,7 @@ test.describe('TOC panel content + live update', () => {
     // Click directly on the last heading ("C") so the engine sets it as the
     // active content block, move the caret to the end, then split with Enter
     // and type a new ATX heading. Clicking the real DOM node (rather than a
-    // synthetic range) is what makes muya commit `activeContentBlock`, so the
+    // synthetic range) is what makes myRE commit `activeContentBlock`, so the
     // subsequent Enter creates a fresh block instead of editing inside "C".
     const cContent = page
       .locator('.mu-container h2 .mu-atxheading-content')

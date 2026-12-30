@@ -47,7 +47,7 @@ const loadComponent = (deps: Record<string, unknown>) => {
   const { descriptor } = parse(src)
   const compiled = compileScript(descriptor, { id: 'test' })
   // Drop every import; bindings come from the injected `__deps` object so the
-  // store/codeMirror/muya/config modules never load.
+  // store/codeMirror/myre/config modules never load.
   const syntax = ts.createSourceFile(
     'sourceCode.ts',
     compiled.content,
@@ -134,7 +134,7 @@ const makeCM = (value: string, focus: CMCursor | null, anchor: CMCursor | null):
 const bootHandler = (cm: StubCM, deps: Record<string, unknown> = makeDeps()) => {
   const comp = loadComponent(deps)
   const ret = comp.setup(
-    { markdown: '', muyaIndexCursor: null, textDirection: 'ltr' },
+    { markdown: '', sourceIndexCursor: null, textDirection: 'ltr' },
     { expose: () => {} }
   )
   ret.editor.value = cm

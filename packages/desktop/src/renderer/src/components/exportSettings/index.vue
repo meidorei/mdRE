@@ -5,7 +5,7 @@
       :show-close="false"
       :modal="true"
       custom-class="ag-dialog-table"
-      width="500px"
+      width="min(590px, calc(100vw - 42px))"
     >
       <h3>{{ t('exportSettings.title') }}</h3>
       <el-tabs v-model="activeName">
@@ -568,13 +568,10 @@ const loadThemesFromDisk = async () => {
 }
 
 .button-controlls {
-  margin-top: 8px;
+  margin-top: 17px;
   text-align: right;
 }
 
-.button-controlls .button-primary {
-  font-size: 14px;
-}
 
 .el-tab-pane section:first-child {
   margin-top: 0;
@@ -585,28 +582,120 @@ const loadThemesFromDisk = async () => {
   width: 90% !important;
 }
 
-.print-settings-dialog .el-dialog__body {
-  padding: 0 20px 20px 20px;
-}
 .print-settings-dialog .pref-select-item .el-select {
   width: 240px;
 }
-.print-settings-dialog .el-tabs__content {
-  max-height: 350px;
+.editor-middle .print-settings-dialog .el-dialog {
+  padding: 22px 26px;
+}
+.editor-middle .print-settings-dialog .el-dialog__body { padding: 0; }
+.editor-middle .print-settings-dialog .el-dialog__header { padding: 0; }
+.editor-middle .print-settings-dialog h3 {
+  font-size: 20px;
+  line-height: 28px;
+  margin: 0 0 17px;
+  font-weight: 600;
+  color: var(--ui-ink);
+}
+.editor-middle .print-settings-dialog .el-tabs__nav-wrap::after,
+.editor-middle .print-settings-dialog .el-tabs__active-bar { display: none; }
+.editor-middle .print-settings-dialog .el-tabs__nav {
+  gap: 3px;
+}
+.editor-middle .print-settings-dialog .el-tabs__item {
+  font-size: 14px;
+  line-height: 32px;
+  height: 32px;
+  padding-inline: 13px !important;
+  border-radius: 8px;
+}
+.editor-middle .print-settings-dialog .el-tabs__item:hover { background: var(--ui-rest); }
+.editor-middle .print-settings-dialog .el-tabs__item.is-active {
+  color: var(--ui-ink);
+  background: var(--ui-selected);
+  font-weight: 600;
+}
+.editor-middle .print-settings-dialog .el-tabs__content {
   overflow-x: hidden;
   overflow-y: auto;
+  max-height: clamp(112px, 100vh - 255px, 410px);
+  padding: 2px 5px 2px 2px;
+}
+.editor-middle .print-settings-dialog :is(.pref-compound-item,.pref-setting-row) {
+  margin-block: 14px;
+}
+.editor-middle .print-settings-dialog .pref-compound-head h6.title {
+  margin: 8px 0 10px;
+  padding: 0;
+  font-weight: 600;
+  line-height: 22px;
+  font-size: 15px;
+  color: var(--ui-ink);
+}
+.editor-middle .print-settings-dialog :is(.notes,.text) {
+  margin: 3px 0 12px;
+  line-height: 1.5;
+  font-size: 13px;
+  font-style: normal;
+  color: var(--ui-secondary);
+}
+.editor-middle .print-settings-dialog .pref-setting-control .el-select {
+  max-width: 100%;
+}
+.editor-middle .print-settings-dialog :is(.el-input__wrapper,.el-select__wrapper) {
+  background: var(--ui-rest);
+  border-radius: 8px;
+  box-shadow: none;
+  min-height: 34px;
+}
+.editor-middle .print-settings-dialog :is(.el-input__wrapper.is-focus,.el-select__wrapper.is-focused) {
+  box-shadow: inset 0 0 0 1.5px var(--ui-focus);
 }
 
 .print-settings-dialog .el-tabs__content::-webkit-scrollbar:vertical {
   width: 5px;
 }
 
-.el-input-number {
-  & div {
-    background: var(--inputBgColor);
-  }
-  & input {
-    border: none !important;
-  }
+.editor-middle .print-settings-dialog #pane-page .row:has(> .el-input-number),
+.editor-middle .print-settings-dialog #pane-page .row > div:has(> .el-input-number) {
+  display: grid;
+  grid-template-columns: minmax(110px,1fr) repeat(2, minmax(88px,calc(21% - 5px)));
+  gap: 10px;
+  align-items: center;
+  margin-block: 12px;
 }
+.editor-middle .print-settings-dialog #pane-page .description {
+  font-weight: 600;
+  margin-block: 24px 10px;
+  color: var(--ui-ink);
+}
+.editor-middle .print-settings-dialog #pane-page .label { margin: 0; }
+.editor-middle .print-settings-dialog .el-input-number {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+.editor-middle .print-settings-dialog .el-input-number .el-input,
+.editor-middle .print-settings-dialog .el-input-number .el-input__inner {
+  background: transparent;
+  color: var(--editorColor);
+}
+.editor-middle .print-settings-dialog .el-input-number .el-input__wrapper {
+  padding-left: 10px;
+  padding-right: 34px;
+  font-variant-numeric: tabular-nums;
+}
+.editor-middle .print-settings-dialog .el-input-number :is(.el-input-number__increase,.el-input-number__decrease) {
+  border: none;
+  background: transparent;
+  color: var(--ui-secondary);
+}
+.editor-middle .print-settings-dialog .el-input-number :is(.el-input-number__increase,.el-input-number__decrease):hover {
+  color: var(--ui-ink);
+  background: var(--ui-selected);
+}
+.editor-middle .print-settings-dialog .el-select__caret {
+  color: var(--ui-secondary);
+}
+.print-settings-dialog .el-input-number input { border: none; }
 </style>

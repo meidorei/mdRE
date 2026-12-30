@@ -41,13 +41,13 @@ const newFile = () => {
       margin-top: 20px;
     }
     & .el-button.is-text.is-has-bg {
-      background-color: var(--buttonPrimaryBgColor);
+      background: var(--buttonPrimaryBgColor);
       color: var(--buttonPrimaryFontColor);
       border-color: transparent;
     }
     & .el-button.is-text.is-has-bg:hover,
     & .el-button.is-text.is-has-bg:focus {
-      background-color: var(--buttonPrimaryBgColorHover);
+      background: var(--buttonPrimaryBgColorHover);
       color: var(--buttonPrimaryFontColorHover);
     }
   }

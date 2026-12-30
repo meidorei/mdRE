@@ -29,6 +29,8 @@ fn decode(data: &[u8], limit: usize) -> Result<Value> {
 
 #[tauri::command]
 pub async fn desktop_checkpoint(window: WebviewWindow, request: Request<'_>) -> Result<Value> {
+    #[cfg(feature = "parity-tests")]
+    let _request = crate::test_timing::invoke("mt::state::checkpoint", &[]);
     let InvokeBody::Raw(data) = request.body() else {
         return Err("Invalid binary body".into());
     };

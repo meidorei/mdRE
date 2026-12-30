@@ -92,7 +92,7 @@ test('editing without a final newline still captures the current rendered view',
   await expect
     .poll(() => readState().session.windows[0].documents[0].view?.contentSha256)
     .toBe(digest)
-  expect(readState().session.windows[0].documents[0].view?.muyaSelection).not.toBeNull()
+  expect(readState().session.windows[0].documents[0].view?.renderedSelection).not.toBeNull()
 })
 
 test('source scrolling is checkpointed and restored from the visible outer container', async() => {

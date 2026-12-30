@@ -77,7 +77,7 @@ describe('useEditorStore UPDATE_TOC', () => {
 
 describe('resolveTocHeadingElement', () => {
   // Mirror the live editor structure: the scroll container the host passes in is
-  // muya's root (`.mu-editor`), which WRAPS the scrollPage root (`.mu-container`)
+  // myRE's root (`.mu-editor`), which WRAPS the scrollPage root (`.mu-container`)
   // whose DIRECT children are the top-level blocks. A blockquote-nested heading
   // and a raw-HTML heading sit BETWEEN the two top-level headings — `getTOC`
   // skips both, so `listToc` only carries the two top-level headings. Building

@@ -73,10 +73,12 @@ const select = (value: number | number[]) => {
   gap: 12px;
 }
 .pref-range-item .el-slider {
+  --el-slider-runway-bg-color: color-mix(in srgb, var(--editorColor) 19%, var(--editorBgColor));
   min-width: 0;
   flex: 1;
 }
 .pref-range-item .value {
+  font-variant-numeric: tabular-nums;
   min-width: 54px;
   text-align: right;
   white-space: nowrap;

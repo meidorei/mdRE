@@ -1,6 +1,6 @@
 <template>
   <div
-    v-show="showSearch"
+    :hidden="!showSearch"
     class="search-bar"
   >
     <button
@@ -448,166 +448,142 @@ const replace = (isSingle = true) => {
 <style scoped>
 .search-bar {
   position: absolute;
-  width: 432px;
-  padding: 0;
-  top: 0;
-  right: 20px;
-  border-radius: 3px;
   z-index: 999;
-  box-shadow: var(--floatShadow);
   background: var(--floatBgColor);
-  display: flex;
-  flex-direction: row;
+  width: min(456px, 100% - 24px);
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  top: 9px;
+  right: 12px;
+  border-radius: 12px;
+  box-shadow: var(--ui-shadow);
+  color: var(--editorColor);
 }
+.search-bar:not([hidden]) { display: flex; }
 .search-bar button:disabled {
   opacity: 0.4;
   cursor: default;
 }
-
-.search-bar .left-arrow {
-  width: 20px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.search-bar .left-arrow:hover {
-  background: var(--floatHoverColor);
-}
-.search-bar .left-arrow svg {
-  height: 12px;
-  width: 12px;
-}
-.search-bar .left-arrow .arrow-right {
-  transform: rotate(-90deg);
-}
-
 .search-bar .right-controls {
   flex: 1;
-}
-.search-bar .close-search {
-  flex: 0 0 24px;
-  height: 28px;
-  margin: 4px 4px 0 0;
+  min-width: 0;
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.search-bar :is(.search, .replace) {
+  display: flex;
+  min-height: 32px;
+  gap: 4px;
   align-items: center;
-  justify-content: center;
-  border-radius: 3px;
-  color: var(--sideBarIconColor);
 }
-.search-bar .close-search:hover {
-  background: var(--floatHoverColor);
+.search-bar :is(.left-arrow, .button, .close-search) {
+  height: 32px;
+  flex: 0 0 28px;
+  align-self: flex-start;
+  margin: 0;
+  padding: 0;
+  border-radius: 7px;
+  color: var(--editorColor);
+  display: grid;
+  place-items: center;
 }
-.search,
-.replace {
-  height: 28px;
-  display: flex;
-  padding: 4px 10px 0 4px;
-  margin-bottom: 5px;
+.search-bar .left-arrow { margin-right: 3px; }
+.search-bar .button-group { display: flex; align-items: center; }
+.search-bar .left-arrow svg { height: 12px; width: 12px; }
+.search-bar .left-arrow .arrow-right { transform: rotate(-90deg); }
+.search-bar .button { box-sizing: border-box; cursor: pointer; }
+.search-bar .button:active { opacity: 0.5; }
+.search-bar .button-group > button.button {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 6px;
+  margin: 0;
 }
-
-.search-bar .button {
-  outline: none;
-  cursor: pointer;
-  box-sizing: border-box;
-  height: 28px;
-  width: 28px;
-  text-align: center;
-  padding: 5px;
-  display: inline-block;
-  font-weight: 500;
-  color: var(--sideBarIconColor);
-  &.left {
-    margin-right: 10px;
-  }
-  &.right {
-    margin-left: 10px;
-  }
+.search-bar .button-group > button.button:enabled:hover {
+  background: var(--ui-rest);
+  color: var(--ui-ink);
 }
-.button.active {
-  color: var(--themeColor);
-}
-.search-bar .button > svg {
-  width: 16px;
-  height: 16px;
-}
-.search-bar .button:active {
-  opacity: 0.5;
-}
-.input-wrapper {
+.search-bar .input-wrapper {
   display: flex;
   flex: 1;
-  position: relative;
-  border: 1px solid var(--inputBgColor);
-  background: var(--inputBgColor);
-  border-radius: 3px;
-  overflow: visible;
-}
-.input-wrapper.error {
-  border: 1px solid var(--notificationErrorBg);
-  border-bottom-right-radius: 0;
-  border-bottom-left-radius: 0;
-}
-/* The toggles are 24px targets (WCAG 2.5.8) laid edge to edge, which keeps
-   the icons where the 20px boxes with 2px margins put them. */
-.input-wrapper .controls {
-  position: absolute;
-  top: 4px;
-  right: 10px;
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  color: var(--sideBarTitleColor);
-  & > span.search-result {
-    height: 20px;
-    margin-right: 5px;
-    line-height: 17px;
-  }
-  & > button {
-    width: 24px;
-    height: 24px;
-    &:hover {
-      color: var(--sideBarIconColor);
-    }
-    & > svg {
-      fill: var(--sideBarIconColor);
-      &:hover {
-        fill: var(--highlightThemeColor);
-      }
-    }
-    &.active svg {
-      fill: var(--highlightThemeColor);
-    }
-  }
-}
-
-.input-wrapper .error-msg {
-  position: absolute;
-  top: 27px;
-  width: calc(100% + 2px);
-  height: 28px;
-  left: -1px;
-  padding: 0 8px;
+  min-width: 0;
+  min-height: 32px;
   box-sizing: border-box;
-  border-bottom-left-radius: 3px;
-  border-bottom-right-radius: 3px;
-  background: var(--notificationErrorBg);
-  line-height: 28px;
-  color: #ffffff;
-  font-size: 14px;
-  z-index: 1;
+  border: 1px solid transparent;
+  background: var(--ui-rest);
+  border-radius: 7px;
+  align-items: center;
+  flex-wrap: wrap;
 }
-
 .input-wrapper input {
   flex: 1;
+  width: 0;
+  min-width: 32px;
   padding: 0 8px;
-  height: 26px;
+  height: 30px;
   outline: none;
   border: none;
   box-sizing: border-box;
   font-size: 14px;
   color: var(--editorColor);
-  padding: 0 8px;
   background: transparent;
+}
+.search-bar .input-wrapper .controls {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  margin-right: 3px;
+  height: 26px;
+  flex: 0 0 auto;
+}
+.search-bar .input-wrapper .controls .search-result {
+  color: var(--ui-secondary);
+  font-variant-numeric: tabular-nums;
+  margin-right: 5px;
+  white-space: nowrap;
+  line-height: 20px;
+  padding-inline-start: 3px;
+}
+.controls button {
+  width: 24px;
+  height: 24px;
+}
+.controls button > svg {
+  width: 16px;
+  height: 16px;
+  fill: var(--sideBarIconColor);
+}
+.controls button:hover > svg { fill: var(--highlightThemeColor); }
+.search-bar .input-wrapper.error { border-color: var(--notificationErrorBg); }
+.search-bar .input-wrapper .error-msg {
+  box-sizing: border-box;
+  line-height: 1.4;
+  width: 100%;
+  flex: 0 0 100%;
+  padding: 5px 8px;
+  max-height: 76px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  border-radius: 0 0 6px 6px;
+  background: color-mix(in srgb, var(--notificationErrorBg) 11%, var(--floatBgColor));
+  color: var(--ui-ink);
+}
+@container (max-width: 370px) {
+  .search-bar {
+    width: calc(100% - 12px);
+    right: 6px;
+    padding: 6px;
+  }
+  .search-bar .input-wrapper input { flex-basis: 100%; }
+  .search-bar .input-wrapper .controls {
+    margin-left: auto;
+    padding: 0 2px 3px;
+  }
+  .search-bar .search-result { overflow: hidden; max-width: 20cqw; }
+  .search-bar :is(.left-arrow, .button, .close-search) { width: 24px; flex-basis: 24px; }
 }
 </style>

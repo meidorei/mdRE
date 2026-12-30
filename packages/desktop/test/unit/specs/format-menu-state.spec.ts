@@ -112,7 +112,7 @@ describe('updateFormatMenu', () => {
 })
 
 // Exercise templates against every platform map to catch hardcoded accelerators.
-// Muya's host hint mapping is covered separately in muya-shortcuts.spec.ts.
+// MyRE's host hint mapping is covered separately in myre-shortcuts.spec.ts.
 describe('menu template accelerators match the platform keybinding tables (Paragraph/Edit/View)', () => {
   type Template = (kb: { getAccelerator(id: string): string | null }) => MenuItemConstructorOptions
 

@@ -14,9 +14,10 @@ import { launchPaintWindow, markWindowsProfile } from './webview'
 const themes = ['light', ...themeBackgroundColors.keys()]
 const width = 1200
 const height = 802
-type Fixture = 'inline' | 'prose' | 'tasks'
+type Fixture = 'inline' | 'prose' | 'tasks' | 'selection'
+const withCode = (kind: Fixture) => kind === 'inline' || kind === 'selection'
 const markdown = (kind: Fixture) => [
-  '# 编辑与显示  Aa 123', '', '正文与 **粗体**，*emphasis* 和 ' + (kind === 'inline' ? '`code`' : 'plain') + '。',
+  '# 编辑与显示  Aa 123', '', '正文与 **粗体**，*emphasis* 和 ' + (withCode(kind) ? '`code`' : 'plain') + '。',
   '', 'مرحبا 世界 📝', '', ...(kind === 'tasks' ? ['- [x] 第一项', '- [ ] 第二项'] : ['第一项', '第二项']),
   '', '> 引用与 [链接](#abc)', '', '| 名称 | 内容 |', '| --- | --- |', '| 语言 | Rust |', '| 数值 | 42 |', '',
   ...Array<string>(45).fill('下一段正文。\n')
@@ -28,6 +29,8 @@ const measure = (editor: Locator) => editor.evaluate(node => {
     viewport: [innerWidth, innerHeight, devicePixelRatio],
     dark: document.body.classList.contains('dark'),
     active: !!document.querySelector('.title-bar.active'),
+    hovering: [...document.querySelectorAll('.mu-front-button-wrapper')].some(button =>
+      getComputedStyle(button).opacity !== '0'),
     text: (node as HTMLElement).innerText,
     selected: getSelection()?.toString(),
     size: [node.scrollHeight, node.scrollWidth, node.scrollTop, node.clientWidth, node.clientHeight],
@@ -62,8 +65,14 @@ const capture = async(dir: string, exe: string, mode: string, kind: Fixture, dev
     await page.addStyleTag({ content: '* { caret-color: transparent !important }' })
     const editor = page.locator('.editor-component.mu-editor')
     await editor.locator('table').first().waitFor()
-    assert.equal(await editor.locator('code.mu-inline-rule').count(), kind === 'inline' ? 1 : 0)
+    assert.equal(await editor.locator('code.mu-inline-rule').count(), withCode(kind) ? 1 : 0)
     assert.equal(await editor.locator('li.mu-task-list-item').count(), kind === 'tasks' ? 2 : 0)
+    if (kind === 'selection') {
+      await editor.locator('.mu-paragraph-content').first().click({ position: { x: 2, y: 8 } })
+      await page.keyboard.press('Home')
+      await page.keyboard.press('Shift+ArrowDown')
+      await page.keyboard.press('Shift+ArrowDown')
+    }
     await page.mouse.move(2, 2)
     await delay(600)
     for (const theme of themes) {
@@ -76,6 +85,11 @@ const capture = async(dir: string, exe: string, mode: string, kind: Fixture, dev
         return parent && document.querySelector('.title-bar.active') &&
           getComputedStyle(parent).backgroundColor === expected
       }, 'rgb(' + rgb.join(', ') + ')')
+      // A newly focused window can receive a late hover over the document.
+      // Move away again and wait for MyRE's throttled handler to hide the button.
+      await page.mouse.move(2, 2)
+      await page.waitForFunction(() => [...document.querySelectorAll('.mu-front-button-wrapper')].every(button =>
+        getComputedStyle(button).opacity === '0'))
       // The title bar and checkboxes have their own transitions.
       await settle(page)
       await page.waitForFunction(() => document.getAnimations().every(animation =>
@@ -84,6 +98,11 @@ const capture = async(dir: string, exe: string, mode: string, kind: Fixture, dev
       await settle(page)
       const state = await measure(editor)
       assert(state.active, 'Window lost focus before capture: ' + theme)
+      assert(!state.hovering, 'Paragraph button still visible before capture: ' + theme)
+      if (kind === 'selection') {
+        assert(state.selected?.includes('粗体') && state.selected.includes('code') && state.selected.includes('世界'),
+          'Missing cross-paragraph selection: ' + theme)
+      }
       assert.equal(state.dark, isDarkThemeId(theme), theme)
       assert.deepEqual(state.viewport, [width, height, ratio])
       assert(state.boxes.length > 40)
@@ -116,7 +135,7 @@ const main = async() => {
   writeFileSync(join(output, 'releases.json'), JSON.stringify(digests))
   const differences: string[] = []
   for (const scale of [1, 1.5]) {
-    for (const kind of ['inline', 'prose', 'tasks'] as const) {
+    for (const kind of ['inline', 'prose', 'tasks', 'selection'] as const) {
       const label = kind + '-' + scale * 100
       const dir = join(output, label)
       const file = fixtureFile(dir)
@@ -138,7 +157,9 @@ const main = async() => {
   assert.deepEqual(differences, [])
 }
 
-main().catch(error => {
-  console.error(error)
-  process.exitCode = 1
-})
+// A broken debugging connection can drain the event loop during a capture.
+// Only a complete comparison of both releases should count as success.
+process.exitCode = 1
+main().then(() => {
+  process.exitCode = 0
+}).catch(error => console.error(error))

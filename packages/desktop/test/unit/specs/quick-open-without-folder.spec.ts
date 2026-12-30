@@ -144,12 +144,87 @@ describe('QuickOpenCommand recent files', () => {
     await command.run()
 
     const nameQuery = command.search('notes')
-    await vi.advanceTimersByTimeAsync(300)
+    expect(vi.getTimerCount()).toBe(0)
     expect((await nameQuery).map((item) => item.id)).toEqual([NAME_MATCH, RECENT])
 
     const pathQuery = command.search('notes/')
-    await vi.advanceTimersByTimeAsync(300)
     expect((await pathQuery).map((item) => item.id)).toEqual([RECENT])
+    expect(fileSearchMock).not.toHaveBeenCalled()
+  })
+
+  it('treats brackets, braces and numeric quantifiers as filename characters', async() => {
+    const target = FOLDER + '/录音[01]{2}.md'
+    const command = makeCommand({ tabs: [target, FOLDER + '/录音0.md', FOLDER + '/录音[01]].md'] })
+    await command.run()
+    for (const query of ['录音[01]{2}.md', '{2}', '[01]{', '录*{2}.md']) {
+      expect(command.searchLocal(query).map(item => item.id), query).toEqual([target])
+    }
+    expect(command._getInclusions('录音[01]{2}.md')).toEqual(['*录音[[]01[]][{]2[}].md'])
+    expect(command._getInclusions('录音[')).toEqual(['*录音[[]*.md'])
+    expect(command._getInclusions('录*音')).toEqual(['*录*音*.md'])
+  })
+
+  it('matches either path separator in Windows recent files without changing the path', async() => {
+    Object.assign(window.path, { sep: '\\', basename: path.win32.basename })
+    const target = 'D:\\Notes\\录音[01].md'
+    recentDocuments = [{ pathname: target, isDirectory: false }]
+    const command = makeCommand({ tabs: ['D:\\Other\\录音[01].md'] })
+    await command.run()
+    for (const query of ['notes/录音[01]', 'Notes\\录音[01]']) {
+      expect(command.searchLocal(query).map(item => item.id), query).toEqual([target])
+    }
+  })
+
+  it('also matches a partially typed extension without losing filenames that contain it', () => {
+    const command = makeCommand()
+    expect(command._getInclusions('周报.m')).toEqual(['*周报.m*.md', '*周报.md'])
+    expect(command._getInclusions('周报.M')).toEqual(['*周报.M*.md', '*周报.Md'])
+    expect(command._getInclusions('周报.md')).toEqual(['*周报.md'])
+    expect(command._getInclusions('文件.夹/周报')).toEqual(['*文件.夹/周报*.md'])
+    expect(command._getInclusions('周报.xls')).toEqual(['*周报.xls*.md'])
+  })
+
+  it('shows local matches immediately and starts only the last workspace query after 100 ms', async() => {
+    vi.useFakeTimers()
+    recentDocuments = [{ pathname: RECENT, isDirectory: false }]
+    const command = makeCommand({ projectTree: { pathname: FOLDER }, tabs: [TAB] })
+    await command.run()
+    const pending = pendingSearch()
+    fileSearchMock.mockReturnValue(Object.assign(pending.promise, { cancel: vi.fn() }))
+    const first = expect(command.search('n')).rejects.toBeUndefined()
+    await vi.advanceTimersByTimeAsync(80)
+    const local = command.searchLocal('notes')
+    expect(local.map(item => item.id)).toEqual([RECENT, TAB])
+    const next = command.search('notes', local)
+    await first
+    await vi.advanceTimersByTimeAsync(99)
+    expect(fileSearchMock).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fileSearchMock).toHaveBeenCalledTimes(1)
+    const [, , options] = fileSearchMock.mock.calls[0]
+    expect(options.inclusions).toEqual(['*notes*.md'])
+    const extra = FOLDER + '/notes-extra.md'
+    options.didMatch(TAB)
+    options.didMatch(extra)
+    expect(local.map(item => item.id)).toEqual([RECENT, TAB])
+    command.removeItem(RECENT)
+    pending.resolve()
+    expect((await next).map(item => item.id)).toEqual([TAB, extra])
+  })
+
+  it('cancels the debounce when the input is cleared or the palette closes', async() => {
+    vi.useFakeTimers()
+    const command = makeCommand({ projectTree: { pathname: FOLDER }, tabs: [TAB] })
+    await command.run()
+    const first = expect(command.search('note')).rejects.toBeUndefined()
+    await vi.advanceTimersByTimeAsync(99)
+    expect((await command.search('')).map(item => item.id)).toEqual([TAB])
+    await first
+    const next = expect(command.search('tab')).rejects.toBeUndefined()
+    command.unload()
+    await next
+    await vi.advanceTimersByTimeAsync(100)
+    expect(fileSearchMock).not.toHaveBeenCalled()
   })
 
   it('keeps the first 30 file matches and cancels only on the first extra path', async() => {
@@ -159,7 +234,7 @@ describe('QuickOpenCommand recent files', () => {
     fileSearchMock.mockReturnValue(Object.assign(pending.promise, { cancel }))
     const command = makeCommand({ projectTree: { pathname: FOLDER } })
     const search = command.search('notes')
-    await vi.advanceTimersByTimeAsync(299)
+    await vi.advanceTimersByTimeAsync(99)
     expect(fileSearchMock).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     const [, , options] = fileSearchMock.mock.calls[0]
@@ -189,10 +264,10 @@ describe('QuickOpenCommand recent files', () => {
     })
     const command = makeCommand({ projectTree: { pathname: FOLDER } })
     const first = expect(command.search('one')).rejects.toBeInstanceOf(Error)
-    await vi.advanceTimersByTimeAsync(300)
+    await vi.advanceTimersByTimeAsync(100)
     const next = expect(command.search('two')).rejects.toBeInstanceOf(Error)
     expect(running[0]).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(300)
+    await vi.advanceTimersByTimeAsync(100)
     command.unload()
     expect(running[1]).toHaveBeenCalledTimes(1)
     await Promise.all([first, next])
@@ -215,7 +290,7 @@ describe('QuickOpenCommand recent files', () => {
     await command.run()
 
     const search = command.search('todo')
-    await vi.advanceTimersByTimeAsync(300)
+    await vi.advanceTimersByTimeAsync(100)
     const results = await search
 
     expect(results.map((item) => ({ id: item.id, group: item.group }))).toEqual([

@@ -3,12 +3,12 @@ import type { ElectronApplication, Page } from 'playwright'
 import { launchWithMarkdown, clickMenuById } from './helpers'
 import { windowsSession } from '../parity/specHost'
 
-// Note: applying inline format marks (bold/italic/etc.) requires a live Muya
+// Note: applying inline format marks (bold/italic/etc.) requires a live MyRE
 // selection driven by user gestures. Setting DOM selection from outside the
-// renderer is not enough to make Muya's contentState format() commit. So this
+// renderer is not enough to make MyRE's contentState format() commit. So this
 // spec verifies that the format menu items exist and clicking them does not
 // crash the application — a smoke check for the menu wiring and IPC plumbing.
-// Coverage of the actual mark transformation is deferred until Muya exposes a
+// Coverage of the actual mark transformation is deferred until MyRE exposes a
 // test-friendly selection hook.
 
 const formatMenuIds = [

@@ -9,13 +9,13 @@ import {
 // ---------------------------------------------------------------------------
 // Coverage backfill (checklist items 30, 42). No e2e anywhere drives
 // Tab/Shift-Tab list nesting through the real engine (only table-drag-bar.spec
-// mentions Tab). The @muyajs/core engine routes a `Tab` keydown on the active
+// mentions Tab). The @myre/core engine routes a `Tab` keydown on the active
 // list-item paragraph to ParagraphContent.tabHandler
-// (packages/muya/src/block/content/paragraphContent/index.ts): with a previous
+// (packages/myre/src/block/content/paragraphContent/index.ts): with a previous
 // sibling list-item it indents (_indentListItem -> appends the item into a
 // nested ul inside the previous li); Shift-Tab unindents (_unindentListItem).
 // The keydown reaches the block via Editor's keydown dispatch
-// (packages/muya/src/editor/index.ts -> content.keydownHandler -> tabHandler).
+// (packages/myre/src/editor/index.ts -> content.keydownHandler -> tabHandler).
 //
 // This spec locks the desktop WYSIWYG behavior end to end: a 2-item bullet list
 // nests on Tab (DOM gains `ul li ul li`, markdown gains the indented child) and
@@ -23,7 +23,7 @@ import {
 // the markdown indent width tracks the marker column.
 //
 // The companion per-mode `listIndentation` (1/dfm/number/tab) serialization is
-// a pure-serializer concern and is covered as a muya-unit slice (see `blocked`)
+// a pure-serializer concern and is covered as a myre-unit slice (see `blocked`)
 // — it is not exercisable from the desktop e2e without mutating the user's
 // preference store, so it is intentionally not duplicated here.
 // ---------------------------------------------------------------------------
@@ -44,7 +44,7 @@ const placeCaretAtContentStart = async(page: Page, index: number): Promise<void>
     sel.removeAllRanges()
     sel.addRange(range)
     document.dispatchEvent(new Event('selectionchange'))
-    // Muya updates its active block on click/keyup; selectionchange alone is insufficient.
+    // MyRE updates its active block on click/keyup; selectionchange alone is insufficient.
     root.dispatchEvent(
       new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true, cancelable: true })
     )

@@ -104,7 +104,7 @@ export const installShortcuts = (dispatch: Dispatch): void => {
       .map(([id, key]) => ({ id, event: toKeyEvent(key, 'win32') }))
   })
   if (settings) window.electron.ipcRenderer.send('mt::request-keybindings')
-  // A desktop shortcut may move focus from CodeMirror into Muya before
+  // A desktop shortcut may move focus from CodeMirror into MyRE before
   // the key is released. Do not turn its keyup into an editor gesture.
   const releases = new Set<string>()
   window.addEventListener('blur', () => releases.clear())
@@ -126,7 +126,7 @@ export const installShortcuts = (dispatch: Dispatch): void => {
     const { id } = shortcut
     if (settings && id !== 'file.close-window' && id !== 'file.close-tab' && id !== 'file.quit') return
     // Leave native editing gestures in text boxes and the browser clipboard
-    // pipeline intact. They produce trusted clipboard events consumed by Muya.
+    // pipeline intact. They produce trusted clipboard events consumed by MyRE.
     const nativeKey = clipboardKeys.get(id)
     if (nativeKey === event.code && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey) return
     const target = event.target

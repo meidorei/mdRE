@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import type { Muya } from '@muyajs/core'
+import type { MyRE } from '@myre/core'
 import { windowsSession } from '../parity/specHost'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -20,15 +20,15 @@ import {
 // Item 113 — Format -> Image desktop e2e wiring.
 //
 // The engine path (empty-image placeholder + click opens the edit tool) is
-// already proven in packages/muya/e2e/tests/ui/image-tools.spec.ts. What only
+// already proven in packages/myre/e2e/tests/ui/image-tools.spec.ts. What only
 // exists in the desktop renderer (editor.vue) is the menu/IPC chain:
 //
 //   Format -> Image menu  (main: menu/actions/format.ts `image`)
 //     -> ipc 'mt::editor-format-action' { type: 'image' }
 //     -> renderer store/listenForMain.ts re-emits bus 'format'
 //     -> editor.vue handleInlineFormat -> editor.value.format('image')
-//     -> muya block/base/format.ts inserts `![]()` and, inside a
-//        requestAnimationFrame, emits 'muya-image-selector' for the empty
+//     -> myRE block/base/format.ts inserts `![]()` and, inside a
+//        requestAnimationFrame, emits 'myre-image-selector' for the empty
 //        placeholder
 //     -> ImageEditTool (mu-image-selector) shows + focuses its `input.src`.
 //
@@ -54,7 +54,7 @@ const isSrcInputFocused = (page: Page): Promise<boolean> =>
 
 // baseFloat shows a float by writing inline `opacity: 1` on its
 // `.mu-float-wrapper` once `computePosition` resolves; hidden floats keep the
-// CSS default opacity 0 (see packages/muya/src/ui/baseFloat). Playwright's
+// CSS default opacity 0 (see packages/myre/src/ui/baseFloat). Playwright's
 // toBeVisible ignores opacity, so the inline opacity is the reliable signal.
 const toolShown = (page: Page): Promise<boolean> =>
   page.evaluate(() => {
@@ -245,9 +245,9 @@ for (const [key, expectedOffset] of [
       const selectionState = () =>
         page.evaluate(() => {
           const content = document.querySelector('.editor-component .mu-content') as HTMLElement & {
-            __MUYA_BLOCK__: { muya: Muya }
+            __MYRE_BLOCK__: { myRE: MyRE }
           }
-          return content.__MUYA_BLOCK__.muya.getSelectionState()
+          return content.__MYRE_BLOCK__.myRE.getSelectionState()
         })
       const before = await selectionState()
       expect(before?.kind).toBe('image')

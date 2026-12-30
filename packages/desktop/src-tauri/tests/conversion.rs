@@ -252,7 +252,7 @@ fn reference_write(binary: &Path, output: &Path, markdown: &str, target: &str) {
 // example cannot continue into the next. Never resolve fixture media.
 fn native_gfm_examples() -> String {
     let fixtures: Vec<Value> = serde_json::from_str(include_str!(
-        "../../../muya/test/spec/fixtures/gfm-spec-0.29-gfm.json"
+        "../../../myre/test/spec/fixtures/gfm-spec-0.29-gfm.json"
     ))
     .unwrap();
     let mut document = String::new();
@@ -383,7 +383,7 @@ fn native_keeps_the_fresh_snapshot_and_relative_media_together() {
 #[test]
 fn full_gfm_corpus_never_panics_or_attempts_to_load_a_fixture_path() {
     let fixtures: Vec<Value> = serde_json::from_str(include_str!(
-        "../../../muya/test/spec/fixtures/gfm-spec-0.29-gfm.json"
+        "../../../myre/test/spec/fixtures/gfm-spec-0.29-gfm.json"
     ))
     .unwrap();
     assert_eq!(fixtures.len(), 672);

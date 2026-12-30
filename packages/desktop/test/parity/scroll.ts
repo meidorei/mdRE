@@ -7,6 +7,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
 import { openBenchmarkFile, settle, showBenchmarkTabs, tableDocument } from './editor'
+import { checkScroll, scrollFrames, scrollSummary, type ScrollTrial } from './scrollResults'
 import { markWindowsProfile, startPortable } from './webview'
 
 const measure = async(page: Page, small: string, large: string) => {
@@ -23,7 +24,7 @@ const measure = async(page: Page, small: string, large: string) => {
   await openBenchmarkFile(page, large)
   await page.waitForFunction(() => document.querySelectorAll('.editor-component table').length === 55)
   await settle(page)
-  return page.locator('.editor-component.mu-editor').evaluate(async node => {
+  return page.locator('.editor-component.mu-editor').evaluate(async(node, iterations) => {
     const frames: number[] = []
     const max = node.scrollHeight - node.clientHeight
     const steps = Math.min(600, Math.floor(max / 100))
@@ -33,7 +34,7 @@ const measure = async(page: Page, small: string, large: string) => {
     const origin = node.scrollTop
     let pos = origin
     let last = await new Promise<number>(resolve => requestAnimationFrame(resolve))
-    for (let i = 1; i <= 1200; i++) {
+    for (let i = 1; i <= iterations; i++) {
       const n = i % (2 * steps)
       const expected = Math.min(n, 2 * steps - n) * 100
       node.scrollTop = expected
@@ -46,30 +47,13 @@ const measure = async(page: Page, small: string, large: string) => {
       pos = actual
     }
     return { size, origin, steps, max, moved, frames, stop: pos, tables: document.querySelectorAll('.editor-component table').length }
-  })
+  }, scrollFrames)
 }
-
-const summarize = (values: number[], refreshHz: number) => {
-  const sorted = [...values].sort((a, b) => a - b)
-  const n = sorted.length
-  const count = (ms: number) => sorted.filter(frame => frame > ms + 1e-6).length
-  const percentile = (q: number) => sorted[Math.ceil(n * q) - 1]
-  const budget = 2000 / refreshHz
-  return {
-    n, p50: (sorted[Math.floor((n - 1) / 2)] + sorted[Math.floor(n / 2)]) / 2,
-    p95: percentile(0.95), p99: percentile(0.99), peak: sorted[n - 1],
-    double: count(budget), rounded: count(Math.ceil(budget * 10) / 10),
-    slow: count(33.34), over50: count(50), over100: count(100)
-  }
-}
-
-type Edition = 'electron' | 'baseline' | 'tauri'
-type Trial = { edition: Edition; round: number } & Awaited<ReturnType<typeof measure>>
 
 const run = async() => {
   const [dir, before, tauri, runs, rate, mode] = process.argv.slice(2)
   assert(mode === undefined || mode === '--tauri-baseline')
-  const baseline: Edition = mode ? 'baseline' : 'electron'
+  const baseline = mode ? 'baseline' : 'electron'
   const rounds = Number(runs ?? 10)
   const refreshHz = Number(rate ?? 60)
   assert(isAbsolute(dir) && isAbsolute(before) && isAbsolute(tauri))
@@ -82,9 +66,9 @@ const run = async() => {
   const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
   const hashes = { [baseline]: sha256(before), tauri: sha256(tauri) }
   writeFileSync(join(root, 'programs.json'), JSON.stringify(hashes, null, 2))
-  const samples: Trial[] = []
+  const samples: ScrollTrial[] = []
   for (let round = 0; round < rounds; round++) {
-    const order: Edition[] = round % 2 ? ['tauri', baseline] : [baseline, 'tauri']
+    const order: ScrollTrial['edition'][] = round % 2 ? ['tauri', baseline] : [baseline, 'tauri']
     for (const edition of order) {
       const folder = join(root, edition + '-' + round)
       const profile = join(folder, 'profile')
@@ -104,18 +88,9 @@ const run = async() => {
       const host = await startPortable(exe, runtime, profile)
       try {
         const result = await measure(host.page, small, large)
-        assert.deepEqual([result.size[0], result.size[1], result.size[4]], [1200, 802, 1.5])
-        assert.equal(result.moved, 1200)
-        assert.equal(result.tables, 55)
-        assert.equal(result.frames.length, 1200)
-        assert(result.frames.every(ms => Number.isFinite(ms) && ms > 0))
-        if (samples.length) {
-          assert.deepEqual(result.size, samples[0].size)
-          assert.equal(result.steps, samples[0].steps)
-          assert.equal(result.origin, samples[0].origin)
-          assert.equal(result.stop, samples[0].stop)
-        }
-        samples.push({ round, edition, ...result })
+        const trial = { round, edition, ...result }
+        checkScroll(trial, samples[0])
+        samples.push(trial)
         writeFileSync(join(root, 'measurements.json'), JSON.stringify(samples))
         console.log('Measured', round, edition, result.size, result.steps, result.moved)
       } finally {
@@ -123,20 +98,9 @@ const run = async() => {
       }
     }
   }
-  const summary = (edition: Edition) => {
-    const rows = samples.filter(trial => trial.edition === edition)
-    assert.equal(rows.length, rounds)
-    return {
-      ...summarize(rows.flatMap(row => row.frames), refreshHz),
-      rounds: rows.map(row => summarize(row.frames, refreshHz))
-    }
-  }
-  const report = {
-    refreshHz, steps: samples[0].steps, size: samples[0].size,
-    [baseline]: summary(baseline), tauri: summary('tauri')
-  }
+  const report = scrollSummary(samples, baseline, rounds, refreshHz)
   writeFileSync(join(root, 'summary.json'), JSON.stringify(report, null, 2))
-  console.log('PASS', samples.length * 1200, 'scroll samples in matched windows')
+  console.log('PASS', samples.length * scrollFrames, 'scroll samples in matched windows')
 }
 
 run().catch(error => {

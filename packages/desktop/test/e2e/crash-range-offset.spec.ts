@@ -12,7 +12,7 @@
 //
 // As of develop (post-electron-vite refactor), none of these recipes
 // reproduce the crash anymore — the existing clamp at
-// src/muya/lib/selection/index.js:528 plus other cumulative fixes appear to
+// src/myre/lib/selection/index.js:528 plus other cumulative fixes appear to
 // have closed the bug surface. The tests assert zero
 // `mt::handle-renderer-error` IPC events (captured via the helper installed
 // by launchElectron); if they start failing, the offset clamp has regressed.
@@ -21,10 +21,12 @@ import type { ElectronApplication, Page } from 'playwright'
 import {
   expectNoRendererErrors,
   clearRendererErrors,
+  getMarkdownContent,
   launchWithMarkdown,
   placeCaretInEditor,
   typeIntoEditor
 } from './helpers'
+import { pasteFromMemory } from './clipboardHelpers'
 
 test.describe('Crash: setStart Range offset', () => {
   let app: ElectronApplication
@@ -65,7 +67,7 @@ test.describe('Crash: setStart Range offset', () => {
 
   test('Issue #3737: backspace at start of a code block does not crash', async() => {
     // Build a code block via the markdown source-mode round-trip.
-    // (Code blocks are rendered as CodeMirror instances inside Muya; the
+    // (Code blocks are rendered as CodeMirror instances inside MyRE; the
     // crash from #3737 happens when the user backspaces from the first
     // character of the code into the block container.)
     const { setSourceMarkdown } = await import('./helpers')
@@ -210,6 +212,16 @@ test.describe('Crash: paste-induced setCursorRange', () => {
     if (app) await app.close()
   })
 
+  const readCaret = () => page.locator('.editor-component .mu-paragraph-content').evaluateAll(nodes => {
+    const sel = getSelection()
+    const paragraph = nodes.findIndex(node => node.contains(sel?.anchorNode ?? null))
+    if (paragraph < 0 || !sel?.anchorNode || !sel.isCollapsed) throw new Error('Expected a caret inside a paragraph')
+    const range = new Range()
+    range.selectNodeContents(nodes[paragraph])
+    range.setEnd(sel.anchorNode, sel.anchorOffset)
+    return { paragraph, prefix: range.toString() }
+  })
+
   test('Paste rich HTML into mid-paragraph does not crash', async() => {
     // Place caret in the middle of "Edit here." then dispatch a paste event
     // with rich HTML (bold + lists + table + math fragment) — the worst case
@@ -219,51 +231,40 @@ test.describe('Crash: paste-induced setCursorRange', () => {
       '<ul><li>one</li><li>two <strong>two-strong</strong></li></ul>' +
       '<table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>' +
       '<p>And inline math: <span class="math">a+b</span></p>'
-    await page.evaluate((h) => {
-      const target = document.querySelector('.editor-component span.mu-paragraph-content') as HTMLElement | null
-      if (!target) return
-      const range = document.createRange()
-      range.selectNodeContents(target)
-      range.collapse(false)
-      const sel = window.getSelection()
-      sel?.removeAllRanges()
-      sel?.addRange(range)
-      const dt = new DataTransfer()
-      dt.setData('text/html', h)
-      dt.setData('text/plain', 'Pasted bold and italic')
-      target.dispatchEvent(
-        new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })
-      )
-    }, html)
-    await page.waitForTimeout(400)
+    const first = page.locator('.editor-component .mu-paragraph-content').first()
+    await expect(first).toHaveText('Edit here.')
+    await page.keyboard.press('Home')
+    for (let i = 0; i < 'Edit '.length; i++) await page.keyboard.press('ArrowRight')
+    expect(await readCaret()).toEqual({ paragraph: 0, prefix: 'Edit ' })
+    await pasteFromMemory(app, page, 'Pasted bold and italic', html)
+    await expect(page.locator('.editor-component')).toContainText('two-strong')
+    expect(await getMarkdownContent(page, app)).toBe([
+      '# Doc',
+      'Edit Pasted **bold** and *italic* with `code`.',
+      '- one\n- two **two-strong**',
+      '| a   | b   |\n| --- | --- |',
+      'And inline math: a+bhere.\n'
+    ].join('\n\n'))
     await expectNoRendererErrors(app)
   })
 
   test('Paste then immediate cursor-shuffle does not crash', async() => {
     const html = '<p>x<b>y</b>z <em>e</em><code>c</code></p>'.repeat(20)
-    await page.evaluate((h) => {
-      const target = document.querySelector('.editor-component span.mu-paragraph-content') as HTMLElement | null
-      if (!target) return
-      const range = document.createRange()
-      range.selectNodeContents(target)
-      range.collapse(false)
-      const sel = window.getSelection()
-      sel?.removeAllRanges()
-      sel?.addRange(range)
-      const dt = new DataTransfer()
-      dt.setData('text/html', h)
-      dt.setData('text/plain', 'x'.repeat(200))
-      target.dispatchEvent(
-        new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })
-      )
-    }, html)
-    await page.waitForTimeout(300)
+    await pasteFromMemory(app, page, 'x'.repeat(200), html)
+    const paragraphs = page.locator('.editor-component .mu-paragraph-content')
+    await expect(paragraphs).toHaveCount(20)
+    const end = await readCaret()
+    expect(end.paragraph).toBe(19)
     for (let i = 0; i < 20; i++) {
       await page.keyboard.press('ArrowLeft')
     }
+    expect((await readCaret()).paragraph).toBeLessThan(end.paragraph)
     for (let i = 0; i < 20; i++) {
       await page.keyboard.press('ArrowRight')
     }
+    expect(await readCaret()).toEqual(end)
+    const pasted = Array.from({ length: 20 }, () => 'x**y**z *e*`c`').join('\n\n')
+    expect(await getMarkdownContent(page, app)).toBe('# Doc\n\nEdit here.' + pasted + '\n')
     await expectNoRendererErrors(app)
   })
 })

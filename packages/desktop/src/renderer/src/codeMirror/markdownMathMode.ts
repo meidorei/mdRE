@@ -7,7 +7,7 @@ import 'codemirror/mode/markdown/markdown'
 import 'codemirror/mode/gfm/gfm'
 import 'codemirror/mode/stex/stex'
 
-// Each opener mirrors the Muya rule of the same name, plus a closer on this
+// Each opener mirrors the MyRE rule of the same name, plus a closer on this
 // line: the multiplexer's state survives across lines, so an unguarded inline
 // opener would flip the rest of the file into stex.
 //

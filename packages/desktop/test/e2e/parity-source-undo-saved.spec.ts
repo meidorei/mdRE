@@ -26,7 +26,7 @@ const redo = async(app: Parameters<typeof sendIpcToRenderer>[0]): Promise<void> 
 }
 
 test.describe('Parity PG2 — WYSIWYG caret restored after a source-mode edit', () => {
-  // handleFileChange now maps the saved `muyaIndexCursor` ({line, ch}) onto a
+  // handleFileChange now maps the saved `sourceIndexCursor` ({line, ch}) onto a
   // block-key cursor via the engine's `setCursorByOffset`, so the source-mode
   // editing position is restored on the handoff back to WYSIWYG.
   test('PG2: the caret lands in the block the source-mode cursor was on', async() => {
@@ -69,12 +69,12 @@ test.describe('Parity PG2 — WYSIWYG caret restored after a source-mode edit', 
 
 test.describe('Parity PG14 — first undo after source mode reverts the edit in one step', () => {
   // FIXED: on source-mode exit, handleFileChange records the bulk change as a
-  // SINGLE engine undo boundary via `Muya.replaceContent` (a fully-invertible
+  // SINGLE engine undo boundary via `MyRE.replaceContent` (a fully-invertible
   // whole-document ot-json1 op applied through a full block-tree rebuild, never
   // the incremental pick/drop walker), so the first undo reverts the entire
   // source-mode edit in one step — matching legacy muyajs' full-state-snapshot
   // history. See the matching note in editor.vue handleFileChange and the
-  // engine unit coverage in packages/muya/src/__tests__/replaceContent.spec.ts.
+  // engine unit coverage in packages/myre/src/__tests__/replaceContent.spec.ts.
   test('PG14: one undo after exiting source mode reverts the source-mode change', async() => {
     const { app, page } = await launchWithMarkdown('base\n')
     await waitForMenuReady(app)

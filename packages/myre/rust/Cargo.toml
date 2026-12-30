@@ -1,0 +1,7 @@
+[package]
+name = "myre-text"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "myRE text operations shared by the editor and Windows host"

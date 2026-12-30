@@ -74,7 +74,7 @@ const resizeWhileEditing = async(page: Page, cdp: CDPSession, file: string): Pro
   await until(page, 'reopen scale sample', s => s.name === file && !s.dirty && s.text === both)
 }
 
-// Distinct source documents can have the same empty paragraph in Muya.
+// Distinct source documents can have the same empty paragraph in MyRE.
 // Force a real write by saving an edit before undoing to the imported text.
 const undoToOriginal = async(page: Page, root: string, alternate: string): Promise<void> => {
   const source = page.locator('.source-code .CodeMirror')

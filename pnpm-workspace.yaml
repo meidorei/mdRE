@@ -1,11 +1,11 @@
 packages:
   - 'packages/desktop'
-  - 'packages/muya'
-  # muya v2 (TS) nests its dev surface and Playwright suite inside its own
+  - 'packages/myre'
+  # myRE v2 (TS) nests its dev surface and Playwright suite inside its own
   # package directory rather than as siblings under packages/, so list them
   # explicitly.
-  - 'packages/muya/examples'
-  - 'packages/muya/e2e'
+  - 'packages/myre/examples'
+  - 'packages/myre/e2e'
 
 overrides:
   postcss: '8.5.29'

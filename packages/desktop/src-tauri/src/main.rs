@@ -24,6 +24,8 @@ mod shell;
 mod spelling;
 #[cfg(all(debug_assertions, feature = "parity-tests"))]
 mod test_dialogs;
+#[cfg(feature = "parity-tests")]
+mod test_timing;
 mod updates;
 mod upload;
 mod webview;
@@ -54,6 +56,8 @@ fn desktop_boot(window: WebviewWindow, messages: Channel) -> Result<Value> {
 
 #[tauri::command]
 async fn desktop_invoke(window: WebviewWindow, channel: String, args: Vec<Value>) -> Result<Value> {
+    #[cfg(feature = "parity-tests")]
+    let _request = test_timing::invoke(&channel, &args);
     tauri::async_runtime::spawn_blocking(move || {
         window.state::<Host>().invoke(&window, &channel, args)
     })
@@ -63,6 +67,10 @@ async fn desktop_invoke(window: WebviewWindow, channel: String, args: Vec<Value>
 
 #[tauri::command]
 async fn desktop_send(window: WebviewWindow, channel: String, args: Vec<Value>) -> Result<()> {
+    #[cfg(feature = "parity-tests")]
+    if channel == "mt::open-file" {
+        test_timing::mark("open", "entry");
+    }
     tauri::async_runtime::spawn_blocking(move || {
         window.state::<Host>().send(&window, &channel, args)
     })

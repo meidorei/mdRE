@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { launchWithMarkdown, clickMenuById, waitForEditor, profilePath, readApplicationMenu, sendIpcToRenderer, sizeEditor } from './helpers'
+import { launchWithMarkdown, clickMenuById, waitForEditor, profilePath, readApplicationMenu, pressHistoryShortcut, sendIpcToRenderer, sizeEditor } from './helpers'
 
 const markdown = Array.from({ length: 45 }, (_, i) =>
   `# Section ${i + 1}\n\n${('Body text for this section.\n\n').repeat(12)}`
@@ -52,6 +52,40 @@ test('switching files refreshes the outline without replacing the file tree', as
   await expect(page.locator('.side-bar')).toBeVisible()
   await page.locator('.editor-tabs li').filter({ hasText: 'note.md' }).click()
   await expect(page.locator('.side-bar-toc .el-tree-node__label')).toHaveCount(45)
+})
+
+test('editing body text, headings and reference definitions keeps the live outline current', async() => {
+  const source = '# 计划\n\n## **记录**\n\n## [说明][guide]\n\n正文\n\n[guide]: /guide\n'
+  await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, source)
+  const labels = page.locator('.side-bar-toc .el-tree-node__label')
+  const original = ['计划', '记录', '说明']
+  await expect(labels).toHaveText(original)
+
+  const paragraphs = page.locator('.mu-editor .mu-paragraph-content')
+  await paragraphs.first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText('已读')
+  await expect(paragraphs.first()).toHaveText('正文已读')
+  await expect(labels).toHaveText(original)
+
+  await page.locator('.mu-editor h1').click()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText('📝')
+  await expect(labels).toHaveText(['计划📝', '记录', '说明'])
+  await pressHistoryShortcut(app, page, 'undo')
+  await expect(labels).toHaveText(original)
+
+  // Only the definition changes. The heading containing the link stays put.
+  await paragraphs.last().click()
+  await page.keyboard.press('Home')
+  await page.keyboard.insertText('x')
+  await expect(labels).toHaveText(['计划', '记录', '[说明][guide]'])
+  await pressHistoryShortcut(app, page, 'undo')
+  await expect(labels).toHaveText(original)
+  await pressHistoryShortcut(app, page, 'undo')
+  await expect(paragraphs.first()).toHaveText('正文')
+  await page.locator('.editor-tabs li').filter({ hasText: 'note.md' }).click()
+  await expect(labels).toHaveCount(45)
 })
 
 test('adding and removing the first heading preserves the pane and its empty state', async() => {

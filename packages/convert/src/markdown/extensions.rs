@@ -216,7 +216,7 @@ fn number(marker: &str) -> Option<(Number, u32)> {
     }
 }
 
-/// A pair of standalone >>> lines is a single GitLab quote in Muya, not
+/// A pair of standalone >>> lines is a single GitLab quote in MyRE, not
 /// two empty three-level CommonMark quotes. Keep the fences visible when
 /// the preference is off. A code example cannot open or close a quote.
 pub(super) fn quotes<'a>(input: &'a str, options: &Options) -> Cow<'a, str> {

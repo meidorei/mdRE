@@ -15,7 +15,7 @@ export interface SerializedStat {
 export interface FileHistory {
   stack: HistoryStackEntry[]
   index: number
-  // Tracked by Muya to know which history frame represents the last edit
+  // Tracked by MyRE to know which history frame represents the last edit
   // and the initial document. -1 when undefined.
   lastEditIndex?: number
   lastInitIndex?: number
@@ -76,9 +76,9 @@ export interface IFileState {
   // Renderer-owned view state captured independently of document text.
   tocCollapsedKeys?: string[]
   viewState?: DocumentViewState | null
-  muyaIndexCursor: unknown
+  sourceIndexCursor: unknown
   notifications: FileNotification[]
-  // Muya block tree; only populated for the actively edited tab.
+  // MyRE block tree; only populated for the actively edited tab.
   blocks?: unknown
   isMixedLineEndings?: boolean
 }
@@ -163,15 +163,15 @@ export interface SourceScrollAnchor {
   offsetPx: number
 }
 
-/** Path through a reconstructed Muya block tree and the offset within that block. */
-export interface MuyaEndpoint {
+/** Path through a reconstructed MyRE block tree and the offset within that block. */
+export interface RenderedEndpoint {
   path: Array<string | number>
   offset: number
 }
 
-/** JSON-safe Muya selection; valid only while the captured content hash still matches. */
-export type MuyaSelection =
-  | { kind: 'text'; anchor: MuyaEndpoint; focus: MuyaEndpoint }
+/** JSON-safe MyRE selection; valid only while the captured content hash still matches. */
+export type RenderedSelection =
+  | { kind: 'text'; anchor: RenderedEndpoint; focus: RenderedEndpoint }
   | {
     kind: 'image'
     path: Array<string | number>
@@ -190,13 +190,13 @@ export interface DocumentViewState {
   // Hash of the editor's Markdown string encoded as UTF-8, not the raw disk bytes.
   contentSha256: string
   sourceSelection: SourceSelection | null
-  muyaSelection: MuyaSelection | null
+  renderedSelection: RenderedSelection | null
   // CSS-pixel offsets in the corresponding editor scroll container.
   sourceScrollTopPx: number
   renderedScrollTopPx: number
   // Optional when line heights may change as wrapped content is measured.
   sourceScrollAnchor?: SourceScrollAnchor
-  // Heading identities, not Muya DOM or block references.
+  // Heading identities, not MyRE DOM or block references.
   collapsedOutlineKeys: string[]
 }
 

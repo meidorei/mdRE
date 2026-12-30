@@ -26,7 +26,11 @@ fn main() {
                 .unwrap_or_else(|| panic!("Missing conversion strings for {lang}"));
             data["menu"]["file"]["convertWithPandoc"] = native["title"].clone();
             data["menu"]["file"]["importReview"] = native["importReview"].clone();
-            data["preferences"]["general"]["pandoc"] = native.clone();
+            // Keep the shared settings component's command detection messages.
+            let conversion = &mut data["preferences"]["general"]["pandoc"];
+            for key in ["title", "description", "detailedDescription"] {
+                conversion[key] = native[key].clone();
+            }
             data["dialog"]
                 .as_object_mut()
                 .unwrap()

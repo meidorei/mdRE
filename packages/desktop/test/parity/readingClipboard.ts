@@ -1,16 +1,52 @@
-// The Electron-only test can exercise the OS clipboard when explicitly
-// running that fixture. WebView2 has no ElectronApplication.evaluate, so
-// intercept the bridge and capture the editor's real copy event payload.
+// Headings copy through the desktop IPC bridge. Selection copies go through
+// MyRE's copy listener, which writes both plain text and HTML.
 import type { ElectronApplication, Page } from 'playwright'
 import { windowsSession } from './specHost'
 
 type Samples = Window & { readingCopies: { text: string; html: string }[] }
 
-export const readingClipboard = async(app: ElectronApplication, page: Page) => {
+// Exercise the normal Electron clipboard unless the fixture explicitly
+// requests isolation. Each isolated fixture owns its window and process.
+export const headingClipboard = async(app: ElectronApplication, page: Page) => {
   const windows = windowsSession(app)
   if (!windows && process.env.MDRE_TEST_ISOLATE_CLIPBOARD !== '1') {
     return {
-      anchor: () => app.evaluate(({ clipboard }) => clipboard.readText()),
+      isolated: false,
+      read: () => app.evaluate(({ clipboard }) => clipboard.readText()),
+      seed: (text: string) => app.evaluate(({ clipboard }, value) => clipboard.writeText(value), text)
+    }
+  }
+
+  const captured = windows
+    ? await page.evaluateHandle(() => {
+      const state = { text: '' }
+      window.__mdreSpec.mocks.set('mt::clipboard::write-text', text => {
+        state.text = String(text)
+        return true
+      })
+      return state
+    })
+    : await app.evaluateHandle(({ ipcMain }) => {
+      const state = { text: '' }
+      ipcMain.removeHandler('mt::clipboard::write-text')
+      ipcMain.handle('mt::clipboard::write-text', (_event, text: string) => {
+        state.text = text
+        return true
+      })
+      return state
+    })
+  return {
+    isolated: true,
+    read: () => captured.evaluate(state => state.text),
+    seed: (text: string) => captured.evaluate((state, value) => { state.text = value }, text)
+  }
+}
+
+export const readingClipboard = async(app: ElectronApplication, page: Page) => {
+  const { read: anchor, isolated } = await headingClipboard(app, page)
+  if (!isolated) {
+    return {
+      anchor,
       copy: () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c'),
       text: () => app.evaluate(({ clipboard }) => clipboard.readText()),
       html: () => app.evaluate(async({ clipboard }) => {
@@ -19,27 +55,6 @@ export const readingClipboard = async(app: ElectronApplication, page: Page) => {
         return item ? (await item.getType('text/html')).text() : ''
       })
     }
-  }
-
-  // These fixtures own one temporary process each. The heading sends its
-  // slug through IPC, whereas copy-as-rich uses Muya's copy listener.
-  if (windows) {
-    await page.evaluate(() => {
-      let anchor = ''
-      window.__mdreSpec.mocks.set('mt::clipboard::write-text', text => {
-        anchor = String(text)
-        return true
-      })
-      Object.defineProperty(window, 'readingAnchor', { get: () => anchor })
-    })
-  } else {
-    await app.evaluate(({ ipcMain }) => {
-      ipcMain.removeHandler('mt::clipboard::write-text')
-      ipcMain.handle('mt::clipboard::write-text', (_event, text: string) => {
-        Reflect.set(globalThis, 'readingAnchor', text)
-        return true
-      })
-    })
   }
 
   await page.evaluate(() => {
@@ -59,9 +74,7 @@ export const readingClipboard = async(app: ElectronApplication, page: Page) => {
     })
   })
   return {
-    anchor: () => windows
-      ? page.evaluate(() => Reflect.get(window, 'readingAnchor'))
-      : app.evaluate(() => Reflect.get(globalThis, 'readingAnchor')),
+    anchor,
     copy: () => page.evaluate(() => { document.execCommand('copy') }),
     text: () => page.evaluate(() => (window as unknown as Samples).readingCopies[0]?.text ?? ''),
     html: () => page.evaluate(() => (window as unknown as Samples).readingCopies[1]?.html ?? '')

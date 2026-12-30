@@ -1,4 +1,4 @@
-import type { Muya, TSelectionState } from '@muyajs/core'
+import type { MyRE, TSelectionState } from '@myre/core'
 
 // Source-mode cursors use zero-based line/ch pairs. Both coordinates are required
 // so the engine does not silently restore the caret to column zero.
@@ -22,9 +22,9 @@ export const isIndexCursor = (cursor: unknown): cursor is IndexCursor => {
   return !!c && isIndexPosition(c.anchor) && isIndexPosition(c.focus)
 }
 
-type CursorEditor = Pick<Muya, 'setSelection' | 'setCursorByOffset'>
+type CursorEditor = Pick<MyRE, 'setSelection' | 'setCursorByOffset'>
 
-// The source editor stores line/ch coordinates; Muya stores a selection state.
+// The source editor stores line/ch coordinates; MyRE stores a selection state.
 export const applyCursor = (editor: CursorEditor, cursor: unknown): void => {
   if (isIndexCursor(cursor)) {
     editor.setCursorByOffset(cursor)

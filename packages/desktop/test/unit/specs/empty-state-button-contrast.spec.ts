@@ -118,8 +118,8 @@ const pairContrast = (
   return contrast(fg, bg)
 }
 
-// Pull the foreground (color) and background-color custom-property names the
-// empty-state button rule assigns, straight from the component's scoped CSS.
+// The primary background can be a gradient (One Dark). A background-color
+// declaration alone cannot display it, so check the shorthand in each component.
 const extractButtonVars = (
   componentPath: string
 ): { fgVar: string; bgVar: string } => {
@@ -131,7 +131,7 @@ const extractButtonVars = (
     const body = m[2]
     if (!selector.includes('.is-text.is-has-bg')) continue
     if (/:hover|:focus/.test(selector)) continue
-    const bg = body.match(/(?<![-\w])background-color:\s*var\(\s*(--[\w-]+)/)
+    const bg = body.match(/(?<![-\w])background:\s*var\(\s*(--[\w-]+)/)
     const fg = body.match(/(?<![-\w])color:\s*var\(\s*(--[\w-]+)/)
     if (bg && fg) return { fgVar: fg[1], bgVar: bg[1] }
   }
@@ -171,10 +171,11 @@ describe('empty-state button readability (#4774)', () => {
       const { fgVar, bgVar } = extractButtonVars(component.path)
       const failures: string[] = []
 
-      for (const file of themeFiles) {
+      // Light uses the base values directly, without a .theme.css file.
+      for (const file of ['light', ...themeFiles]) {
         const vars = {
           ...baseVars,
-          ...parseVars(readFileSync(resolve(THEME_DIR, file), 'utf8'))
+          ...(file === 'light' ? {} : parseVars(readFileSync(resolve(THEME_DIR, file), 'utf8')))
         }
         const buttonContrast = pairContrast(fgVar, bgVar, component.surfaceVar, vars)
         const primaryContrast = pairContrast(

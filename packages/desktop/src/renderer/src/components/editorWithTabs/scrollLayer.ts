@@ -46,7 +46,7 @@ export const observeScrollLayer = (root: HTMLElement, allowed: () => boolean) =>
   const listen = (): void => {
     observer.observe(root, { subtree: true, childList: true, attributeFilter: ['class'] })
   }
-  // Muya removes and inserts each top-level block during a synchronous
+  // MyRE removes and inserts each top-level block during a synchronous
   // document rebuild. Avoid allocating a MutationRecord for every block.
   const rebuild = (render: () => void): void => {
     if (rebuilding || disposed) return render()

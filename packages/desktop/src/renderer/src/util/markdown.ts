@@ -13,7 +13,7 @@ export const adjustTrailingNewlines = (
       return trimTrailingNewlines(markdown)
     }
     case 1: {
-      // Muya appends a newline even for an empty paragraph. CodeMirror's
+      // MyRE appends a newline even for an empty paragraph. CodeMirror's
       // newline is literal, including when the file consists of one LF.
       const lastIndex = markdown.length - 1
       if (markdown[lastIndex] === '\n') {

@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import type { Page } from 'playwright'
 import { openBenchmarkFile, settle, showBenchmarkTabs, tableDocument } from './editor'
-import { sha256 } from './muyaComparison'
+import { sha256 } from './myreComparison'
 import { startPortable, markWindowsProfile } from './webview'
 
 type Edition = 'electron' | 'baseline' | 'tauri'
@@ -101,7 +101,7 @@ const fixture = (root: string) => {
   const large = join(root, 'large.md')
   writeFileSync(large, tableDocument())
   writeFileSync(small, 'Small document\n\n'.repeat(1000))
-  // Same distinct paragraphs as Muya's e2e/tests/stability/perf.spec.ts.
+  // Same distinct paragraphs as MyRE's e2e/tests/stability/perf.spec.ts.
   const long = join(root, 'long.md')
   const paragraphs = Array.from({ length: 10000 }, (_, i) => 'paragraph ' + i).join('\n\n')
   writeFileSync(long, paragraphs)

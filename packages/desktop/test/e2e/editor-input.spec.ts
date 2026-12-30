@@ -60,7 +60,7 @@ test.describe('Editor input and source-mode roundtrip', () => {
 // editor.vue json-change -> LISTEN_FOR_CONTENT_CHANGE -> store/editor.ts tab
 // wordCount -> app.vue currentFile.wordCount -> the title-bar `word-count` prop.
 // The engine wordCount algorithm itself is unit-covered in
-// packages/muya/src/utils/__tests__/wordCount.spec.ts; this spec only locks the
+// packages/myre/src/utils/__tests__/wordCount.spec.ts; this spec only locks the
 // desktop title-bar wiring (the value tracks edits + follows the active mode).
 // ---------------------------------------------------------------------------
 
@@ -76,10 +76,10 @@ const counterValue = async(page: Page): Promise<number> => {
 }
 
 // Mirror of the engine's wordCount algorithm
-// (packages/muya/src/utils/index.ts) so the test can derive the EXPECTED
+// (packages/myre/src/utils/index.ts) so the test can derive the EXPECTED
 // title-bar value from the exact markdown that is actually loaded — the engine
 // algorithm itself is already unit-covered in
-// packages/muya/src/utils/__tests__/wordCount.spec.ts; this is only used to
+// packages/myre/src/utils/__tests__/wordCount.spec.ts; this is only used to
 // pin the desktop title-bar's value/mode wiring to the live document.
 const expectedCount = (markdown: string): { word: number; paragraph: number; character: number; all: number } => {
   const paragraph = markdown.split(/\n{2,}/).filter((line) => line).length
@@ -177,7 +177,7 @@ test.describe('Title-bar word counter (item 24)', () => {
 // is in an INPUT/TEXTAREA it does a field .select() and skips the editor.
 // No prior unit/e2e covers the menu-driven selectAll (issue-4346 uses a DOM
 // range, not the menu action). The engine escalation rules are unit-covered in
-// packages/muya/src/selection/__tests__/selectAll.spec.ts; this spec locks the
+// packages/myre/src/selection/__tests__/selectAll.spec.ts; this spec locks the
 // desktop IPC + focus-branch wiring against the real engine.
 // ---------------------------------------------------------------------------
 

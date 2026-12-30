@@ -1,4 +1,4 @@
-import type { Muya } from '@muyajs/core'
+import type { MyRE } from '@myre/core'
 import type { ElectronApplication, Page } from 'playwright'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -7,7 +7,7 @@ import { clickMenuById, launchElectron, launchWithMarkdown, sendIpcToRenderer, w
 import { windowsSession } from '../parity/specHost'
 
 interface IContentElement extends HTMLElement {
-  __MUYA_BLOCK__: { text: string; muya: Muya }
+  __MYRE_BLOCK__: { text: string; myRE: MyRE }
 }
 interface IEditorSession {
   app: ElectronApplication
@@ -28,14 +28,14 @@ async function withDocument(markdown: string, run: (session: IEditorSession) => 
 }
 
 async function contentTexts(page: Page) {
-  return page.locator('.mu-content').evaluateAll(nodes => nodes.map(node => (node as IContentElement).__MUYA_BLOCK__.text))
+  return page.locator('.mu-content').evaluateAll(nodes => nodes.map(node => (node as IContentElement).__MYRE_BLOCK__.text))
 }
 
 async function markdown(page: Page) {
   return page.locator('.mu-content').first().evaluate(node => {
-    const muya = (node as IContentElement).__MUYA_BLOCK__.muya
-    muya.flush()
-    return muya.getMarkdown()
+    const myRE = (node as IContentElement).__MYRE_BLOCK__.myRE
+    myRE.flush()
+    return myRE.getMarkdown()
   })
 }
 
@@ -69,7 +69,7 @@ async function dragPoints(page: Page, source: number, start: number, end: number
     selection.removeAllRanges()
     selection.addRange(range)
     const bounds = [...range.getClientRects()].find(rect => rect.width > 0 && rect.height > 0)
-    const destination = endpoint(targetNode, offset < 0 ? targetNode.__MUYA_BLOCK__.text.length : offset)
+    const destination = endpoint(targetNode, offset < 0 ? targetNode.__MYRE_BLOCK__.text.length : offset)
     const caret = document.createRange()
     caret.setStart(destination.node, destination.offset)
     caret.collapse(true)
@@ -91,7 +91,7 @@ async function beginDrag(page: Page, points: Awaited<ReturnType<typeof dragPoint
 }
 
 async function selectedText(page: Page) {
-  return page.locator('.mu-content').first().evaluate(node => (node as IContentElement).__MUYA_BLOCK__.muya.getSelectedText())
+  return page.locator('.mu-content').first().evaluate(node => (node as IContentElement).__MYRE_BLOCK__.myRE.getSelectedText())
 }
 
 for (const [offset, expected] of [[0, 'BCADE'], [5, 'ADEBC']] as const) {
@@ -150,7 +150,7 @@ for (const [copy, offset, expected] of [
       if (copy) await page.keyboard.up(modifier)
       await expect.poll(() => contentTexts(page)).toEqual([expected])
       const undoCount = await page.locator('.mu-content').first().evaluate(node =>
-        (node as IContentElement).__MUYA_BLOCK__.muya.editor.history.getHistory().stack.undo.length
+        (node as IContentElement).__MYRE_BLOCK__.myRE.editor.history.getHistory().stack.undo.length
       )
       expect(undoCount).toBe(expected === 'ABCDE' ? 0 : 1)
     })
@@ -261,7 +261,7 @@ for (const action of ['Escape', 'outside', 'blur', 'read-only', 'replace']) {
       }
       if (action === 'replace') {
         await page.locator('.mu-content').first().evaluate(node => {
-          (node as IContentElement).__MUYA_BLOCK__.muya.setContent('Replacement')
+          (node as IContentElement).__MYRE_BLOCK__.myRE.setContent('Replacement')
         })
       }
       await page.mouse.up()
@@ -289,9 +289,9 @@ test('A04 cross-content selections cannot start text dragging', async() => {
   await withDocument('ABCDE\n\nTarget\n', async({ page }) => {
     const points = await dragPoints(page, 0, 1, 3, 1)
     await page.locator('.mu-content').first().evaluate(node => {
-      const muya = (node as IContentElement).__MUYA_BLOCK__.muya
-      muya.selectAll()
-      muya.selectAll()
+      const myRE = (node as IContentElement).__MYRE_BLOCK__.myRE
+      myRE.selectAll()
+      myRE.selectAll()
     })
     await beginDrag(page, points)
     await page.mouse.up()
@@ -389,8 +389,8 @@ for (const original of ['\r\n甲\r乙\n', '\n甲\n\n乙\n', '甲<br>\n乙']) {
   test(`A17 logical breaks and existing markup ${JSON.stringify(original)}`, async() => {
     await withDocument('Source\n\n# Target\n', async({ page }) => {
       await page.locator('.mu-content').first().evaluate((node, original) => {
-        const muya = (node as IContentElement).__MUYA_BLOCK__.muya
-        muya.setContent([
+        const myRE = (node as IContentElement).__MYRE_BLOCK__.myRE
+        myRE.setContent([
           { name: 'paragraph', text: original },
           { name: 'atx-heading', text: '# Target', meta: { level: 1 } }
         ])

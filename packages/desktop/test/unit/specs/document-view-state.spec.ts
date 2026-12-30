@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CodeMirror from 'codemirror'
-import { Muya, SelectionType, type TSelectionState } from '@muyajs/core'
+import { MyRE, SelectionType, type TSelectionState } from '@myre/core'
 import { createHash, webcrypto } from 'node:crypto'
 import {
   DocumentViewAdapter,
@@ -12,7 +12,7 @@ import type { DocumentViewState } from '../../../src/shared/types/files'
 
 const hash = async(text: string) => createHash('sha256').update(text).digest('hex')
 const createRange = document.createRange.bind(document)
-const engines: Muya[] = []
+const engines: MyRE[] = []
 beforeEach(() =>
   vi.spyOn(document, 'createRange').mockImplementation(() =>
     Object.assign(createRange(), {
@@ -29,7 +29,7 @@ afterEach(() => {
 const rendered = (markdown: string) => {
   const host = document.createElement('div')
   document.body.append(host)
-  const engine = new Muya(host, { markdown })
+  const engine = new MyRE(host, { markdown })
   engine.init()
   engines.push(engine)
   return { engine, container: engine.domNode }
@@ -220,7 +220,7 @@ describe('document view adapters with reconstructed editors', () => {
     expect(view.container.scrollTop).toBe(240)
   })
 
-  it('restores a real Muya selection after rebuilding its block tree', async() => {
+  it('restores a real MyRE selection after rebuilding its block tree', async() => {
     const markdown = 'Hello world\n'
     const first = rendered(markdown)
     first.engine.setCursorByOffset({ anchor: { line: 0, ch: 2 }, focus: { line: 0, ch: 7 } })
@@ -228,16 +228,16 @@ describe('document view adapters with reconstructed editors', () => {
       rendered: first,
       collapsedOutlineKeys: ['heading']
     })
-    if (state.muyaSelection?.kind === 'text') {
-      expect(state.muyaSelection.anchor.path.some((part) => typeof part === 'string')).toBe(true)
-      expect(state.muyaSelection.anchor.path.some((part) => typeof part === 'number')).toBe(true)
+    if (state.renderedSelection?.kind === 'text') {
+      expect(state.renderedSelection.anchor.path.some((part) => typeof part === 'string')).toBe(true)
+      expect(state.renderedSelection.anchor.path.some((part) => typeof part === 'number')).toBe(true)
     }
     const second = rendered(markdown)
     const keys = await adapter.restore(markdown, state, { rendered: second })
     expect(second.engine.getSelectedText()).toBe('llo w')
     expect(keys).toEqual(['heading'])
   })
-  it('does not apply stale Muya paths or outline keys after content changes', async() => {
+  it('does not apply stale MyRE paths or outline keys after content changes', async() => {
     const first = rendered('Original text\n')
     first.engine.setCursorByOffset({ anchor: { line: 0, ch: 2 }, focus: { line: 0, ch: 5 } })
     const state = await adapter.capture('Original text\n', {
@@ -257,12 +257,12 @@ describe('document view adapters with reconstructed editors', () => {
     await adapter.restore('abcdef', state, { source: sourceView(source), isCurrent: () => false })
     expect(source.getCursor()).toEqual({ line: 0, ch: 0 })
   })
-  it('safely rejects an invalid Muya selection and retains independent scroll positions', async() => {
+  it('safely rejects an invalid MyRE selection and retains independent scroll positions', async() => {
     const view = rendered('Text\n')
     const state: DocumentViewState = {
       contentSha256: await hash('Text\n'),
       sourceSelection: null,
-      muyaSelection: {
+      renderedSelection: {
         kind: 'text',
         anchor: { path: ['missing', 999], offset: 99 },
         focus: { path: ['missing', 999], offset: 99 }

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import type { Muya } from '@muyajs/core'
+import type { MyRE } from '@myre/core'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -21,9 +21,9 @@ const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 const markdown = (page: Page) => page.evaluate(() => {
   const content = document.querySelector('.editor-component .mu-content') as HTMLElement & {
-    __MUYA_BLOCK__: { muya: { getMarkdown(): string } }
+    __MYRE_BLOCK__: { myRE: { getMarkdown(): string } }
   }
-  return content.__MUYA_BLOCK__.muya.getMarkdown()
+  return content.__MYRE_BLOCK__.myRE.getMarkdown()
 })
 
 test.describe('image clipboard interoperability (#3090)', () => {
@@ -168,18 +168,18 @@ test.describe('image clipboard interoperability (#3090)', () => {
       await setSourceMarkdown(page, app, `${rawImage}\n\n\`\`\`text\nalpha\n\`\`\`\n\nafter\n`)
       await copySelected()
       const selection = await page.evaluate((anchor) => {
-        type ContentElement = HTMLElement & { __MUYA_BLOCK__: NonNullable<Muya['editor']['activeContentBlock']> }
-        const start = document.querySelector<ContentElement>(anchor === 'code' ? '.mu-codeblock-content' : '.mu-language-input')?.__MUYA_BLOCK__
-        const end = [...document.querySelectorAll<ContentElement>('.mu-paragraph-content')].find(el => el.textContent === 'after')?.__MUYA_BLOCK__
+        type ContentElement = HTMLElement & { __MYRE_BLOCK__: NonNullable<MyRE['editor']['activeContentBlock']> }
+        const start = document.querySelector<ContentElement>(anchor === 'code' ? '.mu-codeblock-content' : '.mu-language-input')?.__MYRE_BLOCK__
+        const end = [...document.querySelectorAll<ContentElement>('.mu-paragraph-content')].find(el => el.textContent === 'after')?.__MYRE_BLOCK__
         if (!start || !end || !start.parent) throw new Error('Missing selection endpoints')
-        const muya = start.muya
-        muya.domNode.focus()
-        const applied = muya.setSelection({
+        const myRE = start.myRE
+        myRE.domNode.focus()
+        const applied = myRE.setSelection({
           kind: 'text',
           anchor: { path: anchor === 'language' ? [...start.parent.path, 'meta', 'lang'] : start.path, offset: 2 },
           focus: { path: end.path, offset: 2 }
-        } as Parameters<Muya['setSelection']>[0])
-        const textSelection = muya.editor.selection.getTextSelection()
+        } as Parameters<MyRE['setSelection']>[0])
+        const textSelection = myRE.editor.selection.getTextSelection()
         return { applied, sameBlock: textSelection?.isSelectionInSameBlock, anchorType: textSelection?.anchor.block.blockName, cursor: start.getCursor() }
       }, anchor)
       expect(selection).toEqual({ applied: true, sameBlock: false, anchorType: anchor === 'code' ? 'codeblock.content' : 'language-input', cursor: null })

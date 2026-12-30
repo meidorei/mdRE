@@ -85,7 +85,7 @@ describe('buildPlantumlUrl server identity', () => {
     expect(buildPlantumlUrl(server, ENCODED, 'png', DEFAULT_SERVER)).toBeNull()
   })
 
-  it('treats an unset preference as the public server, which is what muya renders', () => {
+  it('treats an unset preference as the public server, which is what myRE renders', () => {
     expect(buildPlantumlUrl(DEFAULT_SERVER, ENCODED, 'svg', '')).toBe(
       `${DEFAULT_SERVER}/svg/${ENCODED}`
     )

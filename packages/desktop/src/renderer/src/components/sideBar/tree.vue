@@ -637,7 +637,8 @@ onUnmounted(() => {
   margin-right: 5px;
   transition: transform 0.25s ease-out;
   transform: rotate(90deg);
-  color: var(--sideBarTextColor);
+  color: var(--ui-secondary);
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -649,7 +650,9 @@ onUnmounted(() => {
 .project-tree > .title {
   height: 30px;
   line-height: 30px;
-  font-size: 14px;
+  font-size: 13px;
+  color: var(--ui-secondary);
+  font-weight: 600;
 }
 
 .opened-files .title {
@@ -777,6 +780,8 @@ onUnmounted(() => {
   opacity: 1;
 }
 .open-project {
+  color: var(--ui-secondary);
+  font-size: 13px;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -796,7 +801,7 @@ onUnmounted(() => {
 }
 .open-project .el-button.is-text.is-has-bg,
 .empty-project .el-button.is-text.is-has-bg {
-  background-color: var(--buttonPrimaryBgColor);
+  background: var(--buttonPrimaryBgColor);
   color: var(--buttonPrimaryFontColor);
   border-color: transparent;
 }
@@ -804,7 +809,7 @@ onUnmounted(() => {
 .open-project .el-button.is-text.is-has-bg:focus,
 .empty-project .el-button.is-text.is-has-bg:hover,
 .empty-project .el-button.is-text.is-has-bg:focus {
-  background-color: var(--buttonPrimaryBgColorHover);
+  background: var(--buttonPrimaryBgColorHover);
   color: var(--buttonPrimaryFontColorHover);
 }
 .new-input {
@@ -812,11 +817,11 @@ onUnmounted(() => {
   height: 22px;
   margin: 5px 0;
   padding: 0 6px;
-  color: var(--sideBarColor);
+  color: var(--ui-ink);
   border: 1px solid var(--focusColor);
   background: var(--inputBgColor);
   width: calc(100% - 45px);
-  border-radius: 3px;
+  border-radius: 6px;
 }
 .tree-wrapper {
   position: relative;
@@ -834,7 +839,8 @@ onUnmounted(() => {
   background: color-mix(in srgb, var(--themeColor20) 55%, transparent);
 }
 .empty-project {
-  font-size: 14px;
+  color: var(--ui-secondary);
+  font-size: 13px;
   display: flex;
   flex-direction: column;
   padding-top: 40px;

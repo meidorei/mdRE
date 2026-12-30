@@ -99,6 +99,8 @@ impl Host {
             })
         };
         let _operation = lock(&self.operations);
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark("open", "locked");
         if options["preview"] == true && obsolete() {
             return Ok(());
         }
@@ -124,18 +126,24 @@ impl Host {
             return Ok(());
         }
         let prefs = self.settings().prefs().clone();
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark("open", "read");
         let doc = Document::open(
             &location.path,
             &prefs,
             allow_missing,
             options["readOnly"].as_bool(),
         )?;
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark("open", "loaded");
         if options["preview"] == true && obsolete() {
             return Ok(());
         }
         // Capture the renderer after the potentially slow read, so an edit made
         // during that read cannot be retired with a previously empty preview.
         self.flush(label)?;
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark("open", "flushed");
         if options["preview"] == true && obsolete() {
             return Ok(());
         }
@@ -151,7 +159,11 @@ impl Host {
         if failed {
             self.report_storage_error(label);
         }
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark("open", "send");
         self.event(label, "mt::state::document-opened", [&payload]);
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark("open", "sent");
         self.watch_files(label);
         self.record_recent(&location.path);
         Ok(())

@@ -11,6 +11,31 @@ import { launchWindows, markWindowsProfile } from './webview'
 
 const dimensions = (page: Page) => page.evaluate(() => [outerWidth, outerHeight, innerWidth, innerHeight])
 
+// Exercise the packaged settings window without the command mocks used to
+// test detection of external tools in the shared Electron controls.
+const checkConversion = async(settings: Page) => {
+  await settings.getByRole('button', { name: 'Images & export', exact: true }).click()
+  const section = settings.locator('.pref-images .pref-general')
+  const toggle = section.getByRole('switch', { name: 'Show document conversion', exact: true })
+  await section.waitFor()
+  await section.locator('.command-detection').waitFor({ state: 'detached', timeout: 5000 })
+  const tool = await settings.evaluate(() => window.electron.ipcRenderer.invoke('mt::pandoc::command'))
+  assert.deepEqual(tool, { command: null, native: true })
+  assert.match(await section.innerText(), /The converter is built in\./)
+  assert(await toggle.isChecked())
+  for (const enabled of [false, true]) {
+    await toggle.locator('..').click()
+    await settings.waitForFunction(async expected => {
+      const prefs = await window.electron.ipcRenderer.invoke('mt::preferences::get')
+      return prefs.showPandocConvert === expected
+    }, enabled, { polling: 50, timeout: 5000 })
+    assert.equal(await toggle.isChecked(), enabled)
+    assert.equal(await section.locator('.command-detection').count(), 0)
+    assert.doesNotMatch(await section.innerText(), /pandoc|\.exe\b/i)
+  }
+  console.log('PASS built-in conversion preference toggles without an external command or path')
+}
+
 const run = async() => {
   const [output, exe] = process.argv.slice(2)
   assert(output && isAbsolute(output) && exe && isAbsolute(exe))
@@ -66,6 +91,7 @@ const run = async() => {
     assert.deepEqual(both, bar, 'Windows settings must not have an application menu')
     assert(bounds[2] >= 950 && bounds[3] >= 650)
     assert.deepEqual(await dimensions(page), editor)
+    await checkConversion(settings)
     await page.bringToFront()
     await delay(300)
     assert.deepEqual(await dimensions(settings), bounds)

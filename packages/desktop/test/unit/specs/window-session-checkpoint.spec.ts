@@ -203,7 +203,7 @@ it.each([
     file.scrollTop = 180
     file.tocCollapsedKeys = ['heading']
     file.viewState = {
-      contentSha256: first.contentSha256, sourceSelection: null, muyaSelection: null,
+      contentSha256: first.contentSha256, sourceSelection: null, renderedSelection: null,
       renderedScrollTopPx: 180, sourceScrollTopPx: 240, collapsedOutlineKeys: ['heading']
     }
     await nextTick()

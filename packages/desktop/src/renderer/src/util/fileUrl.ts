@@ -15,7 +15,7 @@ export function localPathToFileUrl(src: string): string {
 // `window.DIRNAME` is a raw filesystem path, whereas a markdown link or image
 // path is already URL-encoded, so only the directory gets its `%`, `?` and `#`
 // escaped: raw, they would read as an escape, a query or a fragment (same as the
-// muya image fix for #5302).
+// myRE image fix for #5302).
 export function encodeDirnameForUrl(dirname: string): string {
   return dirname.replace(/%/g, '%25').replace(/\?/g, '%3F').replace(/#/g, '%23')
 }

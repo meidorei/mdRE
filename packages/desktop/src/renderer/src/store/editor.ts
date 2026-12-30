@@ -59,7 +59,7 @@ interface TocItem extends ListItem {
 
 type TocTreeNode = TreeNode<TocItem>
 
-// Muya returns a flat list of primitive heading fields. Compare them before
+// MyRE returns a flat list of primitive heading fields. Compare them before
 // building the tree so an ordinary text edit keeps the active outline nodes.
 const sameToc = (next: TocItem[], current: TocItem[]): boolean =>
   next.length === current.length && next.every((heading, i) => {
@@ -104,7 +104,7 @@ const observedFormat = (data: FileChangePayload['data']): SaveFormatState | unde
 }
 
 interface FormatLinkClickPayload {
-  // muya's getLinkInfo yields `href: null` when the rendered link carries no
+  // myRE's getLinkInfo yields `href: null` when the rendered link carries no
   // usable href (e.g. an unsupported protocol stripped by sanitizeHyperlink).
   data: { href: string | null; [key: string]: unknown }
   dirname: string
@@ -127,7 +127,7 @@ interface ContentChangePayload {
   origin?: 'source' | 'rendered' | 'history'
   wordCount?: IFileState['wordCount']
   cursor?: unknown
-  muyaIndexCursor?: unknown
+  sourceIndexCursor?: unknown
   history?: IFileState['history']
   toc?: TocItem[]
   blocks?: unknown
@@ -438,11 +438,11 @@ export const useEditorStore = defineStore('editor', {
 
       if (currentFile && pathname === currentFile.pathname) {
         this.currentFile = tab
-        const { id, cursor, history, scrollTop, muyaIndexCursor } = tab // Should not use blocks history as this is loaded from disk
+        const { id, cursor, history, scrollTop, sourceIndexCursor } = tab // Should not use blocks history as this is loaded from disk
         bus.emit('file-changed', {
           id,
           markdown,
-          muyaIndexCursor,
+          sourceIndexCursor,
           cursor,
           renderCursor: true,
           history,
@@ -710,7 +710,7 @@ export const useEditorStore = defineStore('editor', {
       }
       let didUpdateCurrentFile = false
       if (oldCurrentFile == null || oldCurrentFile.id !== currentFile.id) {
-        const { id, markdown, cursor, history, pathname, scrollTop, blocks, muyaIndexCursor } =
+        const { id, markdown, cursor, history, pathname, scrollTop, blocks, sourceIndexCursor } =
           currentFile
         // Must run while `currentFile` still points at the outgoing tab, so its
         // flushed edit is attributed to that tab and not lost on switch (#2938).
@@ -737,7 +737,7 @@ export const useEditorStore = defineStore('editor', {
           id,
           markdown,
           cursor,
-          muyaIndexCursor,
+          sourceIndexCursor,
           renderCursor: true,
           history,
           scrollTop,
@@ -850,14 +850,14 @@ export const useEditorStore = defineStore('editor', {
         this.currentFile = fileState
         this.selectionWordCount = null
         if (fileState && typeof fileState.markdown === 'string') {
-          const { id, markdown, cursor, history, pathname, scrollTop, blocks, muyaIndexCursor } =
+          const { id, markdown, cursor, history, pathname, scrollTop, blocks, sourceIndexCursor } =
             fileState
           window.DIRNAME = pathname ? window.path.dirname(pathname) : ''
           bus.emit('file-changed', {
             id,
             markdown,
             cursor,
-            muyaIndexCursor,
+            sourceIndexCursor,
             renderCursor: true,
             history,
             scrollTop,
@@ -1122,7 +1122,7 @@ export const useEditorStore = defineStore('editor', {
      * event (so `LISTEN_FOR_CONTENT_CHANGE` never runs and the TOC would
      * otherwise stay empty until the first edit). Assigns unconditionally: this
      * is a new document snapshot even when all headings match the previous TOC.
-     * @param toc Flat list of headings returned by `muya.getTOC()`.
+     * @param toc Flat list of headings returned by `myRE.getTOC()`.
      */
     UPDATE_TOC(toc: TocItem[]): void {
       this.listToc = toc ?? []
@@ -1164,7 +1164,7 @@ export const useEditorStore = defineStore('editor', {
       origin = 'source',
       wordCount,
       cursor,
-      muyaIndexCursor,
+      sourceIndexCursor,
       history,
       toc,
       blocks
@@ -1195,7 +1195,7 @@ export const useEditorStore = defineStore('editor', {
 
       if (wordCount) tab.wordCount = wordCount
       if (cursor) tab.cursor = cursor
-      if (muyaIndexCursor) tab.muyaIndexCursor = muyaIndexCursor
+      if (sourceIndexCursor) tab.sourceIndexCursor = sourceIndexCursor
       if (history) tab.history = history
       if (blocks) tab.blocks = blocks
 

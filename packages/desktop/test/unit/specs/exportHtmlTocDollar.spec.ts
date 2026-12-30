@@ -12,7 +12,7 @@ vi.hoisted(() => {
   w.window.DIRNAME = '/docs'
 })
 
-import { Muya } from '@muyajs/core'
+import { MyRE } from '@myre/core'
 import { exportStyledHTML } from '@/util/exportHtml'
 
 const hosts: HTMLElement[] = []
@@ -24,11 +24,11 @@ afterEach(() => {
 const exportWithToc = async(markdown: string): Promise<string> => {
   const host = document.createElement('div')
   document.body.appendChild(host)
-  const muya = new Muya(host, { markdown } as ConstructorParameters<typeof Muya>[1])
-  muya.init()
-  hosts.push(muya.domNode)
+  const myRE = new MyRE(host, { markdown } as ConstructorParameters<typeof MyRE>[1])
+  myRE.init()
+  hosts.push(myRE.domNode)
 
-  return exportStyledHTML(muya, muya.getMarkdown(), { tocOptions: {} })
+  return exportStyledHTML(myRE, myRE.getMarkdown(), { tocOptions: {} })
 }
 
 const tocLinks = (html: string): string[] => {
@@ -40,11 +40,11 @@ describe('exportStyledHTML — source document headings', () => {
   it('uses current Markdown when the editor still contains an older document', async() => {
     const host = document.createElement('div')
     document.body.appendChild(host)
-    const muya = new Muya(host, { markdown: '# Old title\n\n## Old section' } as ConstructorParameters<typeof Muya>[1])
-    muya.init()
-    hosts.push(muya.domNode)
+    const myRE = new MyRE(host, { markdown: '# Old title\n\n## Old section' } as ConstructorParameters<typeof MyRE>[1])
+    myRE.init()
+    hosts.push(myRE.domNode)
 
-    const out = await exportStyledHTML(muya, '# New title\n\n[TOC]\n\n## New section', { tocOptions: {} })
+    const out = await exportStyledHTML(myRE, '# New title\n\n[TOC]\n\n## New section', { tocOptions: {} })
 
     expect(tocLinks(out)).toEqual(['New section'])
     expect(out).not.toContain('Old section')

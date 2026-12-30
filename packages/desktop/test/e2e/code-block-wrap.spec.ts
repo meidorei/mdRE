@@ -2,14 +2,14 @@ import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import { launchWithMarkdown } from './helpers'
 
-// Post-migration (muyajs -> @muyajs/core) coverage backfill for the
+// Post-migration (muyajs -> @myre/core) coverage backfill for the
 // "Wrap Code Blocks" and "Code Block Line Numbers" editor preferences.
 //
-// The wrap preference is implemented via muya.setOptions({ wrapCodeBlocks }),
-// which toggles a .mu-code-wrap class on the editor root. Muya's stylesheet
+// The wrap preference is implemented via myRE.setOptions({ wrapCodeBlocks }),
+// which toggles a .mu-code-wrap class on the editor root. MyRE's stylesheet
 // then applies `white-space: pre-wrap` to .mu-code-wrap .mu-code-block .mu-code.
 // These tests prove the round-trip (renderer -> main store -> broadcast ->
-// Pinia watcher -> muya.setOptions) takes effect live.
+// Pinia watcher -> myRE.setOptions) takes effect live.
 //
 // The actual visual wrapping / horizontal scroll behaviour is not asserted here
 // (that remains manual); we assert the load-bearing computed style + class.
@@ -67,7 +67,7 @@ test.describe('Code block wrap + line-numbers preferences', () => {
   })
 
   // Item 44: line-numbers preference toggles the `mu-line-numbers` class on the
-  // .mu-code-block pre, applied live via muya.setOptions(..., forceRender=true).
+  // .mu-code-block pre, applied live via myRE.setOptions(..., forceRender=true).
   test('codeBlockLineNumbers toggles the mu-line-numbers class on the code block', async() => {
     const hasLineNumbers = async(): Promise<boolean> => {
       return await page.evaluate(() => {
@@ -104,7 +104,7 @@ test.describe('Code block wrap + line-numbers preferences', () => {
       { timeout: 10000 }
     )
 
-    // The newly-rendered .mu-code must still pick up the muya wrap CSS.
+    // The newly-rendered .mu-code must still pick up the myRE wrap CSS.
     await expect.poll(() => readWhiteSpace(page), { timeout: 10000 }).toBe('pre-wrap')
 
     await setPreference(app, page, { codeBlockLineNumbers: false, wrapCodeBlocks: false })

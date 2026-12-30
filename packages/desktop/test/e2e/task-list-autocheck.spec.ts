@@ -13,7 +13,7 @@ import {
 // nested checkbox in the built Electron app.
 //
 // The cascade itself is unit-covered in
-// packages/muya/src/block/gfm/taskListCheckbox/__tests__/parityAutoCheck.spec.ts
+// packages/myre/src/block/gfm/taskListCheckbox/__tests__/parityAutoCheck.spec.ts
 // (it drives `update(checked, 'user')` directly). The slice NOT covered there is
 // the end-to-end path of a real DOM click on the rendered `input[type=checkbox]`:
 // the engine renders task checkboxes as `input.mu-task-list-checkbox` in

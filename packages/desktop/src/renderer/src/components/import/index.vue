@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .drop-container {
-  border-radius: 5px;
+  border-radius: 10px;
   color: var(--sideBarColor);
   border: 1px dashed var(--sideBarTextColor);
   -webkit-app-region: no-drag;
@@ -120,6 +120,7 @@ onBeforeUnmount(() => {
 }
 .file-list {
   margin-top: 20px;
+  border-radius: 10px;
   display: flex;
   justify-content: space-between;
   & div {

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { defineConfig, normalizePath, type HtmlTagDescriptor, type Plugin } from 'vite'
 import { rendererConfig } from './renderer.vite.config'
-import { buildMuyaText } from './src-tauri/scripts/muya'
+import { buildMyREText } from './src-tauri/scripts/myre'
 import conversionLabels from './src-tauri/conversion-locales.json'
 import keybindings from './src/main/keyboard/keybindingsWindows'
 import { createDefaultLayout } from './src/shared/applicationState/defaults'
@@ -16,7 +16,7 @@ import { getThemeBackgroundColor, oneDarkThemes, railscastsThemes, themeBackgrou
 // Mermaid has its own version of KaTeX. Keep that copy lazy so only the
 // editor's typesetter and mhchem extension are preloaded.
 const editorMath = normalizePath(dirname(createRequire(import.meta.url).resolve('katex'))) + '/'
-const muyaText = buildMuyaText(resolve(__dirname, '../..'))
+const myREText = buildMyREText(resolve(__dirname, '../..'))
 
 // Use the Electron HTML, Vue components, assets and PostCSS pipeline unchanged.
 // The transport must be installed before the first import that reads process.platform.
@@ -32,7 +32,8 @@ const hostEntry: Plugin = {
     const locale = JSON.parse(readFileSync(id, 'utf8'))
     locale.menu.file.convertWithPandoc = labels.title
     locale.menu.file.importReview = labels.importReview
-    locale.preferences.general.pandoc = labels
+    const { title, description, detailedDescription } = labels
+    Object.assign(locale.preferences.general.pandoc, { title, description, detailedDescription })
     delete locale.dialog.installPandoc
     return JSON.stringify(locale)
   },
@@ -77,8 +78,9 @@ const hostEntry: Plugin = {
     order: 'pre',
     handler(html) {
       return html
-        .replace('src="/src/main.ts"', 'src="/src/host/tauri-entry.ts"')
-        .replace("script-src 'self';", muyaText ? "script-src 'self' 'wasm-unsafe-eval';" : "script-src 'self';")
+        // Only the bridge can start while the editor styles are loading.
+        .replace('src="/src/main.ts"', 'async src="/src/host/tauri-entry.ts"')
+        .replace("script-src 'self';", myREText ? "script-src 'self' 'wasm-unsafe-eval';" : "script-src 'self';")
         .replace("default-src 'self';", [
           "default-src 'self';",
           "connect-src 'self' ipc: http://ipc.localhost http://mdre.localhost;"
@@ -142,7 +144,7 @@ export default defineConfig({
   ...rendererConfig,
   define: {
     ...rendererConfig.define,
-    __MUYA_TEXT_WASM__: JSON.stringify(muyaText) ?? 'undefined'
+    __MYRE_TEXT_WASM__: JSON.stringify(myREText) ?? 'undefined'
   },
   root: resolve(__dirname, 'src/renderer'),
   base: './',
@@ -173,16 +175,16 @@ export default defineConfig({
             // and would otherwise make it reparse the entire editor on startup.
             { name: 'bridge', priority: 2, includeDependenciesRecursively: true, test: /\/src\/host\/tauri-entry\.ts$/ },
             { name: 'control-helpers', priority: 1, test: /\/node_modules\/lodash-es\// },
-            { name: 'highlight', includeDependenciesRecursively: true, test: /\/muya\/src\/utils\/prism\/index\.ts$/ },
-            { name: 'markup', includeDependenciesRecursively: true, test: /\/muya\/src\/utils\/snabbdom\.ts$/ },
+            { name: 'highlight', includeDependenciesRecursively: true, test: /\/myre\/src\/utils\/prism\/index\.ts$/ },
+            { name: 'markup', includeDependenciesRecursively: true, test: /\/myre\/src\/utils\/snabbdom\.ts$/ },
             { name: 'controls', includeDependenciesRecursively: true, test: /\/node_modules\/element-plus\/es\/.*\.mjs$/ },
             { name: 'math-typesetting', test: id => id.endsWith('.mjs') && normalizePath(id).startsWith(editorMath) },
             { name: 'file-icons', test: /\/node_modules\/@marktext\/file-icons\/build\/index\.mjs$/ },
-            { name: 'emoji-list', test: /\/muya\/src\/config\/emojis\.ts$/ },
+            { name: 'emoji-list', test: /\/myre\/src\/config\/emojis\.ts$/ },
             // The theme strings have no side effects. The engine remains
             // synchronous, but can compile alongside Vue and the desktop host.
             { name: 'style-text', test: /\.css\?inline$/ },
-            { name: 'muya-text', test: /\/muya\/src\/utils\/(?:rustText|logger)\.ts$/ },
+            { name: 'myre-text', test: /\/myre\/src\/utils\/(?:rustText|logger)\.ts$/ },
             {
               name: 'markdown-tools',
               includeDependenciesRecursively: true,

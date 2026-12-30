@@ -1,4 +1,4 @@
-import { escapeHTML, unescapeHTML } from '@muyajs/core'
+import { escapeHTML, unescapeHTML } from '@myre/core'
 import academicTheme from '@/assets/themes/export/academic.theme.css?inline'
 import liberTheme from '@/assets/themes/export/liber.theme.css?inline'
 import { deepClone } from '../util'

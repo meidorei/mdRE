@@ -35,4 +35,23 @@ defineProps<{ name: string }>()
   padding: 2px 6px;
   border-radius: 3px;
 }
+.selected-theme .theme-preview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: center;
+  padding: 13px 16px 10px;
+}
+.selected-theme .theme-preview strong {
+  line-height: 1.3;
+}
+.selected-theme .theme-preview code {
+  grid-column: 1 / -1;
+}
+@media (max-height: 460px) {
+  .theme-option .theme-preview {
+    padding: 10px 12px;
+    gap: 4px;
+  }
+}
 </style>

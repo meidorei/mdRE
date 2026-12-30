@@ -94,41 +94,34 @@ onUnmounted(() => {
   -webkit-app-region: drag;
   display: flex;
   flex-direction: column;
-  background: var(--sideBarBgColor);
+  flex: none;
+  background: color-mix(in srgb, var(--sideBarBgColor) 76%, var(--editorBgColor));
   width: var(--prefSideBarWidth);
   height: 100vh;
-  padding-top: 24px;
+  padding-top: var(--titleBarHeight);
   box-sizing: border-box;
-  & h3 {
-    margin: 0;
-    font-size: 20px;
-    font-weight: normal;
-    text-align: center;
-    color: var(--sideBarColor);
-  }
 }
-.search-wrapper {
+.pref-sidebar h3 {
+  padding: 0 22px;
+}
+.pref-sidebar .search-wrapper {
   -webkit-app-region: no-drag;
-  padding: 0 16px;
-  margin: 18px 0;
+  margin: 18px 0 16px;
+  padding: 0 14px;
 }
 .pref-sidebar .el-autocomplete {
   width: 100%;
-
-  & .el-input__wrapper {
-    background: transparent;
-  }
 
   & .el-input__inner {
     border: none;
     background: transparent;
   }
 }
-.pref-autocomplete {
+.pref-dropdown.pref-autocomplete .el-autocomplete-suggestion__list {
   & li {
     line-height: normal;
-    padding: 7px;
-    opacity: 0.8;
+    padding: 8px 12px;
+    opacity: 1;
 
     & .name {
       text-overflow: ellipsis;
@@ -137,7 +130,12 @@ onUnmounted(() => {
       color: var(--editorColor80);
     }
     & .addr {
-      font-size: 12px;
+      display: block;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      margin-top: 3px;
+      font-size: 13px;
+      line-height: 1.45;
       color: var(--editorColor);
     }
 
@@ -146,7 +144,8 @@ onUnmounted(() => {
     }
   }
 }
-.category {
+.pref-sidebar .category {
+  padding: 2px 12px;
   -webkit-app-region: no-drag;
   overflow-y: auto;
   & .item {
@@ -156,9 +155,12 @@ onUnmounted(() => {
     font-family: inherit;
     width: 100%;
     height: 38px;
-    font-size: 16px;
-    color: var(--sideBarColor);
-    padding-left: 16px;
+    gap: 11px;
+    margin-bottom: 3px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 15px;
+    color: var(--editorColor);
     box-sizing: border-box;
     display: flex;
     flex-direction: row;
@@ -166,37 +168,41 @@ onUnmounted(() => {
     cursor: pointer;
     position: relative;
     user-select: none;
-    & > svg {
-      width: 18px;
-      height: 18px;
-      color: var(--sideBarColor);
-      margin-right: 12px;
-    }
-    &.active > svg {
-      color: var(--sideBarTitleColor);
-    }
-    &:hover {
-      background: var(--sideBarItemHoverBgColor);
-    }
-    &::before {
-      content: '';
-      width: 4px;
-      height: 0;
-      background: var(--highlightThemeColor);
-      position: absolute;
-      left: 0;
-      border-top-right-radius: 3px;
-      border-bottom-right-radius: 3px;
-      transition: height 0.25s ease-in-out;
-      top: 50%;
-      transform: translateY(-50%);
-    }
-    &.active {
-      color: var(--sideBarTitleColor);
-    }
-    &.active::before {
-      height: 100%;
-    }
+  }
+}
+.pref-sidebar .item > svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  margin-right: 0;
+  color: inherit;
+}
+.pref-sidebar .item:hover {
+  background: var(--sideBarItemHoverBgColor);
+}
+.pref-sidebar .item.active {
+  background: var(--pref-highlight);
+  color: var(--pref-heading);
+  font-weight: 600;
+}
+.pref-sidebar .item:focus-visible {
+  outline: 2px solid var(--sideBarTitleColor);
+  outline-offset: -2px;
+}
+@media (max-width: 720px) {
+  .pref-sidebar .search-wrapper {
+    padding: 0 10px;
+  }
+  .pref-sidebar .category {
+    padding: 2px 8px;
+  }
+  .pref-sidebar .item {
+    font-size: 14px;
+    gap: 8px;
+    padding-left: 9px;
+  }
+  .pref-sidebar h3 {
+    padding-inline: 16px;
   }
 }
 </style>

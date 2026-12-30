@@ -1,7 +1,7 @@
 // Maps a sidebar TOC entry (its slug) onto the matching heading element in the
 // live editor DOM, so the caller can scroll it into view.
 //
-// `@muyajs/core` slugs are stable per-block ids that are NOT stamped onto the
+// `@myre/core` slugs are stable per-block ids that are NOT stamped onto the
 // heading DOM, so a `#slug` selector never matches. `getTOC` instead enumerates
 // the headings in document order, so we resolve the slug to its index in that
 // list and pick the heading at the same index in the DOM.
@@ -10,7 +10,7 @@
 // walks top-level `scrollPage` children (it does not recurse), and those blocks
 // are the DIRECT children of the scrollPage root element (`.mu-container`).
 // Note the scroll container we get from the host (`getScrollContainer()`,
-// i.e. muya's root `.mu-editor`) WRAPS `.mu-container` — the headings are one
+// i.e. myRE's root `.mu-editor`) WRAPS `.mu-container` — the headings are one
 // level deeper — so we anchor on `.mu-container > hN` rather than the scroll
 // container's own direct children. Headings nested in blockquotes / list items,
 // or `<h1>`-`<h6>` inside raw-HTML blocks, are NOT direct children of

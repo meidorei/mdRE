@@ -97,7 +97,7 @@
           :class="{ active: selectedTheme === item.name }"
           :aria-label="themeLabel(item.name)"
           :aria-pressed="selectedTheme === item.name"
-          @click="selectTheme(item.name)"
+          @click="selectTheme(item.name, $event)"
         >
           <theme-preview :name="item.name" />
           <span>{{ themeLabel(item.name) }}</span>
@@ -112,6 +112,7 @@ import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { isDarkThemeId } from 'common/theme'
+import { rememberThemeClick } from '@/util/themeTransition'
 import { usePreferencesStore, type PreferencesState } from '@/store/preferences'
 import { preferenceLabel } from '../registry'
 import Bool from '../common/bool/index.vue'
@@ -143,7 +144,10 @@ const openPicker = (target: ThemeTarget): void => {
   filter.value = 'all'
   pickerOpen.value = true
 }
-const selectTheme = (name: string): void => {
+const selectTheme = (name: string, event: MouseEvent): void => {
+  if (pickerTarget.value === 'theme' || isDarkThemeId(name) === isDarkThemeId(theme.value)) {
+    rememberThemeClick(name, event)
+  }
   onSelectChange(pickerTarget.value, name)
   pickerOpen.value = false
 }
@@ -154,11 +158,15 @@ const onSelectChange = (type: keyof PreferencesState, value: unknown): void => {
 
 <style>
 .custom-css {
-  margin: 24px 0;
+  margin: 16px 0 0;
   color: var(--editorColor);
   font-size: 14px;
 }
-.custom-css summary { cursor: pointer; }
+.custom-css summary {
+  cursor: pointer;
+  width: fit-content;
+  padding-block: 3px;
+}
 .custom-css-input {
   width: 100%;
   box-sizing: border-box;
@@ -171,7 +179,17 @@ const onSelectChange = (type: keyof PreferencesState, value: unknown): void => {
   resize: vertical;
   font-family: monospace;
 }
-.theme-picker {
+.el-overlay-dialog:has(> .theme-picker.el-dialog) {
+  display: grid;
+}
+.theme-picker.el-dialog {
+  --pref-text-muted: color-mix(in srgb, var(--editorColor) 84%, transparent);
+  --pref-control-fill: color-mix(in srgb, var(--editorColor) 6%, transparent);
+  border-radius: 16px;
+  padding: 20px 22px;
+  margin: 0 auto;
+  align-self: center;
+  max-height: calc(100vh - 32px);
   background: var(--floatBgColor);
   color: var(--editorColor);
   --el-text-color-primary: var(--editorColor);
@@ -183,7 +201,7 @@ const onSelectChange = (type: keyof PreferencesState, value: unknown): void => {
 .theme-mode-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
+  gap: 16px;
   margin: 16px 0;
 }
 .theme-mode-choices > .pref-setting-row {
@@ -208,14 +226,16 @@ const onSelectChange = (type: keyof PreferencesState, value: unknown): void => {
 .theme-picker-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
-  max-height: 55vh;
+  gap: 14px;
+  max-height: min(58vh, calc(100vh - 200px));
   overflow-y: auto;
   padding: 4px;
 }
 .theme-option {
-  border: 1px solid var(--editorColor10);
-  border-radius: 5px;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--floatBorderColor);
+  border-radius: 10px;
   background: transparent;
   color: var(--editorColor);
   font: inherit;
@@ -223,11 +243,56 @@ const onSelectChange = (type: keyof PreferencesState, value: unknown): void => {
   padding: 0;
   cursor: pointer;
 }
-.theme-option > span:last-child { display: block; padding: 8px; }
+.theme-option > span:last-child {
+  display: block;
+  padding: 9px 14px;
+  font-size: 13px;
+}
 .theme-option.active,
 .theme-option:focus-visible,
 .theme-option:hover {
   outline: 2px solid var(--themeColor);
   outline-offset: 1px;
+}
+.theme-picker.el-dialog .el-dialog__header {
+  padding: 6px 40px 14px 0;
+}
+.theme-picker.el-dialog .el-dialog__title {
+  font-weight: 600;
+}
+.theme-picker.el-dialog .el-dialog__headerbtn {
+  top: 0;
+  right: -4px;
+  width: 36px;
+  height: 36px;
+}
+.theme-option.active {
+  outline-color: var(--sideBarTitleColor);
+}
+.theme-option.active > span:last-child {
+  padding-right: 28px;
+  font-weight: 600;
+}
+.theme-option.active::after {
+  content: '';
+  position: absolute;
+  bottom: 16px;
+  right: 14px;
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+@media (max-width: 570px) {
+  .theme-picker-tools .el-select { max-width: 100px; }
+}
+@media (max-height: 460px) {
+  .theme-picker.el-dialog {
+    padding-block: 12px;
+  }
+  .theme-picker.el-dialog .theme-picker-grid {
+    max-height: calc(100vh - 165px);
+  }
 }
 </style>

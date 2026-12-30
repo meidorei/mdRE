@@ -14,8 +14,8 @@ const filler = Array.from({ length: 60 }, (_, i) => `Filler paragraph number ${i
 const DOC = `[go](#my-section)\n\n${filler}\n\n## My Section\n\nThe destination paragraph under My Section.\n`
 
 // Read the live scroll container's scrollTop. getScrollContainer() in editor.vue
-// returns muya's root domNode, which is the same element as `.editor-component`
-// (muya copies the mount node's attributes onto its replacement div, so it
+// returns myRE's root domNode, which is the same element as `.editor-component`
+// (myRE copies the mount node's attributes onto its replacement div, so it
 // carries both `.editor-component` and `.mu-editor`).
 const scrollTop = (page: Page): Promise<number> =>
   page.evaluate(() => {
@@ -52,7 +52,7 @@ test.describe('In-document anchor link click scrolls the editor (item 236)', () 
       const link = document.querySelector(selector) as HTMLElement | null
       const heading = document.querySelector('.mu-container > h2')
       return {
-        // getLinkInfo (packages/muya/src/utils/getLinkInfo.ts) reads the real
+        // getLinkInfo (packages/myre/src/utils/getLinkInfo.ts) reads the real
         // `href` attribute first; for this markdown link the engine renders it
         // as an attribute on the wrapper.
         hrefAttr: link ? link.getAttribute('href') : null,

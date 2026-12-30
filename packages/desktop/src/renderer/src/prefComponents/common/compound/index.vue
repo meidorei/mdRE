@@ -24,7 +24,7 @@ defineProps<{
 .pref-compound-item {
   font-size: 14px;
   user-select: none;
-  margin: 32px 0;
+  margin: 26px 0 0;
   color: var(--editorColor);
 
   & .pref-compound-head h6.title {
@@ -33,7 +33,6 @@ defineProps<{
 
   & .pref-compound-body {
     padding: 0;
-    margin-top: -4px;
   }
 
   & .description {

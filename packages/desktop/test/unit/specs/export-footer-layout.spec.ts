@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@muyajs/core', () => ({
+vi.mock('@myre/core', () => ({
   MarkdownToHtml: class {
     async generateWithHeadings({ extraCSS = '' }: { extraCSS?: string }) {
       return {

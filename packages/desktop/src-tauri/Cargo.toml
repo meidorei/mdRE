@@ -16,7 +16,7 @@ serde_json = "1"
 
 [dependencies]
 mdre-convert = { path = "../../convert" }
-muya-text = { path = "../../muya/rust" }
+myre-text = { path = "../../myre/rust" }
 tauri = { version = "2.13", features = ["devtools"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }

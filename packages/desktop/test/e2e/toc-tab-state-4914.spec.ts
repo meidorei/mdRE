@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { clickMenuById, launchWithMarkdown, makeRoomForOutline, sendIpcToRenderer } from './helpers'
+import { clickMenuById, launchWithMarkdown, makeRoomForOutline, pressHistoryShortcut, sendIpcToRenderer } from './helpers'
 
 const MARKDOWN = '# A\n\n## B\n\n### B1\n\n#### B2\n\n## C\n\n### C1\n'
 const ALL_LABELS = ['A', 'B', 'B1', 'B2', 'C', 'C1']
@@ -63,6 +63,68 @@ test.describe('TOC state belongs to each open tab (#4914)', () => {
     await toggleNode(page, 'A')
     await expect.poll(() => visibleLabels(page)).toEqual(['A', 'B', 'B1', 'C'])
   })
+
+  test('renaming a heading keeps its row and saves the fold under the new name', async() => {
+    const labels = page.locator('.side-bar-toc .el-tree-node__label')
+    const heading = page.locator('.mu-editor h2').first()
+    await heading.click()
+    await page.keyboard.press('End')
+    const row = await labels.nth(1).elementHandle()
+    if (!row) throw new Error('Expected the B outline entry')
+    await page.keyboard.insertText('2 **计划**')
+    const renamed = ['A', 'B2 计划', 'B1', 'B2', 'C', 'C1']
+    await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+    await expect(labels.nth(1).locator('strong')).toHaveText('计划')
+    await expect(labels.nth(1)).toHaveAttribute('title', 'B2 计划')
+    await expect(labels.nth(1)).toHaveAttribute('data-toc-key', '["b2-计划",0]')
+    expect(await row.evaluate(el => el.isConnected && el.textContent)).toBe('B2 计划')
+    await pressHistoryShortcut(app, page, 'undo')
+    await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
+    await expect(labels.nth(1)).toHaveAttribute('data-toc-key', '["b",0]')
+    await pressHistoryShortcut(app, page, 'redo')
+    await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+    expect(await row.evaluate(el => el.isConnected && el.textContent)).toBe('B2 计划')
+    await row.dispose()
+
+    await toggleNode(page, 'B2 计划')
+    const folded = ['A', 'B2 计划', 'C', 'C1']
+    await expect.poll(() => visibleLabels(page)).toEqual(folded)
+    await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, MARKDOWN)
+    await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
+    await switchTab(app, page, 0)
+    await expect.poll(() => visibleLabels(page)).toEqual(folded)
+    await toggleNode(page, 'B2 计划')
+    await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+  })
+
+  for (const folded of ['B', 'C']) {
+    test(`the fold follows ${folded} when the first section takes the second section's name`, async() => {
+      const before = folded === 'B' ? ['A', 'B', 'C', 'C1'] : ['A', 'B', 'B1', 'B2', 'C']
+      const renamed = before.map(label => label === 'B' ? 'C' : label)
+      await toggleNode(page, folded)
+      await expect.poll(() => visibleLabels(page)).toEqual(before)
+
+      const first = page.locator('.mu-editor h2').first()
+      await first.click()
+      await page.keyboard.press('End')
+      await page.keyboard.press('Shift+ArrowLeft')
+      await page.keyboard.insertText('C')
+      const headings = page.locator('.side-bar-toc .el-tree-node__label:visible').filter({ hasText: /^C$/ })
+      await expect(headings).toHaveCount(2)
+      await expect(headings.first()).toHaveAttribute('data-toc-key', '["c",0]')
+      await expect(headings.last()).toHaveAttribute('data-toc-key', '["c",1]')
+      await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+
+      await pressHistoryShortcut(app, page, 'undo')
+      await expect.poll(() => visibleLabels(page)).toEqual(before)
+      await pressHistoryShortcut(app, page, 'redo')
+      await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+      await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, MARKDOWN)
+      await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
+      await switchTab(app, page, 0)
+      await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+    })
+  }
 
   test('keeps folds separate from document contents without dirtying the document', async() => {
     await toggleNode(page, 'B')

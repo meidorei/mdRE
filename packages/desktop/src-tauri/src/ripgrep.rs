@@ -49,6 +49,10 @@ impl Job {
     }
 
     fn run(&self, query: &SearchRequest, index: usize, tx: &SyncSender<SearchItem>) -> Result<()> {
+        #[cfg(feature = "parity-tests")]
+        if index == 0 {
+            crate::test_timing::mark(&query.search_id, "scan");
+        }
         let directory = &query.directories[index];
         let args = query.args(directory)?;
         if std::env::var_os("MARKTEXT_RIPGREP_PATH").is_none()
@@ -191,6 +195,10 @@ impl Job {
                     start,
                     items,
                 };
+                #[cfg(feature = "parity-tests")]
+                if start == 0 {
+                    crate::test_timing::mark(&query.search_id, "first");
+                }
                 if !host.event(label, "mt::search-batch", [payload]) || count == limit {
                     self.stop();
                 }
@@ -203,9 +211,13 @@ impl Job {
 impl Host {
     pub fn start_search(&self, window: &WebviewWindow, value: Value) -> Result<Value> {
         let query: SearchRequest = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark(&query.search_id, "authorize");
         for root in &query.directories {
             self.authorize(window.label(), root, crate::scope::Access::Search)?;
         }
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark(&query.search_id, "authorized");
         if query.search_id.is_empty() {
             return Err("Missing search id".into());
         }
@@ -220,7 +232,11 @@ impl Host {
             searches.insert(key.clone(), job.clone());
         }
         let result = json!({"searchId":query.search_id});
+        #[cfg(feature = "parity-tests")]
+        crate::test_timing::mark(&query.search_id, "spawn");
         thread::spawn(move || {
+            #[cfg(feature = "parity-tests")]
+            crate::test_timing::mark(&query.search_id, "worker");
             let errors = job.search(&app, &key.0, &query);
             let host = app.state::<Host>();
             let mut searches = lock(&host.searches);
@@ -231,6 +247,8 @@ impl Host {
                 return;
             }
             searches.remove(&key);
+            #[cfg(feature = "parity-tests")]
+            crate::test_timing::mark(&key.1, "terminal");
             if job.stopped() {
                 host.event(&key.0, "mt::rg::cancelled", json!([{"searchId":key.1}]));
             } else if !errors.is_empty() {

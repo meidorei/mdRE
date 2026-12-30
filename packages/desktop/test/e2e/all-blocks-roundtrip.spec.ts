@@ -20,7 +20,7 @@ import {
 // Basic round-trip + the modified indicator are each covered in isolation
 // (editor-input.spec.ts, parity-source-undo-saved.spec.ts), and per-fixture
 // DOM render is covered by fixture-render.spec.ts. Engine-level byte stability
-// is covered in packages/muya/test/spec/roundTrip.spec.ts. The MISSING slice
+// is covered in packages/myre/test/spec/roundTrip.spec.ts. The MISSING slice
 // is one desktop doc with all block types + the full desktop save path:
 //   editor (loaded with a real file) -> Cmd/Ctrl+S (mt::editor-ask-file-save)
 //   -> store FILE_SAVE -> session checkpoint/save -> main writeMarkdownFile

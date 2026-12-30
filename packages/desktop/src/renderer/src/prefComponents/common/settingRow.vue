@@ -49,10 +49,16 @@ const notesId = `preference-note-${useId()}`
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(160px, 42%);
   align-items: start;
-  gap: 12px 24px;
-  margin: 16px 0;
+  gap: 12px 20px;
+  margin: 12px 0;
   font-size: 14px;
   color: var(--editorColor);
+}
+.pref-setting-row:first-child {
+  margin-top: 0;
+}
+.pref-setting-row:last-child {
+  margin-bottom: 0;
 }
 .pref-setting-row.is-compact {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -61,8 +67,8 @@ const notesId = `preference-note-${useId()}`
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 32px;
-  line-height: 1.5;
+  min-height: 34px;
+  line-height: 1.55;
 }
 .pref-setting-label,
 .pref-setting-control {
@@ -98,6 +104,9 @@ const notesId = `preference-note-${useId()}`
 }
 .pref-setting-row.is-wide .pref-setting-control {
   grid-column: 1 / -1;
+}
+@media (max-width: 720px) {
+  .pref-setting-row { column-gap: 12px; }
 }
 @container (max-width: 480px) {
   .pref-setting-row:not(.is-compact) {

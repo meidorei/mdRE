@@ -24,6 +24,15 @@ test.describe('Command palette', () => {
     // the .command-palette wrapper; locate by the search-wrapper or input.search.
     const searchInput = page.locator('.search-wrapper input.search, input.search').first()
     await expect(searchInput).toBeVisible({ timeout: 5000 })
+    await expect(searchInput).toBeFocused()
+    // Ctrl+Shift+P may be released after the dialog takes focus.
+    const items = page.locator('.command-palette .command-item')
+    await expect(items.first()).toBeVisible()
+    await expect(items.first()).not.toHaveClass(/active/)
+    await searchInput.dispatchEvent('keyup', { key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true })
+    await expect(items.first()).not.toHaveClass(/active/)
+    await searchInput.press('ArrowDown')
+    await expect(items.first()).toHaveClass(/active/)
   })
 
   test('Escape closes the palette', async() => {

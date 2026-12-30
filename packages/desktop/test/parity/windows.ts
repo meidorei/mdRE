@@ -356,7 +356,7 @@ const run = async() => {
     await host.close()
   }
   assert.equal(host.child.exitCode, 0, 'graceful close')
-  // Use Muya's canonical block spacing for the clean-undo assertion. Without
+  // Use MyRE's canonical block spacing for the clean-undo assertion. Without
   // the blank line, the original editor also normalizes it on the first edit.
   writeFileSync(note, '# Second\n\n中文📝needle needle\n')
   const reopened = await launchWindows(exe, profile, [])

@@ -1,4 +1,4 @@
-import { hashContent } from '@muyajs/core/utils/text'
+import { hashContent } from '@myre/core/utils/text'
 
 export { hashContent }
 

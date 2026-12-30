@@ -10,11 +10,11 @@ import {
 // Item 95 — the live REAL-keyboard path that converts a paragraph into a
 // fenced code block with an applied language.
 //
-// The muya e2e (packages/muya/e2e/tests/typing/code-block.spec.ts)
+// The myRE e2e (packages/myre/e2e/tests/typing/code-block.spec.ts)
 // deliberately avoids typing the language token after the opening fence,
 // because the CodeBlockLanguageSelector popup (`.mu-list-picker`, registered
-// in the desktop renderer via editor.vue's `Muya.use(CodeBlockLanguageSelector)`)
-// intercepts subsequent keys. That muya spec verifies lang through the
+// in the desktop renderer via editor.vue's `MyRE.use(CodeBlockLanguageSelector)`)
+// intercepts subsequent keys. That myRE spec verifies lang through the
 // setContent path instead. This desktop spec covers the missing real-keyboard
 // path against the BUILT Electron app.
 //
@@ -27,9 +27,9 @@ import {
 //     baseScrollFloat's keydown handler (selectItem(activeItem)) — NOT the
 //     paragraph's `_enterConvert` — so the chosen language ('js') is applied
 //     and the paragraph is replaced by a fenced code-block.
-// Source of truth: packages/muya/src/ui/codeBlockLanguageSelector/index.ts,
-// packages/muya/src/ui/baseScrollFloat/index.ts,
-// packages/muya/src/block/content/paragraphContent/index.ts (_enterConvert).
+// Source of truth: packages/myre/src/ui/codeBlockLanguageSelector/index.ts,
+// packages/myre/src/ui/baseScrollFloat/index.ts,
+// packages/myre/src/block/content/paragraphContent/index.ts (_enterConvert).
 
 test.describe('Code block typing — real-keyboard fenced conversion (item 95)', () => {
   let app: ElectronApplication

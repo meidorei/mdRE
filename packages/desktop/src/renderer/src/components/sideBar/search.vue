@@ -391,7 +391,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 4px 8px 10px;
+  margin: 12px 9px 10px;
   flex-shrink: 0;
   -webkit-app-region: no-drag;
 }
@@ -414,10 +414,10 @@ onUnmounted(() => {
   flex: 1;
   min-width: 0;
   padding: 0 6px;
-  border-radius: 4px;
-  height: 28px;
+  border-radius: 8px;
+  height: 34px;
   border: 1px solid var(--floatBorderColor);
-  background: var(--inputBgColor);
+  background: var(--editorBgColor);
   box-sizing: border-box;
   align-items: center;
   & > input {
@@ -436,7 +436,7 @@ onUnmounted(() => {
     display: flex;
     flex-shrink: 0;
     & > button {
-      width: 20px;
+      width: 24px;
       height: 24px;
       display: flex;
       align-items: center;
@@ -490,6 +490,8 @@ onUnmounted(() => {
   justify-content: space-around;
   padding-bottom: 100px;
   & .no-data {
+    color: var(--ui-secondary);
+    font-size: 13px;
     display: flex;
     align-items: center;
     flex-direction: column;
@@ -498,13 +500,13 @@ onUnmounted(() => {
     margin-top: 20px;
   }
   & .no-data .el-button.is-text.is-has-bg {
-    background-color: var(--buttonPrimaryBgColor);
+    background: var(--buttonPrimaryBgColor);
     color: var(--buttonPrimaryFontColor);
     border-color: transparent;
   }
   & .no-data .el-button.is-text.is-has-bg:hover,
   & .no-data .el-button.is-text.is-has-bg:focus {
-    background-color: var(--buttonPrimaryBgColorHover);
+    background: var(--buttonPrimaryBgColorHover);
     color: var(--buttonPrimaryFontColorHover);
   }
 }

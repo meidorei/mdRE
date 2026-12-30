@@ -78,9 +78,9 @@ test('a disk-only BOM and CRLF change survives saving without authorizing a late
 
 test.describe('External disk reload — undo restores the pre-change document', () => {
   // Legacy muyajs kept a full-state snapshot of the pre-reload document so the
-  // first Ctrl+Z after an external reload restored it. The @muyajs/core reload
+  // first Ctrl+Z after an external reload restored it. The @myre/core reload
   // path must record the same single invertible undo boundary (via
-  // `Muya.replaceContent`) instead of `setContent` (which clears history).
+  // `MyRE.replaceContent`) instead of `setContent` (which clears history).
   test('first undo after an external reload restores the old content', async() => {
     const { app, page, filePath } = await launchWithMarkdown('old content here\n')
     await waitForMenuReady(app)
@@ -117,8 +117,8 @@ test.describe('External disk reload — source-mode scroll position survives a s
   // view back to the top. sourceCode.vue handleFileChange snapshots every
   // plausible scroll element on `isSameTabReload`, runs `editor.setValue`, then
   // re-applies the captured scrollTop synchronously, on nextTick, and on the
-  // next animation frame (because the muya editor.vue file-changed handler
-  // relayouts in the same tick). With `muyaIndexCursor: null` on a freshly
+  // next animation frame (because the myRE editor.vue file-changed handler
+  // relayouts in the same tick). With `sourceIndexCursor: null` on a freshly
   // loaded tab the restore branch — not setSelection — is the one that runs.
   test('258: same-id reload preserves the source-mode scrollTop', async() => {
     // A long body so the CodeMirror content overflows and is actually

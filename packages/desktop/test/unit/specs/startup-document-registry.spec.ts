@@ -263,7 +263,7 @@ describe('document identity and content lifecycle', () => {
         view: {
           contentSha256: contentSha256('Draft'),
           sourceSelection: null,
-          muyaSelection: null,
+          renderedSelection: null,
           sourceScrollTopPx: 100,
           renderedScrollTopPx: 0,
           collapsedOutlineKeys: []

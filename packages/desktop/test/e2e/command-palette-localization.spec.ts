@@ -55,7 +55,8 @@ test('registered command names and search follow cold and cached language change
 
     await open()
     await input.fill('快速打开')
-    // The palette filters on keyup; Space preserves this query after trimming.
+    await expect(titles).toHaveText(['快速打开', '快速打开最近使用'])
+    // Trailing spaces do not change the filter.
     await input.press('Space')
     await expect(titles.filter({ hasText: /^快速打开$/ })).toHaveCount(1)
     await expect(titles.filter({ hasText: /Quick Open/ })).toHaveCount(0)

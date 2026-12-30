@@ -266,11 +266,6 @@ onBeforeUnmount(() => {
   inset: auto;
   flex: 0 0 var(--outline-width);
   width: var(--outline-width);
-  border-right: 1px solid var(--itemBgColor);
-}
-.document-outline.is-expanded.is-right {
-  border-right: 0;
-  border-left: 1px solid var(--itemBgColor);
 }
 .outline-toggle-anchor {
   display: block;
@@ -289,11 +284,12 @@ onBeforeUnmount(() => {
   width: 32px;
   height: 32px;
   margin: 24px 8px 8px;
-  border-radius: 5px;
-  color: var(--sideBarIconColor);
+  border-radius: 8px;
+  color: var(--ui-secondary);
 }
 .outline-toggle:hover {
-  background: var(--sideBarItemHoverBgColor);
+  background: var(--ui-rest);
+  color: var(--ui-ink);
 }
 .outline-toggle svg {
   width: 20px;
@@ -309,7 +305,9 @@ onBeforeUnmount(() => {
   right: 48px;
   height: 32px;
   line-height: 32px;
-  font-size: 13px;
+  color: var(--ui-ink);
+  font-size: 15px;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -359,11 +357,12 @@ onBeforeUnmount(() => {
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: 5px;
-  color: var(--sideBarIconColor);
+  border-radius: 8px;
+  color: var(--ui-secondary);
 }
 .outline-bulk-toggle:hover:not(:disabled) {
-  background: var(--sideBarItemHoverBgColor);
+  background: var(--ui-rest);
+  color: var(--ui-ink);
 }
 .outline-bulk-toggle:disabled {
   opacity: 0.4;
@@ -414,7 +413,9 @@ onBeforeUnmount(() => {
   top: 8px;
 }
 .is-floating.is-visible .outline-body {
-  box-shadow: 3px 4px 16px rgb(0 0 0 / 10%);
+  border-radius: 13px;
+  background: var(--floatBgColor);
+  box-shadow: var(--ui-shadow);
 }
 @media (prefers-reduced-motion: reduce) {
   .outline-body {
@@ -424,7 +425,7 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-/* Muya mounts this affordance on body, outside the editor's stacking context. */
+/* MyRE mounts this affordance on body, outside the editor's stacking context. */
 body:has(.document-outline.is-floating.is-visible) .mu-front-button-wrapper {
   visibility: hidden;
 }

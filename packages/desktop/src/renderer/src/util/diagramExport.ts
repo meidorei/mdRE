@@ -1,4 +1,4 @@
-import { renderDiagramForExport } from '@muyajs/core'
+import { renderDiagramForExport } from '@myre/core'
 
 export type ExportFormat = 'svg' | 'png'
 

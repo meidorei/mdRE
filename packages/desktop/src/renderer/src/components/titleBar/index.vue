@@ -325,14 +325,18 @@ img {
   vertical-align: top;
 }
 .title {
-  padding: 0 190px;
+  color: var(--ui-secondary);
+  transition: color 120ms ease;
+  font-size: 13px;
+  font-weight: 400;
+  padding-inline: clamp(150px, 17vw, 196px);
   height: 100%;
   line-height: var(--titleBarHeight);
-  font-size: 14px;
   text-align: center;
-  transition: all 0.25s ease-in-out;
   & .filename {
-    transition: all 0.25s ease-in-out;
+    color: var(--ui-ink);
+    font-weight: 600;
+    transition: color 120ms ease;
   }
   &::after {
     content: '';
@@ -372,34 +376,50 @@ div.title > span > .path > bdi > span {
   color: var(--themeColor);
 }
 
-.active .save-dot {
-  flex: none;
-  margin-right: 0.25rem;
-  width: 8px;
-  height: 8px;
+.path-arrow {
+  vertical-align: -1px;
+  opacity: .65;
+  margin-inline: 2px;
+}
+.save-dot {
   display: inline-block;
+  flex: none;
+  align-self: center;
+  margin-right: 6px;
   border-radius: 50%;
-  background: var(--highlightThemeColor);
-  opacity: 0.7;
+  width: 7px;
+  height: 7px;
+  background-color: var(--themeColor);
   visibility: hidden;
 }
-.active .save-dot.show {
+.save-dot.show {
   visibility: visible;
-}
-.title:hover {
-  color: var(sideBarTitleColor);
+  opacity: 1;
 }
 
 .left-toolbar {
-  padding: 0 10px;
   height: 100%;
   position: absolute;
   top: 0;
   left: 0;
-  width: 190px;
   display: flex;
-  flex-direction: row;
-  gap: 8px;
+  align-items: center;
+  padding-inline: 8px;
+  gap: 3px;
+  width: auto;
+  max-width: 180px;
+}
+.frameless-titlebar-menu {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--ui-secondary);
+}
+.frameless-titlebar-menu:hover {
+  color: var(--ui-ink);
+  background: var(--ui-rest);
 }
 .right-toolbar {
   height: 100%;
@@ -458,5 +478,10 @@ div.title > span > .path > bdi > span {
   display: inline-block;
   vertical-align: middle;
   line-height: normal;
+}
+@media (max-width: 685px) {
+  .title { padding-inline: 139px; }
+  .path > bdi > span:not(.filename) { display: none; }
+  .left-toolbar { max-width: 133px; }
 }
 </style>

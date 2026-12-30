@@ -1,7 +1,7 @@
 use crate::{
     documents::{
-        Content, Document, Edit, Recovery, Resource, Snapshot, Update,
-        sanitize_source_scroll_anchor, valid_id,
+        Content, Document, Edit, Recovery, Resource, Snapshot, Update, normalize_view_fields,
+        valid_id,
     },
     settings::{DEFAULTS, Settings},
     storage::{Location, Result, digest, id, now, read_json, write_json},
@@ -781,7 +781,7 @@ impl Session {
                     ) {
                         if settings.prefs()["restoreViewState"] != false {
                             doc.snapshot.view = file["view"].clone();
-                            sanitize_source_scroll_anchor(&mut doc.snapshot.view);
+                            normalize_view_fields(&mut doc.snapshot.view);
                         }
                         if file["location"]["key"] == recent["activeFileKey"] {
                             editor.data.active_document_id = Some(doc.snapshot.id.clone());

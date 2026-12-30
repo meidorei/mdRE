@@ -4,7 +4,7 @@ const SERVER = /^https?:\/\/[^\s?#@]{1,512}$/
 const ENCODED = /^[A-Za-z0-9_-]{1,20000}$/
 const FORMATS: readonly PlantumlFormat[] = ['svg', 'png']
 
-// An empty preference means "unset", and muya renders against this instead —
+// An empty preference means "unset", and myRE renders against this instead —
 // keep the two in step or an export would be refused for a diagram that is on
 // screen.
 export const PLANTUML_DEFAULT_SERVER = 'https://www.plantuml.com/plantuml'

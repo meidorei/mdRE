@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { enterSourceMode, exitSourceMode, launchWithDoc, sendIpcToRenderer, writeTempMarkdown } from './helpers'
 
 // View -> Reload Images broadcasts `mt::invalidate-image-cache` to the window.
-// `invalidateImageCache()` is a Muya method, so the source view — whose handle
+// `invalidateImageCache()` is a MyRE method, so the source view — whose handle
 // is a CodeMirror instance — must not try to answer the broadcast.
 //
 // The throw does not reach the app's own `mt::handle-renderer-error` channel

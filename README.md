@@ -4,9 +4,9 @@
 
 mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按需切到源码查看 Markdown。两种模式编辑同一份文件，界面默认使用简体中文。
 
-**本分支继续开发 Windows x64 的 Tauri 2 + Rust 版。** Rust 已接管桌面窗口、文件、会话恢复与工作区搜索。页面沿用 Vue 3 和 Pinia，正文仍由 Muya 编辑，源码模式仍用 CodeMirror。[Muya 的 Rust 模块](docs/ARCHITECTURE.md#muya-的-rust-计算)处理常见 Markdown 块、列表续行与空项、部分引用与脚注、代码围栏长度、行内纯文本扫描、字数和保存状态计算。原有解析器处理其余语法。原 Electron 版保留用于对照和回退。
+**本分支继续开发 Windows x64 的 Tauri 2 + Rust 版。** Rust 已接管桌面窗口、文件、会话恢复与工作区搜索。页面沿用 Vue 3 和 Pinia，正文由 [myRE](packages/myre/README.md)（原名 Muya）编辑，源码模式仍用 CodeMirror。[myRE 的 Rust 模块](docs/ARCHITECTURE.md#myre-的-rust-计算)处理常见 Markdown 块、列表续行与空项、部分引用与脚注、代码围栏长度、行内纯文本扫描、字数和保存状态计算。原有解析器处理其余语法。原 Electron 版保留用于对照和回退。
 
-[用户指南](docs/user/README.md) · [Markdown 语法](docs/user/MARKDOWN_SYNTAX.md) · [Windows 构建](packages/desktop/src-tauri/README.md) · [工程文档](#工程文档) · [重构交接](docs/HANDOFF.md)
+[用户指南](docs/user/README.md) · [Markdown 语法](docs/user/MARKDOWN_SYNTAX.md) · [Windows 构建](packages/desktop/src-tauri/README.md) · [工程文档](#工程文档) · [重构交接](docs/HANDOFF.md) · [myRE 计划](docs/REQUIREMENTS.md#myre-第三至第八阶段计划)
 
 ## 写作与阅读
 
@@ -24,7 +24,7 @@ mdRE 是一款单栏 Markdown 桌面编辑器。直接在正文里写作，按�
 - 安装版运行 `mdRE-Tauri-<版本>-win-x64-setup.exe`。升级前请退出旧版。
 - 使用便携包时，将 `mdRE-Tauri-<版本>-win-x64-portable.zip` 完整解压到新目录，再运行 `mdre.exe`。
 - 从 v0.24.0 起，两种版本都可在“帮助 → 关于 mdRE”中管理[自动更新](docs/user/README.md#检查更新)。未内置更新公钥的开发版需要手动升级一次。
-- 从源码构建时，默认程序在 `dist/mdRE-Tauri-win-x64/mdre.exe`。本机留存的 [Muya 各阶段验收版](docs/TESTING.md#第二阶段修复复核)分目录存放，见[交接说明](docs/HANDOFF.md#接手检查)。
+- 从源码构建时，默认程序在 `dist/mdRE-Tauri-win-x64/mdre.exe`。本机留存的 [myRE 各阶段验收版](docs/TESTING.md#第二阶段修复复核)分目录存放，见[交接说明](docs/HANDOFF.md#接手检查)。
 
 首次启动前退出旧版，按[资料迁移说明](docs/user/APPLICATION_DATA_DIRECTORY.md#从-electron-版迁移到-rust-版)确认资料来源。两版各自保存设置和草稿，已保存的 Markdown 文档仍指向原文件。
 
@@ -56,13 +56,17 @@ pnpm run dev
 
 ## 源码入口
 
+初次阅读建议从[模块导览](docs/ARCHITECTURE.md#模块导览)开始，沿着一次“输入后立即保存”了解编辑引擎、桌面状态与文件服务如何配合。已有具体现象时，可直接查[场景与入口对照](docs/ARCHITECTURE.md#从现象定位入口)。
+
 | 入口                                                                                                    | 适合查找的内容                                            |
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | [Rust 宿主](packages/desktop/src-tauri/src/) · [Windows 适配](packages/desktop/src/renderer/src/host/)  | 窗口、文件、迁移、搜索、菜单、系统集成                    |
 | [共享界面](packages/desktop/src/renderer/src/) · [桌面接口](packages/desktop/src/shared/host/bridge.ts) | Vue 3 页面、标签、源码模式、两套宿主共用的调用契约        |
 | [Electron 主进程](packages/desktop/src/main/) · [preload](packages/desktop/src/preload/index.ts)        | 原版实现、菜单模板、快捷键定义和行为对照                  |
-| [Muya 编辑引擎](packages/muya/README.md)                                                                | 所见即所得编辑、Markdown 转换、事务、选区、历史、浮动工具 |
-| [开发约定](AGENTS.md) · [Muya 约定](packages/muya/AGENTS.md)                                            | 修改边界、代码风格、按风险验证                            |
+| [myRE 编辑引擎](packages/myre/README.md)                                                                | 所见即所得编辑、Markdown 转换、事务、选区、历史、浮动工具 |
+| [myRE 文本计算](packages/myre/rust/src/lib.rs) · [WASM 适配](packages/myre/src/utils/rustText.ts)      | 原生字数统计、窗口内的块与行内扫描、序列化辅助计算        |
+| [文档转换库](packages/convert/README.md) · [转换宿主](packages/desktop/src-tauri/src/conversion.rs)     | DOCX、ODT、EPUB 等格式的导入导出、资源解析与写盘          |
+| [开发约定](AGENTS.md) · [myRE 约定](packages/myre/AGENTS.md)                                            | 修改边界、代码风格、按风险验证                            |
 | [上游归档](archive/marktext/)                                                                           | MarkText 历史资料，当前构建与行为以工作区代码为准         |
 
 ## 许可证

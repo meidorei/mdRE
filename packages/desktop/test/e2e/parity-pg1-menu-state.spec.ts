@@ -5,7 +5,7 @@ import { launchWithMarkdown, setSourceMarkdown, waitForMenuReady, readApplicatio
 // PARITY SCOREBOARD — gap PG1 (file PG01), desktop e2e half.
 //
 // The engine-unit half lives in
-// packages/muya/src/selection/__tests__/paritySelectionChange.spec.ts.
+// packages/myre/src/selection/__tests__/paritySelectionChange.spec.ts.
 //
 // Legacy muyajs `selectionChange` carried the ancestor block `affiliation`
 // chain + block markdown types, which `createApplicationMenuState`
@@ -30,7 +30,7 @@ const checkedIds = (states: MenuItemState[]): string[] =>
   states.filter((s) => s.checked).map((s) => s.id)
 
 // Click into the block's content span the way a user would (the bug repro is
-// "click into each block"). A real click drives Muya's own selection handling,
+// "click into each block"). A real click drives MyRE's own selection handling,
 // which emits the `selection-change` that updates the application menu.
 const placeCaretIn = async(page: Page, selector: string): Promise<void> => {
   await page.evaluate((sel) => {
@@ -43,7 +43,7 @@ const placeCaretIn = async(page: Page, selector: string): Promise<void> => {
     const selection = window.getSelection()
     selection?.removeAllRanges()
     selection?.addRange(range)
-    // A real bubbling click drives Muya's editor dispatch → block clickHandler,
+    // A real bubbling click drives MyRE's editor dispatch → block clickHandler,
     // the path that emits selection-change. Viewport-independent (the editor
     // scrolls its own container, defeating Playwright's click viewport check).
     span.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))

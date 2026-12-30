@@ -101,6 +101,28 @@
   --notificationErrorBg: #ff6969;
 }
 
+/* Reveal the new window over a stationary, opaque snapshot of the old theme. */
+:root.theme-reveal::view-transition {
+  pointer-events: none;
+}
+
+:root.theme-reveal::view-transition-old(root),
+:root.theme-reveal::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* Keep a closing picker or palette out of both snapshots. */
+:root.theme-reveal :is(.pref-theme, .command-palette) .dialog-fade-leave-active {
+  display: none;
+}
+
+/* The title's own fade would put light text over the new light background. */
+:root.theme-reveal .title-bar,
+:root.theme-reveal .title-bar :is(.title, .filename) {
+  transition: none;
+}
+
 ::-webkit-scrollbar,
 ::-webkit-scrollbar-corner {
   background: var(--floatHoverColor);
@@ -225,6 +247,78 @@ body {
   background-color: var(--themeColor);
 }
 
+.el-switch .el-switch__label {
+  color: var(--editorColor50);
+}
+
+/* An inset stroke lets the ink cover the track right up to its rounded edge. */
+.el-switch .el-switch__core,
+.el-switch.is-checked .el-switch__core {
+  overflow: hidden;
+  border: 0;
+  background-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--iconColor);
+  transition: none;
+}
+
+.el-switch .el-switch__input:focus-visible ~ .el-switch__core {
+  outline-color: var(--sideBarTitleColor);
+}
+
+/* The ink starts under the thumb and expands in place inside the 40 × 20 track. */
+.el-switch .el-switch__core::before,
+.el-switch .el-switch__core .el-switch__action {
+  position: absolute;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  transition: transform 550ms cubic-bezier(.25, .86, .3, 1.2);
+}
+
+.el-switch__core::before {
+  content: '';
+  background-color: var(--themeColor);
+  transform: scale(.85);
+}
+
+.el-switch .el-switch__core .el-switch__action {
+  color: var(--editorBgColor);
+  background-color: var(--editorBgColor);
+}
+
+/* Fade the thumb face so changing themes alone never starts a transition. */
+.el-switch__action::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--editorColor);
+  transition: opacity 300ms;
+}
+
+.el-switch.is-checked .el-switch__core::before {
+  transform: scale(5);
+}
+
+.el-switch.is-checked .el-switch__core .el-switch__action {
+  left: 3px;
+  color: var(--themeColor);
+  transform: translateX(20px);
+}
+
+.el-switch.is-checked .el-switch__action::before {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .el-switch .el-switch__core::before,
+  .el-switch__action::before,
+  .el-switch .el-switch__core .el-switch__action {
+    transition: none;
+  }
+}
+
 .el-radio__input.is-checked .el-radio__inner {
   border-color: var(--themeColor);
   background-color: var(--themeColor);
@@ -303,7 +397,7 @@ div.el-tab-pane {
 }
 
 .button,
-.muya-button,
+.myre-button,
 .el-button {
   cursor: pointer;
   text-decoration: none;
@@ -315,28 +409,28 @@ div.el-tab-pane {
   padding: 7px 14px;
 }
 .button:hover,
-.muya-button:hover,
+.myre-button:hover,
 .el-button:hover {
   color: var(--buttonFontColorHover);
   background: var(--buttonBgColorHover);
   border: var(--buttonBorderHover);
 }
 .button:active,
-.muya-button:active,
+.myre-button:active,
 .el-button:active {
   color: var(--buttonFontColorActive);
   background: var(--buttonBgColorActive);
   border: var(--buttonBorderActive);
 }
 .button:focus,
-.muya-button:focus,
+.myre-button:focus,
 .el-button:focus {
   outline: none;
   border: var(--buttonFocusBorder);
 }
 
 .button-primary,
-.muya-button-primary,
+.myre-button-primary,
 .el-button--primary {
   cursor: pointer;
   text-decoration: none;
@@ -348,14 +442,14 @@ div.el-tab-pane {
   padding: 7px 14px;
 }
 .button-primary:hover,
-.muya-button-primary:hover,
+.myre-button-primary:hover,
 .el-button--primary:hover {
   color: var(--buttonPrimaryFontColorHover);
   background: var(--buttonPrimaryBgColorHover);
   border: var(--buttonPrimaryBorderHover);
 }
 .button-primary:active,
-.muya-button-primary:active,
+.myre-button-primary:active,
 .el-button--primary:active {
   color: var(--buttonPrimaryFontColorActive);
   background: var(--buttonPrimaryBgColorActive);
@@ -363,7 +457,7 @@ div.el-tab-pane {
 }
 button.button-primary:not(.custom):focus,
 .button-primary:focus,
-.muya-button-primary:focus,
+.myre-button-primary:focus,
 .el-button--primary:focus {
   outline: none;
   border: var(--buttonPrimaryFocusBorder);
@@ -372,8 +466,8 @@ button.button-primary:not(.custom):focus,
 
 .button.disabled,
 .button[disabled],
-.muya-button.disabled,
-.muya-button[disabled],
+.myre-button.disabled,
+.myre-button[disabled],
 .el-button.disabled,
 .el-button[disabled],
 .button-primary.disabled,
@@ -386,18 +480,18 @@ button.button-primary:not(.custom):focus,
 }
 
 .button.small,
-.muya-button.small,
+.myre-button.small,
 .el-button.small,
 .button-primary.small,
-.muya-button-primary.small,
+.myre-button-primary.small,
 .el-button--primary.small {
   padding: 5px 8px;
 }
 .button.tiny,
-.muya-button.tiny,
+.myre-button.tiny,
 .el-button.tiny,
 .button-primary.tiny,
-.muya-button-primary.tiny,
+.myre-button-primary.tiny,
 .el-button--primary.tiny {
   font-size: 13px;
   padding: 4px 7px;

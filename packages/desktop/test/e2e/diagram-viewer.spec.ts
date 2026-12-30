@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { launchWithMarkdown, expectNoRendererErrors, clearRendererErrors } from './helpers'
+import { diagramClipboard } from '../parity/diagramClipboard'
 import { sessionDialogs } from '../parity/sessionDialogs'
 import { windowsSession } from '../parity/specHost'
 
@@ -296,7 +297,7 @@ test.describe('diagram viewer', () => {
   })
 
   test('copying confirms on the button, not behind the overlay', async() => {
-    await app.evaluate(({ clipboard }) => clipboard.clear())
+    await diagramClipboard(app, page)
     await openDiagram(page)
 
     const copyButton = page.locator('.media-viewer-toolbar button').nth(6)
@@ -609,15 +610,17 @@ test.describe('diagram viewer', () => {
   })
 
   test('copying puts the diagram on the clipboard as an image', async() => {
-    await app.evaluate(({ clipboard }) => clipboard.clear())
+    const clipboard = await diagramClipboard(app, page)
     await openDiagram(page)
 
     await page.locator('.media-viewer-toolbar button').nth(6).click()
-    await expect
-      .poll(() => app.evaluate(({ clipboard }) => clipboard.has('image/png')), {
-        timeout: 20000
-      })
-      .toBe(true)
+    await expect.poll(clipboard.hasImage, { timeout: 20000 }).toBe(true)
+    if (clipboard.png) {
+      const png = await clipboard.png()
+      expect([...png.subarray(0, 4)]).toEqual(PNG_MAGIC)
+      const ink = await inkedPixels(page, `data:image/png;base64,${png.toString('base64')}`)
+      expect(ink).toBeGreaterThan(0)
+    }
 
     await expectNoRendererErrors(app)
   })

@@ -1,5 +1,5 @@
 import type { IFileState, SaveFormatState } from '@shared/types/files'
-import { wordCount as getWordCount } from '@muyajs/core'
+import { wordCount as getWordCount } from '@myre/core'
 import { getUniqueId, deepClone } from '../util'
 
 const defaultFileState = {
@@ -33,7 +33,7 @@ const defaultFileState = {
     value: ''
   },
   scrollTop: 0,
-  muyaIndexCursor: null,
+  sourceIndexCursor: null,
   notifications: []
 } satisfies Omit<IFileState, 'id'>
 
@@ -62,7 +62,7 @@ const documentStateKeys = [
   'wordCount',
   'searchMatches',
   'scrollTop',
-  'muyaIndexCursor',
+  'sourceIndexCursor',
   'notifications'
 ] as const satisfies ReadonlyArray<keyof IFileState>
 

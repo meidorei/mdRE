@@ -21,21 +21,21 @@ import { getMarkdownHeadingLines } from '@/util/sourceModeToc'
 import { storeToRefs } from 'pinia'
 import type CodeMirror from 'codemirror'
 import codeMirror, { setCursorAtFirstLine, setTextDirection } from '../../codeMirror'
-import { wordCount as getWordCount } from '@muyajs/core'
+import { wordCount as getWordCount } from '@myre/core'
 import { adjustCursor, isWindows } from '../../util'
 import { getSourceExtraKeys } from '../../codeMirror/keybindings'
 import { sourceViewport } from '../../codeMirror/sourceViewport'
 import bus from '../../bus'
 import { oneDarkThemes, railscastsThemes } from '@/config'
 
-interface MuyaIndexCursorLike {
+interface SourceIndexCursorLike {
   anchor: CodeMirror.Position
   focus: CodeMirror.Position
 }
 
 const props = defineProps<{
   markdown?: string
-  muyaIndexCursor?: unknown
+  sourceIndexCursor?: unknown
   textDirection: string
 }>()
 
@@ -63,8 +63,8 @@ const {
 } = storeToRefs(preferencesStore)
 const { currentFile: currentTab } = storeToRefs(editorStore)
 
-const isValidMuyaIndexCursor = (cursor: unknown): cursor is MuyaIndexCursorLike => {
-  const c = cursor as MuyaIndexCursorLike | null | undefined
+const isValidSourceIndexCursor = (cursor: unknown): cursor is SourceIndexCursorLike => {
+  const c = cursor as SourceIndexCursorLike | null | undefined
   return !!(c && c.anchor && c.focus)
 }
 
@@ -118,7 +118,7 @@ const getMarkdownAndCursor = (cm: CodeMirror.Editor, flush = true) => {
   let anchor = cm.getCursor('anchor')
 
   const { markdown } = sourceSnapshot(cm, flush)
-  const convertToMuyaCursor = (cursor: CodeMirror.Position) => {
+  const convertToIndexCursor = (cursor: CodeMirror.Position) => {
     const line = cm.getLine(cursor.line)
     const preLine = cm.getLine(cursor.line - 1)
     const nextLine = cm.getLine(cursor.line + 1)
@@ -134,11 +134,11 @@ const getMarkdownAndCursor = (cm: CodeMirror.Editor, flush = true) => {
     )
   }
 
-  anchor = convertToMuyaCursor(anchor)
-  focus = convertToMuyaCursor(focus)
+  anchor = convertToIndexCursor(anchor)
+  focus = convertToIndexCursor(focus)
 
   // Normalize cursor that `anchor` is always before `focus` because
-  // this is the expected behavior in Muya.
+  // this is the expected behavior in MyRE.
   if (anchor && focus && anchor.line > focus.line) {
     const tmpCursor = focus
     focus = anchor
@@ -166,7 +166,7 @@ const prepareTabSwitch = () => {
     editorStore.LISTEN_FOR_CONTENT_CHANGE({
       id: tabId.value,
       markdown: newMarkdown,
-      muyaIndexCursor: cursor
+      sourceIndexCursor: cursor
     })
     rememberSourceHistory(editor.value)
     tabId.value = null
@@ -177,11 +177,11 @@ interface FileChangePayloadLike {
   reason?: string
   id: string
   markdown?: string
-  muyaIndexCursor?: unknown
+  sourceIndexCursor?: unknown
 }
 
 const handleFileChange = (payload: unknown) => {
-  const { id, markdown: newMarkdown, muyaIndexCursor, reason } = payload as FileChangePayloadLike
+  const { id, markdown: newMarkdown, sourceIndexCursor, reason } = payload as FileChangePayloadLike
   if (reason === 'source-handoff') return
   if (!editor.value) return
 
@@ -191,7 +191,7 @@ const handleFileChange = (payload: unknown) => {
   // ancestor) and restore each, since which one is actually active depends
   // on CodeMirror's height:auto + outer overflow:auto interplay. Re-apply
   // on nextTick and the next animation frame to outlast layout side-effects
-  // from sibling handlers: muya editor.vue also listens for file-changed.
+  // from sibling handlers: myRE editor.vue also listens for file-changed.
   // A cross-tab switch must instead commit the outgoing tab's state; the
   // fresh markdown from disk would otherwise overwrite uncommitted edits.
   const isSameTabReload = tabId.value && tabId.value === id
@@ -229,8 +229,8 @@ const handleFileChange = (payload: unknown) => {
   }
   if (!isSameTabReload) restoreSourceHistory(id, editor.value)
 
-  if (isValidMuyaIndexCursor(muyaIndexCursor)) {
-    const { anchor, focus } = muyaIndexCursor
+  if (isValidSourceIndexCursor(sourceIndexCursor)) {
+    const { anchor, focus } = sourceIndexCursor
 
     editor.value.setSelection(anchor, focus, { scroll: true })
   } else if (scrollTargets.length) {
@@ -376,7 +376,7 @@ const saveContent = (cm: CodeMirror.Editor, flush = true) => {
         id: tabId.value,
         markdown: newMarkdown,
         wordCount,
-        muyaIndexCursor: cursor
+        sourceIndexCursor: cursor
       })
     } else {
       // This may occur during tab switching but should not occur otherwise.
@@ -458,7 +458,7 @@ onMounted(() => {
   currentTab.value.blocks = undefined
   currentTab.value.cursor = undefined
 
-  const { markdown, muyaIndexCursor, textDirection } = props
+  const { markdown, sourceIndexCursor, textDirection } = props
   const container = sourceCodeContainer.value
   if (!container) return
   viewport = sourceViewport(container, markdown)
@@ -499,10 +499,10 @@ onMounted(() => {
   })
 
   // Restoring literal trailing newlines can call setValue and reset the
-  // caret. Apply the live Muya selection to the final source text.
+  // caret. Apply the live MyRE selection to the final source text.
   restoreSourceHistory(id, codeMirrorInstance)
-  if (isValidMuyaIndexCursor(muyaIndexCursor)) {
-    const { anchor, focus } = muyaIndexCursor
+  if (isValidSourceIndexCursor(sourceIndexCursor)) {
+    const { anchor, focus } = sourceIndexCursor
     codeMirrorInstance.setSelection(anchor, focus)
   } else {
     setCursorAtFirstLine(codeMirrorInstance)
@@ -602,7 +602,7 @@ onBeforeUnmount(() => {
       reason: 'source-handoff',
       id: tabId.value,
       markdown: newMarkdown,
-      muyaIndexCursor: cursor,
+      sourceIndexCursor: cursor,
       renderCursor: true
     })
   }
@@ -653,4 +653,20 @@ onBeforeUnmount(() => {
 .source-code .CodeMirror .cm-formatting-math {
   opacity: 0.65;
 }
+</style>
+
+<style>
+.document-body .source-code .CodeMirror .CodeMirror-linenumber {
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-secondary);
+}
+.document-body .source-code .CodeMirror .CodeMirror-activeline-gutter .CodeMirror-linenumber {
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+.document-body .source-code :is(.CodeMirror-activeline-background,.CodeMirror-activeline-gutter) {
+  background: var(--ui-rest);
+}
+.document-body .source-code .CodeMirror.cm-s-default .cm-quote { color: var(--ui-secondary); }
+.document-body .source-code .CodeMirror.cm-s-default .cm-link { color: var(--ui-focus); }
 </style>

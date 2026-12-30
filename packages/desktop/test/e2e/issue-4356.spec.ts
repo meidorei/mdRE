@@ -2,12 +2,12 @@
 // null (reading 'length') in FORMAT_LINK_CLICK.
 //
 // A markdown link with a custom protocol (e.g. sambesi://) gets its href
-// stripped by muya's sanitizeHyperlink (DOMPurify protocol allowlist), so
+// stripped by myRE's sanitizeHyperlink (DOMPurify protocol allowlist), so
 // getLinkInfo returns href: null. Clicking the linkTools popover's "jump"
 // button then forwarded { href: null } to the editor store, which crashed on
 // data.href.length (packages/desktop/src/renderer/src/store/editor.ts).
 //
-// The fix is two-layered: muya's linkTools no longer offers "jump" when
+// The fix is two-layered: myRE's linkTools no longer offers "jump" when
 // there is no href, and FORMAT_LINK_CLICK guards null hrefs defensively.
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'

@@ -244,9 +244,15 @@ onBeforeUnmount(() => {
   display: block;
 }
 
+.editor-middle .about-dialog .el-dialog {
+  margin: clamp(18px, 15vh, 158px) auto 18px;
+  padding: 20px;
+  max-height: min(80vh, calc(100vh - 36px));
+}
+
 .about-dialog img.logo {
-  width: 80px;
-  height: 80px;
+  width: 70px;
+  height: 70px;
   display: inherit;
   margin: 0 auto;
 }
@@ -258,17 +264,17 @@ onBeforeUnmount(() => {
 }
 
 .about-dialog .title {
-  color: var(--floatFontColor);
+  font-size: 22px;
+  color: var(--ui-ink);
+  font-weight: 600;
+  margin: 10px 0 0;
 }
-
-.about-dialog .text {
-  color: var(--floatFontColor);
-}
+.about-dialog .text { font-size: 13px; color: var(--ui-secondary); }
 
 .about-dialog .update-section {
   margin: 10px 12px 0;
-  color: var(--floatFontColor);
-  line-height: 1.6;
+  color: var(--editorColor);
+  line-height: 1.65;
   text-align: center;
   overflow-wrap: anywhere;
   max-height: 48vh;
@@ -290,13 +296,11 @@ onBeforeUnmount(() => {
   text-align: left;
 }
 
+.update-preference { margin-bottom: 18px; }
+.about-dialog .el-button { border-radius: 8px; }
+
 .update-preference label {
   flex: 1;
-}
-
-.update-preference .el-switch:not(.is-checked) .el-switch__action {
-  background-color: var(--iconColor);
-  transform: scale(.72);
 }
 
 .update-section progress {
@@ -307,6 +311,7 @@ onBeforeUnmount(() => {
 
 .update-section .release-link {
   margin-top: 16px;
-  color: var(--themeColor);
+  color: var(--ui-focus);
+  text-underline-offset: 3px;
 }
 </style>
