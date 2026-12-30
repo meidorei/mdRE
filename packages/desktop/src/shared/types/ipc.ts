@@ -48,6 +48,7 @@ export interface UpdateStatus {
 
 export interface IpcInvokeChannels extends StateIpcInvokeChannels {
   'mt::updates::status': { args: []; ret: UpdateStatus }
+  'mt::updates::claim-prompt': { args: [version: string]; ret: boolean }
   'mt::updates::intro': { args: []; ret: boolean }
   'mt::updates::automatic': { args: [on: boolean]; ret: UpdateStatus }
   'mt::updates::check': { args: []; ret: UpdateStatus }

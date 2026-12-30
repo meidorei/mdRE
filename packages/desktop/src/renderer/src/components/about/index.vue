@@ -4,15 +4,17 @@
       v-model="showAboutDialog"
       :show-close="windows"
       :modal="true"
+      :title="prompt ? t('updates.readyTitle') : ''"
       custom-class="ag-dialog-table"
       :width="windows ? 'min(460px, 94vw)' : '400px'"
     >
       <img
+        v-if="!prompt"
         class="logo"
         :src="logo"
         alt=""
       >
-      <el-row>
+      <el-row v-if="!prompt">
         <el-col :span="24">
           <h3 class="title">
             {{ intro ? t('updates.whatsNew') : APP_NAME }}
@@ -44,7 +46,7 @@
         </template>
         <template v-else>
           <div
-            v-if="status?.packaged"
+            v-if="status?.packaged && !prompt"
             class="update-preference"
           >
             <label for="mdre-auto-update">{{ t(status.signed ? 'updates.automatic' : 'updates.notify') }}</label>
@@ -86,6 +88,7 @@
             </el-button>
           </div>
           <button
+            v-if="!prompt"
             type="button"
             class="plain-button release-link"
             @click="openReleases"
@@ -114,12 +117,14 @@ const windows = document.documentElement.hasAttribute('data-webview2')
 const ipc = window.electron.ipcRenderer
 const status = ref<UpdateStatus>()
 const intro = ref(false)
+const prompt = ref(false)
 const restarting = ref(false)
 const issue = ref('')
 
 const store = useMainStore()
 
 const showDialog = (): void => {
+  prompt.value = false
   intro.value = false
   showAboutDialog.value = true
   bus.emit('editor-blur')
@@ -130,8 +135,7 @@ const description = computed(() => {
   const s = status.value
   if (issue.value) return t(issue.value)
   if (!s || s.phase === 'idle') return ''
-  const key = s.phase === 'ready' && s.automatic ? 'onExit' : s.phase
-  return t('updates.' + key, { version: s.version, progress: s.progress })
+  return t('updates.' + s.phase, { version: s.version, progress: s.progress })
 })
 const action = computed(() => {
   switch (status.value?.phase) {
@@ -163,7 +167,7 @@ const toggleAutomatic = async(on: boolean | string | number): Promise<void> => {
 const check = async(download: boolean): Promise<void> => {
   issue.value = ''
   try {
-    status.value = await ipc.invoke(download ? 'mt::updates::download' : 'mt::updates::check')
+    receive(await ipc.invoke(download ? 'mt::updates::download' : 'mt::updates::check'))
   } catch {
     issue.value = 'updates.error'
   }
@@ -192,17 +196,49 @@ const showCheck = (): void => {
 }
 
 let lastNotice = ''
+let claiming = false
+let promptedVersion: string | null = null
+const promptForRestart = async(version: string): Promise<void> => {
+  if (claiming || !store.windowActive || !store.init || promptedVersion === version) return
+  claiming = true
+  const alreadyOpen = showAboutDialog.value
+  try {
+    if (!await ipc.invoke('mt::updates::claim-prompt', version)) return
+    if (status.value?.phase !== 'ready' || status.value.version !== version) return
+    promptedVersion = version
+    // A manual download can finish in the already open About dialog.
+    // Do not reopen it if the user just chose Later.
+    if (alreadyOpen && !showAboutDialog.value) return
+    if (!showAboutDialog.value) {
+      showDialog()
+      prompt.value = true
+    }
+    intro.value = false
+  } catch {
+    issue.value = 'updates.error'
+  } finally {
+    claiming = false
+  }
+}
+
 const receive = (next: UpdateStatus): void => {
   status.value = next
   issue.value = ''
+  if (next.phase === 'ready' && next.version) {
+    void promptForRestart(next.version)
+    return
+  }
+  prompt.value = false
+  promptedVersion = null
   const id = next.phase + next.version
-  if (!['available', 'manual', 'ready', 'failed'].includes(next.phase) ||
+  const warning = next.phase === 'failed' || next.phase === 'invalid'
+  if ((!warning && next.phase !== 'available' && next.phase !== 'manual') ||
     !store.windowActive || showAboutDialog.value || lastNotice === id) return
   lastNotice = id
   void notice.notify({
     title: APP_NAME,
     message: description.value,
-    type: next.phase === 'failed' ? 'warning' : 'info',
+    type: warning ? 'warning' : 'info',
     actions: [{ label: t('menu.help.about'), onClick: showDialog }]
   }).catch(() => {})
 }
@@ -213,7 +249,8 @@ if (windows) {
     if (!ready) return
     try {
       receive(await ipc.invoke('mt::updates::status'))
-      if (await ipc.invoke('mt::updates::intro')) {
+      if (status.value?.phase !== 'ready' && await ipc.invoke('mt::updates::intro') &&
+        !prompt.value) {
         showDialog()
         intro.value = true
       }
@@ -270,6 +307,10 @@ onBeforeUnmount(() => {
   margin: 10px 0 0;
 }
 .about-dialog .text { font-size: 13px; color: var(--ui-secondary); }
+.about-dialog .el-dialog__title {
+  color: var(--ui-ink);
+  font-weight: 600;
+}
 
 .about-dialog .update-section {
   margin: 10px 12px 0;

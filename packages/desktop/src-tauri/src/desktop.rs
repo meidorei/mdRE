@@ -362,6 +362,12 @@ impl Host {
         match channel {
             _ if channel.starts_with("mt::updates::") => {
                 self.session().editor(label)?;
+                if channel == "mt::updates::claim-prompt" {
+                    return Ok(json!(
+                        window.is_focused().unwrap_or(false)
+                            && self.updates.claim_prompt(string(&args, 0)?)
+                    ));
+                }
                 if channel == "mt::updates::restart" {
                     return match self.quit(window, true) {
                         Ok(()) => Ok(json!("closing")),

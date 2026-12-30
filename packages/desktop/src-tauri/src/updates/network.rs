@@ -3,7 +3,7 @@ use super::{
     feed::{self, Envelope, REPO, Release},
     lock,
 };
-use mdre::storage::Result;
+use mdre::storage::{Result, write_json};
 use reqwest::{
     StatusCode,
     blocking::Client,
@@ -20,6 +20,10 @@ use std::{
 };
 use uuid::Uuid;
 use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
+
+fn file_error(step: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
+    move |e| format!("{step}: {e}")
+}
 
 fn unmetered() -> bool {
     NetworkInformation::GetInternetConnectionProfile()
@@ -142,20 +146,25 @@ impl Host {
             .as_ref()
             .ok_or("target")?
             .join(apply::stage_name(id));
-        fs::create_dir(&stage).map_err(|_| "file")?;
+        fs::create_dir(&stage).map_err(file_error("create update directory"))?;
+        updates.log(format_args!("download {id} v{} setup.exe", info.version));
         let downloaded = (|| {
             let mut state = lock(&updates.state);
             updates.save(&mut state, |p| p.pending = Some(id.to_string()))?;
             state.phase = "downloading";
             drop(state);
             self.notify_update();
-            self.download(&client, &info, &stage.join("setup.exe"), background)
+            self.download(&client, &info, &stage.join("setup.exe"), background)?;
+            write_json(&stage.join("ready.json"), &envelope).map_err(file_error("write ready.json"))
         })();
         if let Err(e) = downloaded {
             cleanup(&stage);
             return Err(e);
         }
-        lock(&updates.state).ready = Some((id, envelope));
+        updates.log(format_args!("verified {id} v{} setup.exe", info.version));
+        let mut state = lock(&updates.state);
+        state.ready = Some((id, envelope));
+        state.prompted = false;
         Ok("ready")
     }
 
@@ -166,7 +175,7 @@ impl Host {
         path: &Path,
         background: bool,
     ) -> Result<()> {
-        let mut file = File::create_new(path).map_err(|_| "file")?;
+        let mut file = File::create_new(path).map_err(file_error("create setup.exe"))?;
         let mut offset = 0u64;
         let mut buf = vec![0; 128 * 1024];
         for attempt in 0..3 {
@@ -198,7 +207,7 @@ impl Host {
             if retry || (res.status() == StatusCode::OK && offset > 0) {
                 file.set_len(0)
                     .and_then(|_| file.rewind())
-                    .map_err(|_| "file")?;
+                    .map_err(file_error("reset setup.exe"))?;
                 offset = 0;
                 if retry {
                     continue;
@@ -210,9 +219,10 @@ impl Host {
                 }
                 offset += n as u64;
                 if offset > info.size {
-                    return Err("signature".into());
+                    return Err("setup.exe size mismatch".into());
                 }
-                file.write_all(&buf[..n]).map_err(|_| "file")?;
+                file.write_all(&buf[..n])
+                    .map_err(file_error("write setup.exe"))?;
                 let mut state = lock(&self.updates.state);
                 let percent = 100 * offset / info.size;
                 if background && !state.preferences.automatic {
@@ -228,12 +238,13 @@ impl Host {
                 }
             }
             if offset == info.size {
-                file.sync_all().map_err(|_| "file")?;
+                file.sync_all().map_err(file_error("sync setup.exe"))?;
                 drop(file);
-                if feed::hash(File::open(path).map_err(|_| "file")?).map_err(|_| "file")?
+                if feed::hash(File::open(path).map_err(file_error("open setup.exe"))?)
+                    .map_err(file_error("hash setup.exe"))?
                     != info.sha256
                 {
-                    return Err("signature".into());
+                    return Err("setup.exe SHA-256 mismatch".into());
                 }
                 return Ok(());
             }

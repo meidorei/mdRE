@@ -134,18 +134,25 @@ pub fn hash(mut reader: impl Read) -> std::io::Result<String> {
 }
 
 #[cfg(test)]
+pub(super) fn signed_setup() -> (&'static str, Envelope) {
+    // Public interoperability vector from scripts/release.mjs. The throwaway
+    // key used to sign this fixture was never written to disk.
+    let public =
+        "ALssJz14cmsUodJoOHHSEjIr75bQV2+seDgAfmYdZXOTykIYyY6lHdozAzPp13iXRZk7e/P+mGck3ZKN49j+6Q==";
+    let env = Envelope {
+        payload: r#"{"repo":"meidorei/mdRE","arch":"x64","version":"2.4.5","size":5,"sha256":"8fb6d5f37e8055ce720bd0b1d56587f88c0071f285966ba17e72b2b12672aa73","packageHash":"b9ebd0cdee484d23782675fd1ca7a36f3b874a8f7c9b2346a3cbc5364291bbaf"}"#.into(),
+        signature: "IdMqYEKg8vp6YMm1VbJ0YG0lEEZwyDtqdav0YfpIYk5Me+R0ErKmhFi5/UAmc8zCNmZpVlt0kITbo23eDfK8Hw==".into(),
+    };
+    (public, env)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn accepts_node_p1363_signature_but_never_changed_payload_or_wrong_key() {
-        // Public interoperability vector from scripts/release.mjs. The throwaway
-        // key used to sign this fixture was never written to disk.
-        let public = "ALssJz14cmsUodJoOHHSEjIr75bQV2+seDgAfmYdZXOTykIYyY6lHdozAzPp13iXRZk7e/P+mGck3ZKN49j+6Q==";
-        let mut env = Envelope {
-            payload: r#"{"repo":"meidorei/mdRE","arch":"x64","version":"2.4.5","size":5,"sha256":"8fb6d5f37e8055ce720bd0b1d56587f88c0071f285966ba17e72b2b12672aa73","packageHash":"b9ebd0cdee484d23782675fd1ca7a36f3b874a8f7c9b2346a3cbc5364291bbaf"}"#.into(),
-            signature: "IdMqYEKg8vp6YMm1VbJ0YG0lEEZwyDtqdav0YfpIYk5Me+R0ErKmhFi5/UAmc8zCNmZpVlt0kITbo23eDfK8Hw==".into(),
-        };
+        let (public, mut env) = signed_setup();
         let release = env.verify(public).unwrap();
         assert_eq!(release.sha256, hash(&b"setup"[..]).unwrap());
         assert_eq!(

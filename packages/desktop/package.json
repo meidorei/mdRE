@@ -1,7 +1,7 @@
 {
   "name": "mdre",
   "productName": "mdRE",
-  "version": "0.24.1",
+  "version": "0.24.2",
   "description": "A Markdown editor with live preview.",
   "license": "MIT",
   "main": "./out/main/index.js",

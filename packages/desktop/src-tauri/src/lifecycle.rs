@@ -409,13 +409,8 @@ impl Host {
         {
             return Err("canceled".into());
         }
-        let installer = if restart {
-            Some(self.reserve_update(true)?.ok_or("No verified update")?)
-        } else if quit_all || self.session().windows.len() == 1 {
-            self.reserve_update(false).unwrap_or_default()
-        } else {
-            None
-        };
+        // Closing the last window and File → Quit never authorize an update.
+        let installer = restart.then(|| self.reserve_update()).transpose()?;
         let mut approvals = HashMap::new();
         for window in windows {
             approvals.insert(window.label(), self.prepare_close(window, None)?);
@@ -440,8 +435,10 @@ impl Host {
             && let Some(installer) = installer
         {
             let profile = self.cli.dir.as_ref().map(|_| self.directory.clone());
+            self.updates.log("restart confirmed, launching setup.exe");
             if let Err(e) = installer.launch(profile) {
-                eprintln!("Could not start mdRE update: {e}");
+                self.updates
+                    .log(format_args!("launch setup.exe failed: {e}"));
             }
         }
         if quit_all
