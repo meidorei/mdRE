@@ -32,7 +32,8 @@ const hostEntry: Plugin = {
     const locale = JSON.parse(readFileSync(id, 'utf8'))
     locale.menu.file.convertWithPandoc = labels.title
     locale.menu.file.importReview = labels.importReview
-    locale.preferences.general.pandoc = labels
+    const { title, description, detailedDescription } = labels
+    Object.assign(locale.preferences.general.pandoc, { title, description, detailedDescription })
     delete locale.dialog.installPandoc
     return JSON.stringify(locale)
   },

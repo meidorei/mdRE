@@ -141,6 +141,31 @@ test('theme picker keeps fixed and system theme choices separate and preserves c
   }
 })
 
+test('conversion settings show the built-in converter or external command for the active host', async() => {
+  const { app, page } = await launchWithMarkdown('# Conversion settings\n', {
+    preferences: { language: 'en' }, suppressErrorDialog: true
+  })
+  try {
+    const settings = await openSettings(app, page)
+    await settings.getByRole('button', { name: 'Images & export', exact: true }).click()
+    const general = settings.locator('.pref-general')
+    const detection = general.locator('.command-detection')
+    if (windowsSession(app)) {
+      await expect(general.getByText('Convert Document', { exact: true })).toBeVisible()
+      await expect(general).toContainText('The converter is built in.')
+      await expect(general.locator('#setting-showPandocConvert').getByRole('switch')).toBeEnabled()
+      await expect(detection).toHaveCount(0)
+      await expect(general).not.toContainText('Pandoc')
+    } else {
+      await expect(general.getByText(en.preferences.general.pandoc.title, { exact: true })).toBeVisible()
+      await expect(detection).toBeVisible()
+    }
+    await expectNoRendererErrors(app)
+  } finally {
+    await app.close()
+  }
+})
+
 test('Pandoc and PicGo share explicit checking, found, missing and failed states', async() => {
   const { app, page } = await launchWithMarkdown('# Command detection\n', {
     preferences: { language: 'en', imageInsertAction: 'upload' }, suppressErrorDialog: true
