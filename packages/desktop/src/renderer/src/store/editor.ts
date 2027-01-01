@@ -51,6 +51,7 @@ export const setSessionActions = (value: SessionActions | null): void => {
 
 interface TocItem extends ListItem {
   slug?: string
+  previousSlug?: string
   githubSlug?: string
   content?: string
   contentHtml?: string
@@ -1141,10 +1142,13 @@ export const useEditorStore = defineStore('editor', {
      * (a preference toggle does not reorder or drop headings).
      */
     REFRESH_TOC(toc: TocItem[]): void {
+      // A scroll during an undo can request the same snapshot before the
+      // outline consumes the restored headings' previous block identities.
+      const nextToc = toc ?? []
+      if (sameToc(nextToc, this.listToc)) return
       const activeIndex = this.activeHeadingSlug
         ? this.listToc.findIndex((item) => item.slug === this.activeHeadingSlug)
         : -1
-      const nextToc = toc ?? []
       this.listToc = nextToc
       this.toc = listToTree<TocItem>(nextToc)
       this.activeHeadingSlug = activeIndex >= 0 ? (nextToc[activeIndex]?.slug ?? null) : null

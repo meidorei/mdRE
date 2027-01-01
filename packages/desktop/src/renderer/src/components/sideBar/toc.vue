@@ -2,6 +2,8 @@
   <div
     class="side-bar-toc"
     :class="[{ 'side-bar-toc-overflow': !wordWrapInToc, 'side-bar-toc-wordwrap': wordWrapInToc }]"
+    @focusin="handleTreeFocus"
+    @keydown.capture="handleTreeKeydown"
   >
     <el-tree
       v-if="keyedToc.length"
@@ -15,7 +17,7 @@
       :props="defaultProps"
       :expand-on-click-node="false"
       :indent="10"
-      :icon="ArrowRight"
+      :icon="TocChevron"
       @node-click="handleClick"
       @node-expand="onExpand"
       @node-collapse="onCollapse"
@@ -50,11 +52,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useEditorStore } from '@/store/editor'
 import { usePreferencesStore } from '@/store/preferences'
 import { deriveKeyedToc } from '@/util/tocKeys'
-import { remapTocFolds, updateTocRows, type TocRow } from './tocRows'
+import { remapTocFolds, tocBranchKeys, updateTocRows, type TocRow } from './tocRows'
 import { sanitize, TOC_DOMPURIFY_CONFIG } from '@/util/dompurify'
 import bus from '../../bus'
 import { storeToRefs } from 'pinia'
-import { ArrowRight } from '@element-plus/icons-vue'
+import TocChevron from '../icons/TocChevron.vue'
 import { useI18n } from 'vue-i18n'
 import type { TreeInstance, TreeOptionProps } from 'element-plus'
 
@@ -65,12 +67,13 @@ const editorStore = useEditorStore()
 const preferencesStore = usePreferencesStore()
 
 const tocTreeRef = ref<TreeInstance | null>(null)
-// Heading updates during a TOC jump describe the animation's intermediate
-// sections; they must not move the outline the user is browsing.
-let preserveOutlinePosition = false
+// Scroll tracking samples below the landing point of a jump. With adjacent
+// headings that can already be the next section. Keep the chosen row while
+// browsing the outline, then follow the document on the next interaction.
+const requestedHeadingKey = ref<string | null>(null)
 const resumeFollowingDocument = (event: Event): void => {
   if (event.target instanceof Element && event.target.closest('.document-body')) {
-    preserveOutlinePosition = false
+    requestedHeadingKey.value = null
   }
 }
 const navigationEvents = ['wheel', 'pointerdown', 'keydown'] as const
@@ -121,18 +124,34 @@ const labelHtmlOf = (data: TocNodeData): string => {
 const { toc, currentFile } = storeToRefs(editorStore)
 const { wordWrapInToc } = storeToRefs(preferencesStore)
 
+const findLabel = (tree: HTMLElement, key: string): HTMLElement | undefined =>
+  Array.from(tree.querySelectorAll<HTMLElement>('[data-toc-key]'))
+    .find(element => element.dataset.tocKey === key)
+
 // Keep rows local to one tab. Recompute fold keys in document order even
 // on a rename, since a duplicate heading can change the following keys.
 const keyedToc = shallowRef<TocRow[]>([])
-watch([() => currentFile.value?.id, toc], ([tabId, nodes], [previous]) => {
+watch([() => currentFile.value?.id, toc], async([tabId, nodes], [previous]) => {
   const rows = tabId === previous ? keyedToc.value : []
   keyedToc.value = updateTocRows(rows, deriveKeyedToc(nodes))
+  if (tabId !== previous || keyedToc.value === rows) return
+
+  // A theme change gives headings new block IDs. When el-tree replaces the
+  // focused row, restore its stable heading key only if focus fell back to body.
+  const tree = tocTreeRef.value?.$el as HTMLElement | undefined
+  const focused = document.activeElement
+  if (!tree || !focused || !tree.contains(focused)) return
+  const key = focused.querySelector<HTMLElement>(':scope > .el-tree-node__content [data-toc-key]')?.dataset.tocKey
+  if (!key) return
+  await nextTick()
+  if (!tree.isConnected || focused.isConnected || document.activeElement !== document.body) return
+  findLabel(tree, key)?.closest<HTMLElement>('[role="treeitem"]')?.focus({ preventScroll: true })
 }, { immediate: true })
 
 const collapsedKeys = computed(() => new Set(currentFile.value?.tocCollapsedKeys ?? []))
 let restoringTree = false
-watch(() => currentFile.value?.id, () => {
-  preserveOutlinePosition = false
+watch([() => currentFile.value?.id, () => preferencesStore.sourceCode], () => {
+  requestedHeadingKey.value = null
 })
 
 const onCollapse = (data: { key?: string }): void => {
@@ -149,22 +168,11 @@ const onExpand = (data: { key?: string }): void => {
   documentViewChanged()
 }
 
-const branchKeys = computed(() => {
-  const keys = new Map<string, string>()
-  const visit = (nodes: TocRow[]): void => {
-    for (const node of nodes) {
-      if (!node.children.length) continue
-      keys.set(node.treeKey, node.key)
-      visit(node.children)
-    }
-  }
-  visit(keyedToc.value)
-  return keys
-})
-watch([() => currentFile.value?.id, branchKeys], ([tabId, keys], [previousId, previous]) => {
+const branchKeys = computed(() => tocBranchKeys(keyedToc.value))
+watch([() => currentFile.value?.id, branchKeys, keyedToc], ([tabId, keys, after], [previousId, previous, before]) => {
   const file = currentFile.value
   if (tabId !== previousId || !file?.tocCollapsedKeys?.length) return
-  const folded = remapTocFolds(file.tocCollapsedKeys, previous, keys)
+  const folded = remapTocFolds(file.tocCollapsedKeys, previous, keys, { before, after, headings: editorStore.listToc })
   if (!folded) return
   file.tocCollapsedKeys = folded
   documentViewChanged()
@@ -218,20 +226,37 @@ watch([() => currentFile.value?.id, branchKeys, collapsedKeys], async([tabId, ke
   }
 }, { flush: 'post', immediate: true })
 
-// Resolve the caret's heading in the live tree independently of its fold key.
-const activeNodeKey = computed<string>(() => {
-  const slug = editorStore.activeHeadingSlug
-  if (typeof slug !== 'string') return ''
-  const findKey = (nodes: TocRow[]): string => {
-    for (const node of nodes) {
-      if (node.slug === slug) return node.treeKey
-      const found = findKey(node.children)
-      if (found) return found
-    }
-    return ''
+const findTreeKey = (nodes: TocRow[], matches: (row: TocRow) => boolean): string => {
+  for (const node of nodes) {
+    if (matches(node)) return node.treeKey
+    const found = findTreeKey(node.children, matches)
+    if (found) return found
   }
-  return findKey(keyedToc.value)
+  return ''
+}
+
+const activeNodeKey = computed<string>(() => {
+  const requested = requestedHeadingKey.value
+  if (requested) {
+    const found = findTreeKey(keyedToc.value, row => row.key === requested)
+    if (found) return found
+  }
+  const slug = editorStore.activeHeadingSlug
+  return typeof slug === 'string' ? findTreeKey(keyedToc.value, row => row.slug === slug) : ''
 })
+
+// Element Plus assigns the initial tab stop only on mount. Replacing the
+// rows can leave every item at -1. Keep a single entry for Tab and Shift+Tab.
+const setTabStop = (item: HTMLElement | null): void => {
+  if (!item || item.tabIndex === 0) return
+  const previous = item.closest('[role="tree"]')?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')
+  if (previous) previous.tabIndex = -1
+  item.tabIndex = 0
+}
+const handleTreeFocus = (event: FocusEvent): void => {
+  const { target } = event
+  if (target instanceof HTMLElement && target.matches('[role="treeitem"]')) setTabStop(target)
+}
 
 // The current-node-key prop also expands ancestors, so synchronize only through
 // the setter to preserve user-collapsed sections during heading changes.
@@ -242,25 +267,55 @@ const revealActiveHeading = async(): Promise<void> => {
   if (!tree || props.visible === false) return
   const treeElement = tree.$el as HTMLElement
   const active = activeNodeKey.value ? tree.getNode(activeNodeKey.value) : null
-  if (!active) return
-  const node = visibleNode(active)
-  tree.setCurrentKey(node.key, false)
-  if (preserveOutlinePosition) return
-  const label = Array.from(treeElement.querySelectorAll<HTMLElement>('[data-toc-key]'))
-    .find(element => element.dataset.tocKey === node.data.key)
-  if (!label) return
+  const node = active && visibleNode(active)
+  if (node) tree.setCurrentKey(node.key, false)
+  const label = node && findLabel(treeElement, node.data.key)
+  if (!treeElement.querySelector('.el-tree-node.is-focusable:focus')) {
+    setTabStop(label?.closest<HTMLElement>('[role="treeitem"]') ?? treeElement.querySelector('[role="treeitem"]'))
+  }
+  if (!label || requestedHeadingKey.value) return
   const bounds = label.getBoundingClientRect()
   const viewport = treeElement.getBoundingClientRect()
   if (bounds.top < viewport.top) treeElement.scrollTop += bounds.top - viewport.top - 8
   else if (bounds.bottom > viewport.bottom) treeElement.scrollTop += bounds.bottom - viewport.bottom + 8
 }
-watch([activeNodeKey, () => props.visible, toc, expandedKeys], revealActiveHeading, { flush: 'post' })
+watch([activeNodeKey, () => props.visible, toc, expandedKeys], revealActiveHeading, { flush: 'post', immediate: true })
 
-const handleClick = (data: { slug?: unknown }): void => {
+const handleClick = (data: TocRow): void => {
   // Skip headings without usable slugs; the editor resolves scroll targets by slug.
   if (typeof data.slug !== 'string' || data.slug.length === 0) return
-  preserveOutlinePosition = true
+  requestedHeadingKey.value = data.key
   bus.emit('scroll-to-header', data.slug)
+}
+
+// Element Plus clicks the row on both horizontal arrows. In this tree a row
+// click navigates the document, while folding is a separate action.
+const handleTreeKeydown = (event: KeyboardEvent): void => {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  const { key, target } = event
+  if (!['ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(key)) return
+  if (!(target instanceof HTMLElement) || !target.matches('[role="treeitem"]')) return
+  const treeKey = target.dataset.key
+  const node = treeKey && tocTreeRef.value?.getNode(treeKey)
+  if (!node || node.disabled) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  if (key === 'Enter' || key === ' ') {
+    if (!event.repeat) target.click()
+    return
+  }
+
+  const expand = key === 'ArrowRight'
+  if (!node.isLeaf && node.expanded !== expand) {
+    if (expand) onExpand(node.data)
+    else onCollapse(node.data)
+    return
+  }
+  const next = expand
+    ? target.querySelector<HTMLElement>(':scope > [role="group"] > [role="treeitem"]')
+    : target.parentElement?.closest<HTMLElement>('[role="treeitem"]')
+  next?.focus()
 }
 </script>
 
@@ -287,7 +342,15 @@ const handleClick = (data: { slug?: unknown }): void => {
   margin-top: 3px;
 }
 
+/* Match the space above the floating toolbar without widening the row gaps. */
+.document-outline.is-floating .el-tree > .el-tree-node:first-child {
+  margin-top: 8px;
+}
+
 .side-bar-toc .el-tree {
+  /* Element Plus also uses the hover fill for :focus after the pointer leaves.
+     Only hover and the current heading get a fill. Keyboard focus has a ring. */
+  --el-tree-node-hover-bg-color: transparent;
   background: transparent;
   color: var(--sideBarColor);
   flex: 1;
@@ -318,6 +381,16 @@ const handleClick = (data: { slug?: unknown }): void => {
 
 .side-bar-toc .el-tree-node__expand-icon {
   color: var(--sideBarIconColor);
+}
+
+.side-bar-toc .el-tree-node__expand-icon:not(.is-leaf) {
+  transition: transform 130ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-bar-toc .el-tree-node__expand-icon:not(.is-leaf) {
+    transition: none;
+  }
 }
 
 .side-bar-toc .el-tree-node__content {

@@ -32,6 +32,10 @@ const driver: Plugin = {
       .replace(mount, mount + `
   Object.defineProperty(window, '__mdreSpec', { value: {
     dispatch: events.dispatch, errors, mocks, incoming,
+    pasteParsers: async () => ({
+      html: (await import('@myre/core/state/htmlToMarkdown')).default.prototype,
+      markdown: (await import('@myre/core/state/markdownToState')).MarkdownToState.prototype
+    }),
     items: async () => (await import('./applicationMenu')).items(menu, events.dispatch)
   } })`)
   }

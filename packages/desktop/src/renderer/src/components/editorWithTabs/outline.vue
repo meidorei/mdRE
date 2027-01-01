@@ -2,6 +2,7 @@
   <aside
     ref="outlineRef"
     class="document-outline"
+    :data-outline-theme="preferencesStore.customCss ? undefined : preferencesStore.theme"
     :class="{
       'is-expanded': docked,
       'is-floating': !docked,
@@ -32,21 +33,23 @@
           @click="toggle"
         >
           <svg
-            :class="{ 'points-right': docked && onRight }"
-            viewBox="0 0 24 24"
+            viewBox="0 0 20 20"
             fill="none"
             stroke="currentColor"
-            stroke-width="1.6"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
             aria-hidden="true"
           >
-            <path
-              v-if="docked"
-              d="m11 6-6 6 6 6m7-12-6 6 6 6"
+            <rect
+              x="1.8"
+              y="2.8"
+              width="16.4"
+              height="14.4"
+              rx="2.8"
             />
-            <path
-              v-else
-              d="M4 6h16M4 12h12M4 18h8"
-            />
+            <path d="M7 3.3v13.4" />
+            <path :d="docked ? 'M13.9 7.4 11.25 10l2.65 2.6' : 'M11.35 7.4 14 10l-2.65 2.6'" />
           </svg>
         </button>
       </span>
@@ -80,14 +83,19 @@
             @click="tocRef?.toggleAll()"
           >
             <svg
-              viewBox="0 0 24 24"
+              viewBox="0 0 20 20"
               fill="none"
               stroke="currentColor"
-              stroke-width="1.6"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
               aria-hidden="true"
             >
-              <path d="M8 4h12v12M4 8h12v12H4z" />
-              <path :d="tocRef?.allCollapsed ? 'M7 14h6m-3-3v6' : 'M7 14h6'" />
+              <path
+                :d="tocRef?.allCollapsed
+                  ? 'M5.5 7.7 10 3.2l4.5 4.5M5.5 12.3l4.5 4.5 4.5-4.5'
+                  : 'M5.5 3.4 10 7.9l4.5-4.5M5.5 16.6 10 12.1l4.5 4.5'"
+              />
             </svg>
           </button>
         </span>
@@ -123,6 +131,7 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useEditorStore } from '@/store/editor'
 import { useLayoutStore } from '@/store/layout'
+import { usePreferencesStore } from '@/store/preferences'
 import { MIN_EDITOR_WIDTH } from '@/util/editorLayout'
 import Toc from '../sideBar/toc.vue'
 import IconTooltip from '@/components/iconTooltip/index.vue'
@@ -130,6 +139,7 @@ import bus from '@/bus'
 
 const { t } = useI18n()
 const layoutStore = useLayoutStore()
+const preferencesStore = usePreferencesStore()
 const { showToc } = storeToRefs(layoutStore)
 const editorStore = useEditorStore()
 const hasHeadings = computed(() => editorStore.listToc.length > 0)
@@ -267,6 +277,43 @@ onBeforeUnmount(() => {
   flex: 0 0 var(--outline-width);
   width: var(--outline-width);
 }
+/* The same chevron has to read on both the page and the selected row. */
+.document-outline[data-outline-theme] {
+  --outline-chevron: color-mix(in srgb, var(--sideBarIconColor) 88%, var(--editorColor));
+}
+:where(body:not(.dark)) .document-outline[data-outline-theme],
+.document-outline[data-outline-theme="everforest-dark"],
+.document-outline[data-outline-theme="palenight"] {
+  --outline-chevron: color-mix(in srgb, var(--sideBarIconColor) 50%, var(--editorColor));
+}
+.document-outline[data-outline-theme="light"] {
+  --outline-chevron: rgb(95 102 109 / 84%);
+}
+.document-outline[data-outline-theme="dark"],
+.document-outline[data-outline-theme="one-dark"],
+.document-outline[data-outline-theme="cyberdream"],
+.document-outline[data-outline-theme="oxocarbon-dark"],
+.document-outline[data-outline-theme="synthwave-84"] {
+  --outline-chevron: color-mix(in srgb, var(--sideBarIconColor) 82%, transparent);
+}
+.document-outline[data-outline-theme="solarized-light"] {
+  --outline-chevron: rgb(60 74 79 / 68%);
+  --outline-control: color-mix(in srgb, var(--ui-secondary) 95%, black);
+}
+.document-outline[data-outline-theme="solarized-dark"] {
+  --outline-chevron: rgb(173 184 186 / 65%);
+}
+.document-outline[data-outline-theme="everforest-light"] {
+  --outline-chevron: rgb(58 67 72 / 66%);
+}
+.document-outline[data-outline-theme="material-dark"] {
+  --outline-chevron: var(--sideBarIconColor);
+  --outline-control: var(--editorColor);
+}
+.document-outline[data-outline-theme="ulysses"] {
+  --outline-chevron: rgb(80 80 80 / 73%);
+  --outline-control: var(--outline-chevron);
+}
 .outline-toggle-anchor {
   display: block;
   width: 48px;
@@ -285,29 +332,29 @@ onBeforeUnmount(() => {
   height: 32px;
   margin: 24px 8px 8px;
   border-radius: 8px;
-  color: var(--ui-secondary);
+  color: var(--outline-control, var(--ui-secondary));
 }
 .outline-toggle:hover {
   background: var(--ui-rest);
   color: var(--ui-ink);
 }
 .outline-toggle svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
-.outline-toggle svg.points-right {
-  transform: rotate(180deg);
+.is-right .outline-toggle svg {
+  transform: scaleX(-1);
 }
 .outline-title {
   position: absolute;
   top: 0;
-  left: 48px;
-  right: 48px;
+  left: 42px;
+  right: 42px;
   height: 32px;
   line-height: 32px;
   color: var(--ui-ink);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -358,7 +405,7 @@ onBeforeUnmount(() => {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  color: var(--ui-secondary);
+  color: var(--outline-control, var(--ui-secondary));
 }
 .outline-bulk-toggle:hover:not(:disabled) {
   background: var(--ui-rest);
@@ -367,12 +414,15 @@ onBeforeUnmount(() => {
 .outline-bulk-toggle:disabled {
   opacity: 0.4;
 }
+.outline-toggle:focus-visible,
 .outline-bulk-toggle:focus-visible {
-  outline: 1px solid var(--focusColor);
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+  border-radius: 7px;
 }
 .outline-bulk-toggle svg {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
 }
 .outline-body {
   position: absolute;

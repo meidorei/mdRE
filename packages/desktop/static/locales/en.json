@@ -2,7 +2,7 @@
   "updates": {
     "check": "Check for updates",
     "whatsNew": "What’s new",
-    "highlights": "After downloading and verifying an update, mdRE asks whether to restart and install it now or wait until later. Quitting normally leaves the update uninstalled.\n\nmdRE backs up any edits to the built-in guides before replacing them. If an update fails, check updates.log in the application data folder.",
+    "highlights": "Type / in a paragraph to find insert commands. Hover over a link to see which heading, document or website it points to.\n\nReplace All is faster in long documents. Undo and redo are quicker after a large paste. We also reduced delays when pasting into a list for the first time and undoing a paragraph move.\n\nIn source mode, resizing the window during an outline jump keeps the target line in view.",
     "automatic": "Automatically check for and download updates",
     "notify": "Check GitHub for updates automatically",
     "checking": "Checking GitHub releases…",
@@ -986,6 +986,14 @@
     "unexpectedError": "Unexpected spellchecker error"
   },
   "editor": {
+    "linkHint": {
+      "anchor": "This document",
+      "document": "Document",
+      "web": "Website",
+      "file": "File",
+      "email": "Email",
+      "phone": "Phone"
+    },
     "imageDrop": {
       "saveTitle": "Save document to use a relative image directory",
       "saveMessage": "Saving the document will store the image in the configured relative directory. Canceling will store the image in the global image directory.",

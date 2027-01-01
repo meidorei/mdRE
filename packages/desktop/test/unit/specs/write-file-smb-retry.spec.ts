@@ -19,6 +19,7 @@ vi.mock('write-file-atomic', () => ({
 }))
 
 const { writeFile } = await import('main_renderer/filesystem')
+const { ApplicationStateStore } = await import('main_renderer/applicationState/storage')
 
 function eperm(): NodeJS.ErrnoException {
   const error: NodeJS.ErrnoException = new Error(
@@ -50,6 +51,25 @@ async function runAllTimers(promise: Promise<unknown>): Promise<unknown> {
   await vi.runAllTimersAsync()
   return promise
 }
+
+it('retries the same session snapshot before writing the next one when a reader blocks replacement', async() => {
+  vi.useRealTimers()
+  const directory = tempDir()
+  const store = new ApplicationStateStore(directory)
+  const { value } = await store.load()
+  writeFileAtomicMock.mockRejectedValueOnce(eperm()).mockResolvedValue(undefined)
+
+  await Promise.all([
+    store.write({ ...value, revision: 1 }),
+    store.write({ ...value, revision: 2 })
+  ])
+
+  const calls = writeFileAtomicMock.mock.calls
+  expect(calls.map(([, text]) => (JSON.parse(text) as { revision: number }).revision)).toEqual([1, 1, 2])
+  expect(calls[1]).toEqual(calls[0])
+  expect(calls[1][0]).toBe(path.join(directory, 'state', 'application-state.json'))
+  expect(calls[1][2]).toEqual({ encoding: 'utf8', mode: 0o600 })
+})
 
 describe('writeFile — a save that loses the race with an open handle (#5322)', () => {
   it('retries the rename a share refused and saves the edit', async() => {

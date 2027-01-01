@@ -27,8 +27,7 @@ import {
 // the list in the document, its first item's content is the first
 // `.mu-paragraph-content`, so `placeCaretInEditor` (which commits a collapsed
 // selection AND dispatches the keyup the engine derives `activeContentBlock`
-// from) reliably lands the caret in the list — including under xvfb, where a
-// bare synthetic `click` does not update the active block.
+// from) lands the caret in the list on both Windows hosts.
 test.describe('Loose/tight list-item toggle', () => {
   let app: ElectronApplication
   let page: Page
@@ -44,14 +43,9 @@ test.describe('Loose/tight list-item toggle', () => {
     if (app) await app.close()
   })
 
-  // FIXME(headless): the loose/tight menu toggle acts on the engine's active
-  // content block, which under xvfb is not reliably established for a caret
-  // placed inside a list item (neither a synthetic click nor the keyup-based
-  // placeCaretInEditor settles it), so the toggle no-ops and the source never
-  // gains/loses the blank line. Passes on a headed display. The toggle ACTION
-  // itself is unit-covered in packages/myre/src/__tests__/updateParagraph.spec.ts
-  // ('toggles loose/tight on the current list').
-  test.fixme(!process.env.MDRE_E2E_WINDOWS_PATH, 'The original headless driver cannot establish the active item')
+  // Under xvfb neither click nor keyup reliably sets the active list item.
+  test.fixme(process.platform !== 'win32' && !process.env.MDRE_E2E_WINDOWS_PATH,
+    'The original headless driver cannot establish the active item')
   test('menu click toggles a tight list loose (blank line) and back to tight', async() => {
     await setSourceMarkdown(page, app, '- one\n- two\n')
     await expect(page.locator('.mu-bullet-list .mu-paragraph-content').first()).toBeAttached()

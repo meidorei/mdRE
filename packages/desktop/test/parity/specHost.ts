@@ -21,6 +21,7 @@ declare global {
       errors: RendererError[]
       mocks: Map<string, (...args: unknown[]) => unknown>
       incoming: Map<string, (release: () => void) => void>
+      pasteParsers: () => Promise<{ html: object; markdown: object }>
       items: () => Promise<Entry[]>
     }
   }

@@ -2,7 +2,7 @@
   "updates": {
     "check": "Buscar actualizaciones",
     "whatsNew": "Novedades",
-    "highlights": "Tras descargar y verificar una actualización, mdRE te pregunta si quieres reiniciar e instalarla ahora o dejarla para más tarde. Al cerrar la aplicación normalmente no se instala nada.\n\nmdRE guarda una copia de las guías integradas que hayas modificado antes de reemplazarlas. Si falla la actualización, consulta updates.log en la carpeta de datos de la aplicación.",
+    "highlights": "Escribe / en un párrafo para buscar comandos de inserción. Pasa el cursor sobre un enlace para ver a qué título, documento o sitio web apunta.\n\nReemplazar todo es más rápido en documentos largos. También se tarda menos en deshacer y rehacer tras pegar muchos párrafos. Se han reducido las demoras al pegar por primera vez en una lista y al deshacer el traslado de un párrafo.\n\nEn el modo de código fuente, si cambias el tamaño de la ventana mientras navegas desde el esquema, la línea de destino sigue visible.",
     "automatic": "Buscar y descargar actualizaciones automáticamente",
     "notify": "Buscar actualizaciones en GitHub automáticamente",
     "checking": "Consultando GitHub…",
@@ -986,6 +986,14 @@
     "unexpectedError": "Error inesperado del corrector ortográfico"
   },
   "editor": {
+    "linkHint": {
+      "anchor": "Aquí",
+      "document": "Documento",
+      "web": "Web",
+      "file": "Archivo",
+      "email": "Correo",
+      "phone": "Teléfono"
+    },
     "imageDrop": {
       "saveTitle": "Guarda el documento para usar un directorio relativo de imágenes",
       "saveMessage": "Al guardar el documento, la imagen se almacenará en el directorio relativo configurado. Si cancelas, la imagen se almacenará en el directorio global de imágenes.",

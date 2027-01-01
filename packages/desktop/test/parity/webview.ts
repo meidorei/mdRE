@@ -254,8 +254,12 @@ export const startPortable = async(
     const startup = performance.now() - t0
     const close = async() => {
       try {
-        await page.evaluate(() => window.electron.windowControl.close()).catch(() => {})
-        await Promise.race([done, delay(6000, undefined, { ref: false })])
+        if (child.exitCode === null) {
+          // Include the close request itself in the deadline. A stalled
+          // renderer can leave page.evaluate() pending indefinitely.
+          const request = page.evaluate(() => window.electron.windowControl.close()).catch(() => {})
+          await Promise.race([request.then(() => done), delay(6000, undefined, { ref: false })])
+        }
       } finally {
         if (child.exitCode === null) child.kill()
         await browser.close()

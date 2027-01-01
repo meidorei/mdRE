@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { makeRoomForOutline, launchWithMarkdown, clickMenuById, waitForEditor } from './helpers'
+import { makeRoomForOutline, launchWithMarkdown, clickMenuById, enterSourceMode, waitForEditor } from './helpers'
 
 const DOC = [
   '# Introduction',
@@ -74,6 +74,32 @@ const showSidebar = async(app: ElectronApplication, page: Page): Promise<void> =
   }
 }
 
+for (const source of [false, true]) {
+  test(`jumping to adjacent headings keeps the requested row until scrolling in ${source ? 'source' : 'rendered'} mode`, async() => {
+    const markdown = '## A\n#### B\n##### C\n## D\n\n' + 'More text for scrolling.\n\n'.repeat(50)
+    const { app, page } = await launchWithMarkdown(markdown, { windowLayout: { showSideBar: true } })
+    try {
+      await makeRoomForOutline(app, page)
+      if (source) await enterSourceMode(page, app)
+      const pane = page.locator(source ? '.source-code' : '.editor-component')
+      const heading = pane.locator(source ? '.CodeMirror-line' : '.mu-container > h4').filter({ hasText: 'B' })
+      const current = page.locator('.side-bar-toc .is-current > .el-tree-node__content')
+      await page.locator('.side-bar-toc').getByText('B', { exact: true }).click()
+      await expect.poll(async() => {
+        const top = await pane.evaluate(el => el.getBoundingClientRect().top)
+        return await heading.evaluate(el => el.getBoundingClientRect().top) - top
+      }).toBeCloseTo(source ? 50 : 24, -1)
+      await expect(current).toHaveText('B')
+      await pane.hover()
+      await page.mouse.wheel(0, 400)
+      await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBeGreaterThan(200)
+      await expect(current).toHaveText('D')
+    } finally {
+      await app.close()
+    }
+  })
+}
+
 test.describe('TOC active heading highlight', () => {
   let app: ElectronApplication
   let page: Page
@@ -118,25 +144,25 @@ test.describe('TOC active heading highlight', () => {
       .toBe('Configuration')
   })
 
-  test('the highlighted entry is painted with the theme color', async() => {
+  test('the current heading uses the selected background and heading color of the theme', async() => {
     await clickHeadingInEditor(page, 'Getting Started')
     await expect
       .poll(() => getHighlightedTocLabel(page), { timeout: 5000 })
       .toBe('Getting Started')
 
-    const { labelColor, themeColor } = await page.evaluate(() => {
-      const content = document.querySelector(
-        '.side-bar-toc .el-tree-node.is-current > .el-tree-node__content'
-      ) as HTMLElement
+    const current = page.locator('.side-bar-toc .el-tree-node.is-current > .el-tree-node__content')
+    const colors = await page.locator('.side-bar-toc').evaluate(panel => {
       const probe = document.createElement('span')
-      probe.style.color = 'var(--themeColor)'
-      content.appendChild(probe)
-      const themed = getComputedStyle(probe).color
+      probe.style.color = 'var(--ui-ink)'
+      probe.style.backgroundColor = 'var(--ui-selected)'
+      panel.appendChild(probe)
+      const { color, backgroundColor } = getComputedStyle(probe)
       probe.remove()
-      const label = content.querySelector('.el-tree-node__label') as HTMLElement
-      return { labelColor: getComputedStyle(label).color, themeColor: themed }
+      return { color, backgroundColor }
     })
-    expect(labelColor).toBe(themeColor)
+    await expect(current.locator('.el-tree-node__label')).toHaveCSS('color', colors.color)
+    await expect(current).toHaveCSS('background-color', colors.backgroundColor)
+    await expect(current).toHaveCSS('font-weight', '600')
   })
 
   // Runs last: it grows the document. Regression — heading positions were

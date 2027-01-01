@@ -6,10 +6,16 @@
       { typewriter: typewriter, focus: focus, source: sourceCode, 'viewer-open': viewerOpen }
     ]"
     :dir="textDirection"
+    @pointerdown.capture="rememberLinkCellWidth"
   >
     <div
       ref="editorRef"
       class="editor-component"
+    />
+    <link-hint
+      v-if="editor && !hideLinkPopup && !sourceCode && !viewerOpen"
+      :key="currentFile?.id"
+      :editor="editor.domNode"
     />
     <media-viewer
       ref="mediaViewer"
@@ -96,7 +102,6 @@ import {
   ImageResizeBar,
   ImageToolBar,
   InlineFormatToolbar,
-  LinkTools,
   ParagraphFrontButton,
   ParagraphFrontMenu,
   ParagraphQuickInsertMenu,
@@ -123,6 +128,7 @@ import { useCommandCenterStore } from '@/store/commandCenter'
 import { exportStyledHTML, type HeaderFooterPart } from '@/util/exportHtml'
 import { applyCursor, isIndexCursor } from '@/util/cursor'
 import EditorSearch from '../search/index.vue'
+import LinkHint from './linkHint.vue'
 import MediaViewer from '../mediaViewer/index.vue'
 import bus from '@/bus'
 import { DEFAULT_EDITOR_FONT_FAMILY, DEFAULT_CODE_FONT_FAMILY } from '@/config'
@@ -144,6 +150,7 @@ import {
   TOP_LEVEL_HEADINGS_SELECTOR
 } from '@/util/tocNavigation'
 import { findActiveHeadingSlug, type HeadingPosition } from '@/util/findActiveHeading'
+import { createSourceHeadingHistory } from '@/util/sourceModeToc'
 import { addCommonStyle, setEditorWidth } from '@/util/theme'
 import { isDarkThemeId, resolveMermaidTheme } from 'common/theme'
 import { usePreferencesStore } from '@/store/preferences'
@@ -284,6 +291,15 @@ const mediaViewer = ref<InstanceType<typeof MediaViewer> | null>(null)
 const viewerOpen = ref(false)
 const rowInput = ref<InputNumberInstance | null>(null)
 
+// Measure before myRE reveals [label](destination). The limit only applies
+// while the address is visible, and never sets widths on other columns.
+function rememberLinkCellWidth(event: PointerEvent): void {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || currentFile.value?.readOnly) return
+  if (!(event.target instanceof Element)) return
+  const cell = event.target.closest('.mu-link')?.closest<HTMLElement>('.mu-table-cell-content')
+  if (cell) cell.style.setProperty('--link-cell-width', getComputedStyle(cell).width)
+}
+
 let printer: Printer | null = null
 let spellchecker: SpellChecker | null = null
 let switchLanguageCommand: SpellcheckerLanguageCommand | null = null
@@ -292,6 +308,8 @@ let scrollHandler: ((e: Event) => void) | null = null
 
 // Keep engine undo history per tab; the store uses a separate save-tracking history shape.
 const engineHistoryByTab = new Map<string, ISerializedHistory>()
+const sourceHeadings = createSourceHeadingHistory()
+let renderedPosition: object | undefined
 
 // Several source spellings can parse to the same blocks. Only attach the
 // exceptional ones to their actual undo position, never to a text hash or
@@ -536,7 +554,16 @@ watch([theme, mermaidLightTheme, mermaidDarkTheme, sourceCode], () => {
   const vegaTheme = dark ? 'dark' : 'latimes'
   const options = editor.value.options
   if (mermaidTheme === options.mermaidTheme && vegaTheme === options.vegaTheme) return
+  // Restoring the rendered selection can pull focus out of the outline.
+  const focused = document.activeElement
+  const container = editor.value.domNode
   editor.value.setOptions({ mermaidTheme, vegaTheme }, true)
+  if (
+    focused instanceof HTMLElement && focused !== document.body && focused.isConnected &&
+    !container.contains(focused) && container.contains(document.activeElement)
+  ) {
+    focused.focus({ preventScroll: true })
+  }
 })
 
 watch(sequenceTheme, (value, oldValue) => {
@@ -689,12 +716,6 @@ watch(orderListDelimiter, (value, oldValue) => {
   }
 })
 
-watch(hideLinkPopup, (value, oldValue) => {
-  if (value !== oldValue && editor.value) {
-    editor.value.setOptions({ hideLinkPopup: value })
-  }
-})
-
 watch(autoCheck, (value, oldValue) => {
   if (value !== oldValue && editor.value) {
     editor.value.setOptions({ autoCheck: value })
@@ -818,13 +839,6 @@ watch(
   },
   { flush: 'sync' }
 )
-
-// Engine links may have no usable href (#4356).
-const jumpClick = (linkInfo: { href?: string | null } | null) => {
-  if (!linkInfo) return
-  const { href } = linkInfo
-  editorStore.FORMAT_LINK_CLICK({ data: { href: href ?? null }, dirname: window.DIRNAME })
-}
 
 interface ImagePathSuggestion {
   type: 'directory' | 'file' | string
@@ -1611,6 +1625,9 @@ const handleFileChange = (payload: unknown) => {
 
     if (isSourceModeHandoff) {
       // Record source edits as one undo boundary; remap the caret even when content is unchanged.
+      const before = myRE.getHistoryPosition()
+      const original = recordEquivalent ? myRE.getTOC() : []
+      const survivors = editorStore.listToc
       loadingContent = true
       try {
         rebuildDocument(() => myRE.replaceContent(newMarkdown, preSourceModeSelection, { recordEquivalent }))
@@ -1621,7 +1638,9 @@ const handleFileChange = (payload: unknown) => {
         loadingContent = false
       }
       preSourceModeSelection = null
-      editorStore.UPDATE_TOC(editor.value.getTOC())
+      const toc = myRE.getTOC()
+      sourceHeadings.record(before, myRE.getHistoryPosition(), original, survivors, toc)
+      editorStore.UPDATE_TOC(toc)
       // Map the CodeMirror `{ line, ch }` cursor onto a block-key cursor so the
       // WYSIWYG caret lands where the source-mode cursor was (PG2).
       if (isIndexCursor(sourceIndexCursor)) editor.value.setCursorByOffset(sourceIndexCursor)
@@ -1681,6 +1700,7 @@ const handleFileChange = (payload: unknown) => {
 
   if (typeof newMarkdown === 'string') {
     renderedDocumentId = id ?? currentFile.value?.id ?? null
+    renderedPosition = editor.value.getHistoryPosition()
     const file = currentFile.value
     renderedMarkdown = reason === 'source-handoff' && file?.id === renderedDocumentId ? file.markdown : newMarkdown
     documentViewChanged()
@@ -1804,9 +1824,6 @@ onMounted(() => {
   MyRE.use(ParagraphFrontButton)
   MyRE.use(ParagraphFrontMenu, { getShortcut: shortcuts.front })
   MyRE.use(PreviewToolBar)
-  MyRE.use(LinkTools, {
-    jumpClick
-  })
   MyRE.use(FootnoteTool)
   MyRE.use(TableColumnToolbar)
   MyRE.use(TableDragBar)
@@ -1850,7 +1867,8 @@ onMounted(() => {
     disableHtml: !isHtmlEnabled.value,
     softNewlineAsSpace: softNewlineAsSpace.value,
     hideQuickInsertHint: hideQuickInsertHint.value,
-    hideLinkPopup: hideLinkPopup.value,
+    // The desktop shows the link destination below the document.
+    hideLinkPopup: true,
     autoCheck: autoCheck.value,
     sequenceTheme: toSequenceTheme(sequenceTheme.value),
     plantumlServer: preferencesStore.plantumlServer,
@@ -2016,12 +2034,15 @@ onMounted(() => {
     const { id } = currentFile.value
     if (!id) return
     const serialized = editor.value.getMarkdown()
-    const saved = importedMarkdown.get(editor.value.getHistoryPosition())
+    const position = editor.value.getHistoryPosition()
+    const saved = importedMarkdown.get(position)
     const restore = saved?.id === id && saved.policy === currentFile.value.trimTrailingNewline &&
       saved.serialized === serialized
     const markdown = restore ? saved.markdown : serialized
     const { wordCount, contentKey } = analyzeText(markdown)
     renderedDocumentId = id
+    const toc = sourceHeadings.restore(renderedPosition ?? position, position, editorStore.listToc, editor.value.getTOC())
+    renderedPosition = position
     editorStore.LISTEN_FOR_CONTENT_CHANGE({
       id,
       markdown,
@@ -2031,7 +2052,7 @@ onMounted(() => {
       // Synthetic, desktop-shaped history so the store's save/dirty tracking
       // keeps working (the engine history shape is incompatible).
       history: getSyntheticHistory(id, markdown).buildFromKey(contentKey),
-      toc: editor.value.getTOC()
+      toc
     })
     if (currentFile.value?.id === id) renderedMarkdown = currentFile.value.markdown
   })
@@ -2284,6 +2305,70 @@ onBeforeUnmount(() => {
 }
 
 @media screen {
+  /* Keep the native menu and drag target, but reveal it only in the gutter. */
+  body .mu-front-button-wrapper {
+    transition: none;
+  }
+  .mu-front-button-wrapper:has(.mu-front-read-only) {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .mu-front-button .mu-icon-wrapper i.paragraph {
+    display: none;
+  }
+  .mu-front-button:not(.mu-front-read-only) .mu-icon-wrapper {
+    height: 24px;
+    border-radius: 5px;
+  }
+  .mu-front-button:not(.mu-front-read-only):hover .mu-icon-wrapper {
+    opacity: 1;
+    background: color-mix(in srgb, var(--editorColor) 7%, transparent);
+    border: none;
+  }
+  .mu-front-button:not(.mu-front-read-only):hover .mu-icon-wrapper i.drag {
+    display: block;
+  }
+  .mu-front-button:not(.mu-front-read-only) .mu-icon-wrapper:hover {
+    background: color-mix(in srgb, var(--editorColor) 10%, transparent);
+  }
+  .mu-front-button:not(.mu-front-read-only) .mu-icon-wrapper:active {
+    cursor: grabbing;
+  }
+
+  /* The menu and drag handle share myRE's icon wrappers. Keep the hit
+     targets and theme colors while replacing the desktop bitmap glyphs. */
+  .mu-front-button .mu-icon-wrapper i.drag {
+    width: 16px;
+    height: 16px;
+    --paragraph-icon: url('../../assets/icons/paragraph-grip.svg');
+  }
+  .mu-front-menu .item.new {
+    --paragraph-icon: url('../../assets/icons/paragraph-add.svg');
+  }
+  .mu-front-button .mu-icon-wrapper i.drag,
+  .mu-front-menu .turn-into-item.paragraph i.icon,
+  .mu-front-menu .item.new i.icon,
+  .mu-quick-insert [data-label="paragraph"] i.icon {
+    background-color: currentColor;
+    mask: var(--paragraph-icon, url('../../assets/icons/paragraph.svg')) center / contain no-repeat;
+    forced-color-adjust: preserve-parent-color;
+
+    & > i[class^="icon-"] {
+      display: none;
+    }
+  }
+
+  /* myRE mounts both floating menus directly under body. */
+  .mu-format-picker,
+  .mu-quick-insert {
+    --mu-format-icon-color: var(--ui-secondary);
+    --mu-format-active-color: var(--ui-focus);
+  }
+  body:has(.editor-wrapper[data-document-theme="light"]) .mu-quick-insert {
+    --mu-format-icon-color: #606b70;
+    --mu-format-active-color: #126949;
+  }
+
   /* Screen typography only. Custom styles and exported documents keep their own layout. */
   .editor-wrapper[data-document-theme] .mu-container {
     --blockquote-border-color: color-mix(in srgb, var(--editorColor) 32%, transparent);
@@ -2306,6 +2391,27 @@ onBeforeUnmount(() => {
     text-decoration-color: color-mix(in srgb,currentColor 58%,transparent);
     text-underline-offset: .21em;
     text-decoration-thickness: 1px;
+  }
+  .editor-wrapper[data-document-theme] .mu-container :is(a.mu-inline-rule, .mu-link):is(:hover, :focus-visible),
+  .editor-wrapper[data-document-theme] .mu-container .mu-gray.mu-remove + .mu-link {
+    text-decoration-color: currentColor;
+  }
+  .editor-wrapper[data-document-theme] .mu-container [contenteditable="true"] :is(a.mu-inline-rule, .mu-link) {
+    cursor: text;
+  }
+  .editor-wrapper[data-document-theme] .mu-container [role="link"]:focus-visible {
+    outline: 2px solid var(--link-color);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+  .editor-wrapper[data-document-theme] .mu-container .mu-link-in-bracket.mu-remove {
+    color: color-mix(in srgb, var(--editor-color) 74%, var(--editorBgColor));
+    background: color-mix(in srgb, var(--link-color) 8%, transparent);
+    border-radius: 3px;
+    overflow-wrap: anywhere;
+  }
+  .editor-wrapper[data-document-theme] .mu-table-cell-content:has(.mu-link-in-bracket.mu-remove) {
+    max-inline-size: var(--link-cell-width, none);
   }
   .editor-wrapper[data-document-theme] .mu-container > h1 {
     font-size: 2em;

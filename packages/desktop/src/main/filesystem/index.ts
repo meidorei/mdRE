@@ -150,10 +150,10 @@ const RENAME_RACE_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 // is strictly worse: the last two land on the failing phase again.
 const RENAME_RETRY_DELAYS_MS = [50, 75, 50]
 
-const writeFileAtomicWithRetry = async(
+export const writeFileAtomicWithRetry = async(
   pathname: string,
   content: string | Buffer,
-  options: BufferEncoding | undefined
+  options?: BufferEncoding | writeFileAtomic.Options
 ): Promise<void> => {
   for (let attempt = 0; ; attempt++) {
     try {

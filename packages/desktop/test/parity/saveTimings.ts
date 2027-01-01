@@ -1,4 +1,4 @@
-// Only myreBench --save installs the probe. The outer clock includes Playwright
+// Only save diagnostics install the probe. The outer clock includes Playwright
 // key dispatch, waiting for a clean tab, and the response to the driver.
 import { strict as assert } from 'node:assert'
 import type { Page } from 'playwright'
@@ -9,8 +9,15 @@ const observeSaving = (page: Page) => page.evaluateHandle(() => {
   if (!tab) throw new Error('Expected a dirty active tab')
   const ipc = window.electron.ipcRenderer
   const invoke = ipc.invoke
+  type Editor = { $onAction(listener: (event: { name: string }) => void): () => void }
+  const root = document.getElementById('app') as unknown as {
+    __vue_app__: { config: { globalProperties: { $pinia: { _s: Map<string, Editor> } } } }
+  }
+  const editor = root.__vue_app__.config.globalProperties.$pinia._s.get('editor')
+  if (!editor) throw new Error('Missing editor store')
   type Checkpoint = { start: number; end?: number; content?: string }
   const checkpoints: Checkpoint[] = []
+  const actions: number[] = []
   const requests: number[] = []
   const receipts: number[] = []
   const frames: number[] = []
@@ -30,6 +37,11 @@ const observeSaving = (page: Page) => page.evaluateHandle(() => {
   window.addEventListener('keydown', event => {
     if (event.key === 'Control' && event.isTrusted) control ??= performance.now()
   }, { capture: true, signal })
+  // Pinia notifies subscribers before the action runs. This separates key
+  // delivery from work done by FILE_SAVE before it sends a checkpoint.
+  const offAction = editor.$onAction(({ name }) => {
+    if (name === 'FILE_SAVE' && control !== undefined) actions.push(performance.now())
+  })
   const [frame] = [() => {
     if (control !== undefined) frames.push(performance.now())
     if (!signal.aborted) requestAnimationFrame(frame)
@@ -75,7 +87,7 @@ const observeSaving = (page: Page) => page.evaluateHandle(() => {
         throw new Error('The checkpoint does not contain the expected active document')
       }
       return {
-        control, requests, receipts, clean, polls, frames, timers, focused, visible,
+        control, actions, requests, receipts, clean, polls, frames, timers, focused, visible,
         checkpoint: checkpoint && {
           start: checkpoint.start, end: checkpoint.end, activeContent: checkpoint.content !== undefined
         },
@@ -84,6 +96,7 @@ const observeSaving = (page: Page) => page.evaluateHandle(() => {
     },
     dispose() {
       ipc.invoke = invoke
+      offAction()
       off()
       controller.abort()
       clearInterval(timer)
@@ -102,11 +115,13 @@ export const measureSave = async(page: Page, expected: string, trace: boolean) =
     const saveMs = performance.now() - start
     if (!probe) return { saveMs }
     const record = await probe.evaluate((p, text) => p.finish(text), expected)
-    const { control, checkpoint, requests, receipts, clean, polls, frames, timers, focused, visible, matches } = record
+    const { control, actions, checkpoint, requests, receipts, clean, polls, frames, timers, focused, visible, matches } = record
     assert(matches && requests.length === 1 && receipts.length === 1, 'Expected one matching save receipt')
     const detected = polls.at(-1)
     assert(control !== undefined && checkpoint?.end !== undefined && clean !== undefined && detected !== undefined,
       'Incomplete save timeline')
+    assert(actions.length === 1 && control <= actions[0] && actions[0] <= checkpoint.start,
+      'Expected one save action between Control and the checkpoint')
     const gap = (ticks: number[]) => {
       const points = [control, ...ticks.filter(t => t < detected), detected]
       return Math.max(...points.slice(1).map((t, i) => t - points[i]))
@@ -114,6 +129,8 @@ export const measureSave = async(page: Page, expected: string, trace: boolean) =
     const saving = {
       controlAt: control,
       activeContent: checkpoint.activeContent,
+      toActionMs: actions[0] - control,
+      actionToCheckpointMs: checkpoint.start - actions[0],
       toCheckpointMs: checkpoint.start - control,
       checkpointMs: checkpoint.end - checkpoint.start,
       toSaveMs: requests[0] - checkpoint.end,

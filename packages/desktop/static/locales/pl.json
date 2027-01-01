@@ -2,7 +2,7 @@
   "updates": {
     "check": "Sprawdź aktualizacje",
     "whatsNew": "Co nowego",
-    "highlights": "Po pobraniu i sprawdzeniu aktualizacji mdRE zapyta, czy uruchomić aplikację ponownie i zainstalować aktualizację teraz, czy odłożyć ją na później. Zwykłe zamknięcie aplikacji nie rozpoczyna instalacji.\n\nPrzed zastąpieniem zmienionych plików pomocy mdRE tworzy ich kopię zapasową. Jeśli aktualizacja się nie powiedzie, sprawdź plik updates.log w folderze danych aplikacji.",
+    "highlights": "Wpisz / w akapicie, aby wyszukać polecenia wstawiania. Najedź kursorem na łącze, aby zobaczyć, do którego nagłówka, dokumentu lub serwisu prowadzi.\n\nZamiana wszystkich wystąpień w długich dokumentach oraz cofanie i ponawianie po wklejeniu wielu akapitów działają szybciej. Skrócono też opóźnienia przy pierwszym wklejaniu do listy i cofaniu przeniesienia akapitu.\n\nW trybie źródłowym wiersz wybrany w konspekcie pozostaje widoczny, nawet gdy zmienisz rozmiar okna podczas przewijania.",
     "automatic": "Automatycznie sprawdzaj i pobieraj aktualizacje",
     "notify": "Automatycznie sprawdzaj aktualizacje na GitHubie",
     "checking": "Sprawdzanie wydań…",
@@ -986,6 +986,14 @@
     "unexpectedError": "Nieoczekiwany błąd sprawdzania pisowni"
   },
   "editor": {
+    "linkHint": {
+      "anchor": "Tutaj",
+      "document": "Dokument",
+      "web": "Strona WWW",
+      "file": "Plik",
+      "email": "E-mail",
+      "phone": "Telefon"
+    },
     "imageDrop": {
       "saveTitle": "Zapisz dokument, aby użyć względnego folderu obrazów",
       "saveMessage": "Zapisanie dokumentu spowoduje umieszczenie obrazu w skonfigurowanym folderze względnym. Anulowanie spowoduje umieszczenie obrazu w globalnym folderze obrazów.",

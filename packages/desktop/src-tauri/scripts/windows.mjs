@@ -39,13 +39,26 @@ const env = {
 const run = (exe, argv, cwd = native, capture = false) => execFileSync(exe, argv, {
   cwd, env, windowsHide: true, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: capture ? 'pipe' : 'inherit'
 })
+const buildUI = config => run(process.execPath, [
+  'node_modules/vite/bin/vite.js', 'build', '--config', config
+], desktop)
 const hash = data => createHash('sha256').update(data).digest('hex')
 const pathHash = path => hash(readFileSync(path))
 const ensure = (condition, message) => {
   if (!condition) throw new Error(message)
 }
 ensure(process.platform === 'win32', 'Run this build on Windows')
-ensure(!env.TAURI_CONFIG, 'Unset TAURI_CONFIG before building a release')
+ensure(!env.TAURI_CONFIG, 'Unset TAURI_CONFIG before building')
+ensure(existsSync(cargo) && existsSync(temp), 'Set MDRE_TAURI_TOOLS to a prepared toolchain')
+// Keep the test driver and its host-only hooks out of every staging path.
+if (args.length === 1 && args[0] === '--parity-tests') {
+  if (!existsSync(join(desktop, 'dist/tauri-ui/windows-defaults.json'))) buildUI('tauri.vite.config.ts')
+  buildUI('test/parity/driver.vite.config.ts')
+  env.TAURI_CONFIG = JSON.stringify({ build: { frontendDist: '../dist/tauri-tests' } })
+  run(cargo, ['build', '--locked', '--offline', '--features', 'parity-tests'])
+  console.log(join(target, 'debug/mdre.exe'))
+  process.exit(0)
+}
 ensure(args.every(arg => ['--no-installer', '--stage-only', '--no-zip', '--no-ui', '--signed'].includes(arg)), 'Unknown build option')
 const signing = args.includes('--signed')
 ensure(!signing || args.length === 1, 'Signing requires a full rebuild')
@@ -57,7 +70,6 @@ const revision = () => {
 }
 const commit = signing && revision()
 const key = signing && releaseKey()
-ensure(existsSync(cargo) && existsSync(temp), 'Set MDRE_TAURI_TOOLS to a prepared toolchain')
 const dictionaries = resolve(process.env.MDRE_DICTIONARIES || join(tools, 'downloads/hunspell/dictionaries'))
 const source = extract(join(dictionaries, 'sources.json'))
 const languages = extract(join(native, 'dictionaries.json'))
@@ -68,11 +80,7 @@ for (const stem of Object.values(languages)) {
 const rg = resolve(process.env.MDRE_RIPGREP_WIN_X64_DIR || join(root, 'node_modules/@vscode/ripgrep-win32-x64'))
 ensure(extract(join(rg, 'package.json')).name === '@vscode/ripgrep-win32-' + arch, 'Wrong ripgrep architecture')
 if (!args.includes('--stage-only')) {
-  if (!args.includes('--no-ui')) {
-    run(process.execPath, [
-      'node_modules/vite/bin/vite.js', 'build', '--config', 'tauri.vite.config.ts'
-    ], desktop)
-  }
+  if (!args.includes('--no-ui')) buildUI('tauri.vite.config.ts')
   run(cargo, ['build', '--release', '--locked', '--offline'])
 }
 const packages = JSON.parse(run(cargo, [

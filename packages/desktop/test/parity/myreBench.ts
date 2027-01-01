@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import type { Page } from 'playwright'
 import type { MyRE } from '@myre/core'
+import { benchmarkDirectory } from './benchPaths'
 import { openBenchmarkFile, settle, showBenchmarkTabs, state } from './editor'
 import { measureSave } from './saveTimings'
 import { emulatedRatio, markWindowsProfile, startPortable } from './webview'
@@ -517,7 +518,7 @@ const main = async() => {
   for (let round = 0; round < rounds; round++) {
     const order: Edition[] = round % 2 ? ['after', 'before'] : ['before', 'after']
     for (const edition of order) {
-      const directory = join(root, edition + '-' + round)
+      const directory = benchmarkDirectory(root, edition === 'after', round, rounds)
       const profile = join(directory, 'profile')
       mkdirSync(profile, { recursive: true })
       markWindowsProfile(profile)

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { ElectronApplication } from 'playwright'
+import type { ElectronApplication, Page } from 'playwright'
 import type CodeMirror from 'codemirror'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -118,7 +118,7 @@ test('source scrolling is checkpointed and restored from the visible outer conta
     .toBe(480)
 })
 
-test('wrapped source keeps its reading line after outline navigation, reflow and restart', async() => {
+const navigateWrappedSource = async() => {
   // Most preceding lines are initially offscreen. CodeMirror underestimates
   // how often these full-width characters wrap in a narrow editor.
   const paragraphs = Array.from({ length: 1200 }, (_, i) => `${i} ${'中'.repeat(120)}`)
@@ -130,13 +130,23 @@ test('wrapped source keeps its reading line after outline navigation, reflow and
   const heading = page.locator('.side-bar-toc').getByText('Middle destination', { exact: true })
   if (!await heading.isVisible()) await clickMenuById(app, 'tocMenuItem')
   await heading.click()
-  const expectAligned = async(view: typeof page) => {
-    await expect.poll(() => view.locator('.source-code').evaluate(outer => {
-      const line = Array.from(outer.querySelectorAll('.CodeMirror-line'))
-        .find(node => node.textContent?.includes('Middle destination'))
-      return line && Math.abs(line.getBoundingClientRect().top - outer.getBoundingClientRect().top - 50) < 2
-    })).toBe(true)
-  }
+  return { app, page }
+}
+
+const expectAligned = async(view: Page) => {
+  // CodeMirror can have a hidden measurement copy while the actual line
+  // is still offscreen. Check the displayed code and its 50px top inset.
+  const line = view.locator('.source-code .CodeMirror-code .CodeMirror-line').filter({ hasText: 'Middle destination' })
+  await expect(line).toBeInViewport()
+  await expect.poll(() => line.evaluate(node => {
+    const outer = node.closest('.source-code')
+    if (!outer) throw new Error('Missing source scroll container')
+    return Math.abs(node.getBoundingClientRect().top - outer.getBoundingClientRect().top - 50)
+  })).toBeLessThan(2)
+}
+
+test('wrapped source keeps its reading line after outline navigation, reflow and restart', async() => {
+  const { app, page } = await navigateWrappedSource()
   await expectAligned(page)
   await sizeEditor(app, page, 760, 800)
   await expectAligned(page)
@@ -144,8 +154,17 @@ test('wrapped source keeps its reading line after outline navigation, reflow and
     .toBe(1200)
   const restored = await restart(app)
   await expectAligned(restored.page)
-  await expect(restored.page.locator('.source-code .CodeMirror-line').filter({ hasText: 'Middle destination' }))
-    .toBeInViewport()
+})
+
+test('resizing during a source outline jump keeps the destination through restart', async() => {
+  const { app, page } = await navigateWrappedSource()
+  await page.waitForFunction(() => (document.querySelector('.source-code')?.scrollTop ?? 0) > 1)
+  await sizeEditor(app, page, 760, 800)
+  await expectAligned(page)
+  await expect.poll(() => readState().session.windows[0].documents[0].view?.sourceScrollAnchor?.line)
+    .toBe(1200)
+  const restored = await restart(app)
+  await expectAligned(restored.page)
 })
 
 test('an explicit TOC position preference moves the live outline and survives restart', async() => {
@@ -201,26 +220,35 @@ test('a fast resize before maximizing retains normal bounds across restart', asy
   test.skip(process.platform === 'linux' && process.env.CI === 'true',
     'The CI Xvfb session has no window manager for native maximization.')
   const { app, page } = await launch('Geometry state')
+  const size = { width: 875, height: 700 }
+  let normalBounds = size
   if (windowsSession(app)) {
-    await windowMetrics(app, { x: 20, y: 20, width: 875, height: 700 })
+    await windowMetrics(app, { x: 20, y: 20, ...size })
     await page.evaluate(() => window.electron.windowControl.maximize())
-  } else await app.evaluate(({ BrowserWindow }) => {
-    const native = BrowserWindow.getAllWindows()[0]
-    const normalBounds = native.getNormalBounds.bind(native)
-    native.getNormalBounds = () => native.isMaximized()
-      ? { x: 0, y: 0, width: 1200, height: 800 }
-      : normalBounds()
-    native.setSize(875, 700)
-    native.emit('resized')
-    native.maximize()
-    native.emit('maximize')
-  })
-  await expect.poll(() => readState().session.windows[0].geometry).toMatchObject({
-    normalBounds: { width: 875, height: 700 }, maximized: true
-  })
+  } else {
+    const resized = await app.evaluate(({ BrowserWindow }, size) => {
+      const native = BrowserWindow.getAllWindows()[0]
+      const normal = native.getNormalBounds.bind(native)
+      native.getNormalBounds = () => native.isMaximized()
+        ? { x: 0, y: 0, width: 1200, height: 800 }
+        : normal()
+      native.setSize(size.width, size.height)
+      const frame = { bounds: normal(), content: native.getContentSize() }
+      native.emit('resized')
+      native.maximize()
+      native.emit('maximize')
+      return frame
+    }, size)
+    // At fractional DPI the Windows frame can be a DIP larger than the
+    // content. Keep the immediate resize/maximize in one main-process turn.
+    if (process.platform === 'win32') {
+      expect(resized.content).toEqual([size.width, size.height])
+      normalBounds = resized.bounds
+    }
+  }
+  await expect.poll(() => readState().session.windows[0].geometry).toMatchObject({ normalBounds, maximized: true })
   const restored = await restart(app)
   await restored.page.evaluate(() => window.electron.windowControl.unmaximize())
-  await expect.poll(() => readState().session.windows[0].geometry).toMatchObject({
-    normalBounds: { width: 875, height: 700 }, maximized: false
-  })
+  await expect.poll(() => readState().session.windows[0].geometry).toMatchObject({ normalBounds, maximized: false })
+  await expect.poll(async() => (await windowMetrics(restored.app)).bounds).toMatchObject(normalBounds)
 })

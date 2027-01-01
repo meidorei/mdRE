@@ -1,6 +1,76 @@
 import type CodeMirror from 'codemirror'
 
 type ISourceEditor = Pick<CodeMirror.Editor, 'setCursor' | 'heightAtLine'>
+type HeadingEditor = Pick<CodeMirror.Editor, 'getLineHandle' | 'getLine'>
+
+// A whole-line deletion keeps the CodeMirror line objects of the surviving
+// headings, even when their text and all of their children are identical.
+// Only project intact headings. Leave new/edited headings to the myRE parser.
+export function trackSourceHeadings<T>(cm: HeadingEditor, headings: T[], readLines: (limit: number) => number[]) {
+  const lines = readLines(headings.length + 1)
+  if (!lines.length || lines.length !== headings.length) return
+  const title = (line: number): string => {
+    const text = cm.getLine(line)
+    return /^ {0,3}#/.test(text) ? text : text + '\n' + cm.getLine(line + 1)
+  }
+  const titles = lines.map(title)
+  const indices = new WeakMap(lines.map((line, i) => [cm.getLineHandle(line), i]))
+  return (): T[] | undefined => {
+    const next = readLines(headings.length + 1)
+    if (next.length > headings.length) return
+    const result: T[] = []
+    for (const [i, line] of next.entries()) {
+      // Undo recreates deleted lines. A restored outline can be paired by
+      // order only after checking every heading against the original.
+      const index = next.length === headings.length ? i : indices.get(cm.getLineHandle(line))
+      if (index === undefined || title(line) !== titles[index]) return
+      result.push(headings[index])
+    }
+    if (next.length === headings.length) {
+      next.forEach((line, i) => indices.set(cm.getLineHandle(line), i))
+    }
+    return result
+  }
+}
+
+interface Heading {
+  slug?: string
+  lvl: number | null
+  githubSlug?: string
+}
+
+// A source handoff is one myRE history step. Its undo and redo rebuild every
+// block, so remember which heading indices survived that particular step.
+// Store neither document text nor fold choices: users can still toggle folds.
+export function createSourceHeadingHistory() {
+  const steps = new WeakMap<object, WeakMap<object, number[]>>()
+  const link = (from: object, to: object, indices: number[]): void => {
+    const destinations = steps.get(from) ?? new WeakMap<object, number[]>()
+    destinations.set(to, indices)
+    steps.set(from, destinations)
+  }
+  return {
+    record(from: object, to: object, original: Heading[], survivors: Heading[], parsed: Heading[]): void {
+      if (from === to || !survivors.length || survivors.length >= original.length) return
+      if (survivors.length !== parsed.length || survivors.some((item, i) =>
+        item.lvl !== parsed[i].lvl || item.githubSlug !== parsed[i].githubSlug)) return
+      const indices = new Map(original.map((item, i) => [item.slug, i]))
+      const forward = survivors.map(item => indices.get(item.slug) ?? -1)
+      if (forward.includes(-1)) return
+      const backward = original.map(() => -1)
+      forward.forEach((index, i) => { backward[index] = i })
+      link(from, to, forward)
+      link(to, from, backward)
+    },
+    restore<T extends Heading>(
+      from: object, to: object, previous: Heading[], current: T[]
+    ): (T & { previousSlug?: string })[] {
+      const indices = steps.get(from)?.get(to)
+      if (indices?.length !== current.length) return current
+      return current.map((item, i) => ({ ...item, previousSlug: previous[indices[i]]?.slug }))
+    }
+  }
+}
 
 /**
  * Scroll the Source Code editor so `line` sits at the TOP of the viewport,

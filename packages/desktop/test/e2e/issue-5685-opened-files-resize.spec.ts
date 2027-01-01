@@ -142,12 +142,32 @@ test.describe('#5685 sidebar opened files resize', () => {
     await dragHandleBy(page, 1000)
     const tall = await listHeight(page)
 
-    await setWindowHeight(app, 420)
+    // Leave room for the four-row minimum plus one full row to drag away.
+    await setWindowHeight(app, 480)
     await expect.poll(() => listHeight(page)).toBeLessThan(tall)
     const small = await listHeight(page)
+    expect(small).toBeGreaterThanOrEqual(140)
     await dragHandleBy(page, -28)
-    await expect.poll(() => listHeight(page)).toBe(Math.max(112, small - 28))
+    await expect.poll(() => listHeight(page)).toBe(small - 28)
     const chosen = await listHeight(page)
+
+    await setWindowHeight(app, originalHeight)
+    await expect.poll(() => listHeight(page)).toBe(chosen)
+  })
+
+  test('dragging to the minimum in a constrained window still reserves the project tree', async() => {
+    const originalHeight = await windowHeight(app)
+    await addTabs(app, page, 16)
+    await dragHandleBy(page, 1000)
+    const tall = await listHeight(page)
+
+    await setWindowHeight(app, 420)
+    await expect.poll(() => listHeight(page)).toBeLessThan(tall)
+    const available = await listHeight(page)
+    await dragHandleBy(page, -28)
+    const chosen = Math.max(112, available - 28)
+    await expect.poll(() => listHeight(page)).toBe(Math.min(available, chosen))
+    expect(await projectTreeHeight(page)).toBeGreaterThanOrEqual(150)
 
     await setWindowHeight(app, originalHeight)
     await expect.poll(() => listHeight(page)).toBe(chosen)

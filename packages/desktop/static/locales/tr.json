@@ -2,7 +2,7 @@
   "updates": {
     "check": "Güncellemeleri denetle",
     "whatsNew": "Yenilikler",
-    "highlights": "Güncelleme indirilip doğrulandıktan sonra mdRE, yüklemek için şimdi yeniden başlatmak mı yoksa daha sonra yüklemek mi istediğinizi sorar. Uygulamadan normal şekilde çıktığınızda güncelleme yüklenmez.\n\nmdRE, düzenlediğiniz yerleşik yardım belgelerini değiştirmeden önce yedekler. Güncelleme başarısız olursa uygulama verileri klasöründeki updates.log dosyasını kontrol edin.",
+    "highlights": "Ekleme komutlarını aramak için paragrafta / yazın. Bir bağlantının hangi başlığa, belgeye veya web sitesine yönlendirdiğini görmek için fareyi üzerine getirin.\n\nUzun belgelerde tüm eşleşmeleri değiştirmek ve çok sayıda paragraf yapıştırdıktan sonra işlemi geri alıp yinelemek artık daha hızlı. Listeye ilk kez yapıştırırken ve bir paragrafın taşınmasını geri alırken yaşanan gecikmeler azaldı.\n\nKaynak modunda, belge anahattından bir satıra giderken pencereyi yeniden boyutlandırsanız bile hedef satır görünür kalır.",
     "automatic": "Güncellemeleri otomatik olarak denetle ve indir",
     "notify": "GitHub güncellemelerini otomatik denetle",
     "checking": "GitHub denetleniyor…",
@@ -986,6 +986,14 @@
     "unexpectedError": "Beklenmeyen yazım denetleyici hatası"
   },
   "editor": {
+    "linkHint": {
+      "anchor": "Bu belge",
+      "document": "Belge",
+      "web": "Web sitesi",
+      "file": "Dosya",
+      "email": "E-posta",
+      "phone": "Telefon"
+    },
     "imageDrop": {
       "saveTitle": "Göreli resim klasörünü kullanmak için belgeyi kaydedin",
       "saveMessage": "Belgeyi kaydettiğinizde resim, yapılandırılan göreli klasöre kaydedilir. İptal ederseniz resim, genel resim klasörüne kaydedilir.",

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowRef, watch } from 'vue'
-import { remapTocFolds, updateTocRows } from '@/components/sideBar/tocRows'
+import { remapTocFolds, tocBranchKeys, updateTocRows } from '@/components/sideBar/tocRows'
 import { deriveKeyedToc } from '@/util/tocKeys'
 
 const outline = (label: string, html: string) => deriveKeyedToc([
@@ -22,6 +22,54 @@ describe('outline folds', () => {
     expect(result).toEqual(['c', 'sub', 'c-2'])
     expect(remapTocFolds(['c', 'sub', 'c-2'], renamed, original)).toEqual(keys)
     expect(keys).toEqual(['b', 'sub', 'c'])
+  })
+
+  const section = (slug: string, child: string, label = 'Chapter', childSlug = child) => ({
+    slug, label, githubSlug: label.toLowerCase(), children: [{ slug: childSlug, label: child }]
+  })
+
+  it.each(['章节', 'Chapter'])('keeps only the surviving fold after deleting the first "%s" section', label => {
+    const survivor = section('second', 'B', label)
+    const before = updateTocRows([], deriveKeyedToc([section('first', 'A', label), survivor]))
+    const after = updateTocRows(before, deriveKeyedToc([survivor]))
+    const [first, second] = before.map(row => row.key)
+    const previous = tocBranchKeys(before)
+    const current = tocBranchKeys(after)
+
+    expect(remapTocFolds([first], previous, current)).toEqual([])
+    expect(remapTocFolds([second], previous, current)).toEqual([first])
+    expect(remapTocFolds([first, second], previous, current)).toEqual([first])
+  })
+
+  it('tracks intact children across a heading merge, a source rebuild and their inverses', () => {
+    const before = updateTocRows([], deriveKeyedToc([section('first', 'A'), section('second', 'B')]))
+    const [first, second] = before.map(row => row.key)
+    const previous = tocBranchKeys(before)
+    for (const remaining of [section('first', 'B'), section('new', 'B', 'Chapter', 'new-child')]) {
+      const after = updateTocRows(before, deriveKeyedToc([remaining]))
+      const current = tocBranchKeys(after)
+      expect(remapTocFolds([first], previous, current, { before, after })).toEqual([])
+      expect(remapTocFolds([second], previous, current, { before, after })).toEqual([first])
+      expect(remapTocFolds([first], current, previous, { before: after, after: before })).toEqual([second])
+    }
+  })
+
+  it('uses intact child blocks even when identical sections share a parent', () => {
+    const book = (...children: ReturnType<typeof section>[]) =>
+      deriveKeyedToc([{ slug: 'root', label: 'Book', githubSlug: 'book', children }])
+    const before = updateTocRows([], book(section('first', 'Sub', 'Chapter', 'a'), section('second', 'Sub', 'Chapter', 'b')))
+    const after = updateTocRows(before, book(section('first', 'Sub', 'Chapter', 'b')))
+    const [first, second] = before[0].children.map(row => row.key)
+    const parent = before[0].key
+    const previous = tocBranchKeys(before)
+    const current = tocBranchKeys(after)
+    expect(remapTocFolds([first], previous, current, { before, after })).toEqual([])
+    expect(remapTocFolds([parent, second], previous, current, { before, after })).toEqual([parent, first])
+    expect(remapTocFolds([first], current, previous, { before: after, after: before })).toEqual([second])
+  })
+
+  it('drops obsolete folds when the last branch is removed', () => {
+    expect(remapTocFolds(['b', 'c'], original, new Map())).toEqual([])
   })
 
   it('leaves unrelated folds and a replacement set of live blocks alone', () => {

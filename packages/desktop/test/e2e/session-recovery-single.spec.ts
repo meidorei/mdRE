@@ -19,7 +19,7 @@ import {
   sendIpcToRenderer,
   enterSourceMode
 } from './helpers'
-import { windowMetrics } from '../parity/geometry'
+import { measureWindowsFrame, windowMetrics } from '../parity/geometry'
 import { fitWindowGeometry } from '../../src/main/applicationState/windowGeometry'
 
 const stop = async(app: ElectronApplication): Promise<void> => {
@@ -808,12 +808,15 @@ for (const titleBarStyle of ['custom', 'native'] as const) {
         x: area.x + 20, y: area.y + 24,
         width: Math.min(970, area.width - 40), height: Math.min(628, area.height - 48)
       }
-      const moved = await windowMetrics(first.app, bounds)
+      // Resize the actual Windows frame on both hosts. Electron's custom
+      // title bar excludes part of the frame and can round at fractional DPI.
+      const moved = await measureWindowsFrame(first.app, bounds)
       expect(moved.bounds).toEqual(bounds)
-      await expect.poll(() => geometry().normalBounds).toEqual(bounds)
+      const normalBounds = (await windowMetrics(first.app)).bounds
+      await expect.poll(() => geometry().normalBounds).toEqual(normalBounds)
       await first.page.evaluate(() => window.electron.windowControl.maximize())
       await expect.poll(() => geometry().maximized).toBe(true)
-      expect(geometry().normalBounds).toEqual(bounds)
+      expect(geometry().normalBounds).toEqual(normalBounds)
       await stop(first.app)
       running = null
       const next = await launchElectron([], { userDataDir: directory, suppressErrorDialog: true })
@@ -823,8 +826,9 @@ for (const titleBarStyle of ['custom', 'native'] as const) {
       expect((await windowMetrics(next.app)).maximized).toBe(true)
       await next.page.evaluate(() => window.electron.windowControl.unmaximize())
       await expect.poll(() => geometry().maximized).toBe(false)
-      expect((await windowMetrics(next.app)).bounds).toEqual(bounds)
-      expect(geometry().normalBounds).toEqual(bounds)
+      expect((await windowMetrics(next.app)).bounds).toEqual(normalBounds)
+      expect(geometry().normalBounds).toEqual(normalBounds)
+      expect((await measureWindowsFrame(next.app)).bounds).toEqual(bounds)
       expect(readFileSync(pathname, 'utf8')).toBe('# Saved geometry\n')
       await expectNoRendererErrors(next.app)
     } finally {

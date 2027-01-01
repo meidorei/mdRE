@@ -1,5 +1,49 @@
 import { describe, expect, it, vi } from 'vitest'
-import { findMarkdownHeadingLine, getMarkdownHeadingLines, scrollSourceEditorToLine } from '@/util/sourceModeToc'
+import {
+  createSourceHeadingHistory, findMarkdownHeadingLine, getMarkdownHeadingLines,
+  scrollSourceEditorToLine, trackSourceHeadings
+} from '@/util/sourceModeToc'
+
+describe('source outline identity', () => {
+  const section = () => ['Chapter', '===', '', '## Details', ''].map(text => ({ text, on: vi.fn(), off: vi.fn() }))
+  const headings = ['first', 'a', 'second', 'b']
+
+  it.each([0, 1])('distinguishes identical Markdown after removing section %i', removed => {
+    const lines = [...section(), ...section()]
+    const markdown = () => lines.map(line => line.text).join('\n')
+    const cm = { getLine: (i: number) => lines[i].text, getLineHandle: (i: number) => lines[i] }
+    const readLines = (limit: number) => getMarkdownHeadingLines(markdown(), limit)
+    const track = trackSourceHeadings(cm, headings, readLines)
+    lines.splice(removed * 5, 5)
+    expect(track?.()).toEqual(removed ? ['first', 'a'] : ['second', 'b'])
+    lines.splice(removed * 5, 0, ...section())
+    expect(track?.()).toEqual(headings)
+    lines.splice((1 - removed) * 5, 5)
+    expect(track?.()).toEqual(removed ? ['second', 'b'] : ['first', 'a'])
+    lines[1].text = '---'
+    expect(track?.()).toBeUndefined()
+    expect(trackSourceHeadings(cm, headings, readLines)).toBeUndefined()
+  })
+
+  it('keeps the surviving indices only on the recorded undo and redo path', () => {
+    const history = createSourceHeadingHistory()
+    const before = {}
+    const after = {}
+    const original = headings.map((slug, i) => ({ slug, lvl: i % 2 + 1 }))
+    const survivors = original.slice(2)
+    const parsed = survivors.map(item => ({ ...item, slug: 'new-' + item.slug }))
+    const restored = original.map(item => ({ ...item, slug: 'undo-' + item.slug }))
+    history.record(before, after, original, survivors, parsed)
+    expect(history.restore(after, before, parsed, restored)).toEqual([
+      ...restored.slice(0, 2),
+      { ...restored[2], previousSlug: 'new-second' }, { ...restored[3], previousSlug: 'new-b' }
+    ])
+    expect(history.restore(before, after, restored, parsed)).toEqual([
+      { ...parsed[0], previousSlug: 'undo-second' }, { ...parsed[1], previousSlug: 'undo-b' }
+    ])
+    expect(history.restore(before, {}, original, parsed)).toBe(parsed)
+  })
+})
 
 // marktext #3580: in Source Code mode, clicking a TOC entry must scroll the
 // CodeMirror editor to the heading's line. This resolves a TOC index to a line.

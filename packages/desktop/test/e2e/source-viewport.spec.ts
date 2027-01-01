@@ -66,6 +66,8 @@ const viewport = (page: Page) => page.locator('.source-code').evaluate((outer) =
   return {
     lines: cm.lineCount(),
     rendered: to - from,
+    workTime: cm.getOption('workTime'),
+    workDelay: cm.getOption('workDelay'),
     caret: cm.getCursor().line,
     center: cm.lineAtHeight(bounds.top + bounds.height / 2, 'window'),
     top,
@@ -169,6 +171,13 @@ test('outline navigation and wrapping stay aligned across resizes and long/short
     await sizeEditor(app, page, 1600, 800)
     await expect.poll(height).toBeCloseTo(wide, 0)
     await expectAligned()
+    for (const codeFontSize of [20, 14]) {
+      await page.evaluate(size => {
+        window.electron.ipcRenderer.send('mt::set-user-preference', { codeFontSize: size })
+      }, codeFontSize)
+      await expect(page.locator('.source-code .CodeMirror')).toHaveCSS('font-size', `${codeFontSize}px`)
+      await expectAligned()
+    }
     const savedTop = (await viewport(page)).top
 
     const shortPath = join(dirname(filePath), 'short.md')
@@ -230,6 +239,43 @@ for (const origin of ['editor', 'container'] as const) {
   })
 }
 
+test('a distant source caret gets the correct fence context and detached editors stop highlighting', async() => {
+  const body = Array.from({ length: 4096 }, () => 'Example line')
+  const text = ['~~~', ...body, '# Inside fence', '~~~', '', '# Outside fence', ''].join('\n')
+  const { app, page } = await launchWithMarkdown(text, { preferences: { autoSave: false } })
+  try {
+    await enterSourceMode(page, app)
+    await line(page, 'Example line').first().click()
+    await page.keyboard.press(end)
+    await expect(line(page, 'Outside fence')).toBeInViewport()
+    await expect(line(page, 'Outside fence').locator('.cm-header').first()).toBeVisible()
+    await expect(line(page, 'Inside fence')).toBeInViewport()
+    await expect(line(page, 'Inside fence').locator('.cm-header')).toHaveCount(0)
+    expect(await viewport(page)).toMatchObject({ workTime: 6, workDelay: 10 })
+    const outgoing = await page.locator('.source-code .CodeMirror').evaluateHandle(wrapper =>
+      (wrapper as HTMLElement & { CodeMirror: CodeMirror.Editor }).CodeMirror
+    )
+    try {
+      await exitSourceMode(page, app)
+      expect(await outgoing.evaluate(cm => ({
+        connected: cm.getWrapperElement().isConnected,
+        viewport: cm.getViewport(),
+        cursor: cm.getCursor().line,
+        markdown: cm.getValue()
+      }))).toEqual({
+        connected: false,
+        viewport: { from: 0, to: 0 },
+        cursor: text.split('\n').length - 1,
+        markdown: text
+      })
+    } finally {
+      await outgoing.dispose()
+    }
+  } finally {
+    await app.close()
+  }
+})
+
 test('restoring extra trailing newlines keeps the source caret at the mode handoff', async() => {
   const { app, page } = await launchWithMarkdown(markdown, {
     preferences: { autoSave: false, trimTrailingNewline: 1 }
@@ -288,6 +334,8 @@ test('pasting into a short source shows the new caret, undoes to the short view 
   const { app, page, filePath } = await launchWithMarkdown(seed + '\n', { preferences: { autoSave: false } })
   try {
     await enterSourceMode(page, app)
+    const { workTime, workDelay } = await viewport(page)
+    expect(workTime).toBeGreaterThan(6)
     const paste = async(marker: string) => {
       await line(page, seed).click()
       await page.keyboard.press('End')
@@ -299,14 +347,14 @@ test('pasting into a short source shows the new caret, undoes to the short view 
     const first = await paste('First paste end')
     // No navigation key or programmatic scroll should be needed after paste.
     await expect(line(page, 'First paste end')).toBeInViewport()
-    await expect.poll(() => viewport(page)).toMatchObject({ lines: 2050, caret: 2048, synced: true })
+    await expect.poll(() => viewport(page)).toMatchObject({ lines: 2050, caret: 2048, synced: true, workTime: 6, workDelay: 10 })
     const { top, range } = await viewport(page)
     expect(range).toBeGreaterThan(20000)
     expect(top).toBeGreaterThan(range * 0.95)
     expect(await getMarkdownContent(page, app)).toBe(first)
 
     await clickMenuById(app, 'undoMenuItem')
-    await expect.poll(() => viewport(page)).toMatchObject({ lines: 2, range: 0, top: 0, synced: true })
+    await expect.poll(() => viewport(page)).toMatchObject({ lines: 2, range: 0, top: 0, synced: true, workTime, workDelay })
     expect(await getMarkdownContent(page, app)).toBe(seed + '\n')
     const second = await paste('Second paste 已保存')
     await clickMenuById(app, 'fileSaveMenuItem')

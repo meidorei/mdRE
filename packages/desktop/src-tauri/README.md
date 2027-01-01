@@ -156,18 +156,30 @@ pnpm -C packages/myre test:rust
 
 [测试配置](../../myre/vitest.rust.config.ts)加载真实模块，验证统计、已保存标识、块和行内结果、续行和脚注边界、`fence_width` 与原有围栏算法的一致性，并运行原有 CommonMark、GFM 及实时行内基线。另跑常规 `test`、`test:spec` 和 `test:inline-spec` 覆盖无模块路径。模块缺失不能作为 Rust 验收通过。
 
+[块边界报告](../../myre/test/rust/blockCoverage.spec.ts)写到 `packages/myre/test-results/block-coverage.json`，只记录样本编号和首个回退原因。比较旧模块可单独选 `-t "compares both saves"`。新模块还要通过[实际事务预览](../../myre/test/rust/transactions.spec.ts)和[组合操作对照](../../myre/test/rust/transactionCombinations.spec.ts)，检查旧快照、候选状态、提交次数、逆操作、移动选区与异常回滚。[故障用例](../../myre/test/rust/transactionFallback.spec.ts)覆盖缺少新增导出和树形规划成功后中断文本编辑。[替换测试](../../myre/test/rust/replacement.spec.ts)对照普通查找和正则捕获组，覆盖批量预览、逆操作、整组拒绝和保存点。故障用例还会在写入历史、撤销和重做时分别中断批量操作。
+
 ## 发布程序验证
 
 在 `packages/desktop` 下运行，仅使用专用的仓库外绝对路径 `$results`。`$windows` 指向根目录 `dist/mdRE-Tauri-win-x64/mdre.exe` 或本轮 ZIP 完整解压后的程序。`$electron` 指向用于对照的旧便携程序。使用不会影响其他操作的桌面，逐条选择需要的检查。
 
 - `node node_modules/tsx/dist/cli.mjs test/parity/myre.ts $results $windows` 在三个独立资料目录中打开同一内容，分别检查正常执行、模块加载被拒和编辑中模拟的运行时异常。最后一组还要确认同一窗口能继续编辑并停用出错的实例。核对块及行内解析、反引号配对、字数、撤销回已保存状态、重做与保存字节。随后打开含任务、嵌套列表、引用和表格的文档，再打开含续行、引用内标题、提示、相邻脚注、相对路径定义和代码围栏的文档。核对布局、编辑、撤销与保存。修改源码后立即切回所见即所得，保存并关闭标签，再重开文件核对内容。另对带空项、子项之间有空行、相邻列表切换标记的文档核对列表位置、子项编辑、撤销、重做和保存重开。在 LF 和带 BOM 的 CRLF 文件中，检查引文后对齐的正文能独立编辑，切换源码后引文和磁盘字节保持一致。用内存中的 `DataTransfer` 粘贴 GitHub 提示块，关闭并重新打开提示块渲染，逐步核对编辑器内容、未保存标记和磁盘原件，再保存重开。确认正常加载时确实调用了 Rust 解析器和 `fence_width`。探针只注入本次测试窗口。
-- 当前版本的三个运行模式还验证扩展列表与字面量 `>>>`、脚注后独立代码块、任务表格取消勾选与重开、JavaScript 与 Rust 代码高亮，以及包含中文和表情的大文档。正常启动时还检查 `modulepreload` 没有重复地址。校验磁盘原件、检查点正文、恢复摘要及最后一次输入后立即保存的文件内容，检查成功通知仅到达一次。这些新增场景不运行在无法解析相应输入的旧版上。
+- 当前版本的三个运行模式还验证扩展列表与字面量 `>>>`、脚注后独立代码块、任务表格取消勾选与重开、JavaScript 与 Rust 代码高亮，以及包含中文和表情的大文档。LF 和带 BOM 的 CRLF 两份文档还要保留多空格的引用标签、目标和标题。正常模式逐项核对单行简写引用与原始定义的 UTF-16 范围。正常启动时还检查 `modulepreload` 没有重复地址。校验磁盘原件、检查点正文、恢复摘要及最后一次输入后立即保存的文件内容，检查成功通知仅到达一次。这些新增场景不运行在无法解析相应输入的旧版上。
+- 同一入口调用[块边界和事务用例](../test/parity/myreTransactions.ts)，检查缩进、引文、表格多余单元格和跨行引用定义在编辑、切换模式及重开后仍正确。拖动段落、在列表项粘贴 48 段、重开后删除表情并撤销重做。核对 `plan_tree` 和 `invert_text` 的实际返回次数，禁用或已中断的组应为零。另粘贴 512 段，撤销至已保存状态再重做。正常组还在 `plan_siblings` 成功后打断 `preview_text`，确认整次预览交回 JSON1，未提交部分结果，故障实例也没有被重用。
 - 对照 [myRE 的扩展列表用例](../../myre/src/state/__tests__/fancyLists.spec.ts)时，可在测试子进程里将 `MARKTEXT_PANDOC` 设为已有参考程序的绝对路径。未指定时查找已有的 `pandoc`，显式路径无效会报错。
 - 命令末尾可依次追加两份旧程序的绝对路径。第四组用迁移 myRE 前的 Tauri 程序，第五组用已经包含第一阶段 WebAssembly 的程序。运行五组对照时使用 `node node_modules/tsx/dist/cli.mjs test/parity/myre.ts $results $windows $preWasm $phaseOne`。保留各版的配套资源，避免不同程序共用同一套文件。
+- `node node_modules/tsx/dist/cli.mjs test/parity/myreHistory.ts $results $reference $windows 20` 在千段、万段文档中分别用退格删除首段末尾的表情，或将首段拖到第二段之后。用公开的 `undo()` 和 `redo()` 分别测量同步调用、等待字体、第一帧和下一帧回调的用时。总时间从调用前算到第二次回调，不代表画面已呈现。逐步核对版本、光标、正文、保存点和磁盘内容。用 `myreResults.ts` 从原始记录复算。快捷键路径另由 `myre.ts` 检查。
+- `node node_modules/tsx/dist/cli.mjs test/parity/myrePaste.ts $results $reference $windows 10` 交替运行两版普通程序，在千段和万段文档的中间段落分别粘贴 20 段 HTML 或 512 段 Markdown。使用内存中的 `DataTransfer`，隔离系统文件剪贴板查询。逐次核对全文、段数、UTF-16 选区、撤销重做、未保存标记和文件字节。每份文档从生成到保存核对的时间上限为 60 秒。计时器在测试进程运行，窗口失去响应也能让测试失败。超时后保留记录，从第一轮开始重测整组。
+- 在上一条命令末尾加 `--nested`，改为在两项紧列表的第一项中粘贴。另核对列表项数、松紧变化和选区的整条子块路径。用 `myreResults.ts` 单独统计 `nested`，不要与顶层粘贴或 `--phases` 的样本合并。
+- 用 `node node_modules/tsx/dist/cli.mjs test/parity/myrePaste.ts $results $reference $windows 12 --nested-html` 比较列表内第一次和第二次粘贴 20 段 HTML。每次使用新文档，分别记录预览调用次数、预览累计时长和最后一次预览。探针只包装当前测试窗口的 `JSONState.preview()`。
+- 用 `node node_modules/tsx/dist/cli.mjs test/parity/myrePaste.ts $results $reference $windows 16 --batch` 依次测顶层和列表项内的 512 段粘贴，并在各自的文档测撤销和重做。保留粘贴到提交及两次帧回调的时长。样本顺序与普通粘贴组不同，分开比较。将 `--batch` 换成 `--batch-dom`，使用页面中的 `querySelectorAll` 定位段落，仍以真实点击、方向键和相同的内容、光标及保存检查完成对照。该组独立记作 `batch-dom`，用于复核自动化脚本定位大量段落时的额外分配。
+- 用 `node node_modules/tsx/dist/cli.mjs test/parity/myreReplace.ts $results $reference $windows 12` 在千段、万段中各改 32 或 512 个分散段落，每段两处匹配。保留高亮，分开测公开的查找、全部替换、立即 `flush()` 和历史回放。替换总时间从调用替换到字体就绪及两帧回调，查找单独计时。`myre.ts` 另从 `Ctrl+R` 操作查找栏，核对撤销、重做、保存重开和模块调用次数。
+- 每组用 `node node_modules/tsx/dist/cli.mjs test/parity/myreResults.ts $measurements` 检查原始 `measurements.json`。脚本复核程序摘要、配对顺序、文件字节摘要、各阶段计时和样本完整性。历史组兼容只有同步和总时间的旧记录。
+- 要拆分[多段粘贴](../../../docs/TESTING.md#多段粘贴)用时，在改动前后分别用相同的[测试入口](../test/parity/driver.vite.config.ts)构建 `parity-tests` 调试程序，保留各自的 `mdre.exe` 和 `WebView2Loader.dll`。将上条命令的两条程序路径都换为调试版并追加 `--phases`。分段计时会包装页面方法，和普通程序分组汇总。两组分别用 `node node_modules/tsx/dist/cli.mjs test/parity/myreResults.ts <measurements.json>` 核对。
 - `node node_modules/tsx/dist/cli.mjs test/parity/myreBench.ts $results $reference $windows 10` 交替启动两个 Tauri 版本。`$reference` 为改动前程序的绝对路径，参见[交接中的对照程序](../../../docs/HANDOFF.md#接手检查)。每轮每版分别打开千段和万段文档，然后将两份文档各自中间的一个段落换成带续行的列表项再测。每份文档逐字输入并按 `Ctrl+S`，检查未保存状态、回读内容以及同类样本的文件摘要。先记录原始窗口的 `initial`，再为两版固定 `1200 × 800`、100% 的测量视口，逐个文档复核尺寸。原始 `measurements.json` 包含程序摘要、两组视口、逐字分类、插入和两帧等待耗时、打开与保存时间。单独运行，避免同机并发压测。
 - `node node_modules/tsx/dist/cli.mjs test/parity/myreBench.ts $results $reference $windows 8 lists` 单独测量万段文档中的空项、子项之间的空行、制表符分隔行和相邻列表。每两轮将第一份文档轮换到末尾，八轮覆盖每种文档位置和两个程序的启动先后顺序。核对文档中的段落数、列表项数、编辑后文本及文件字节。制表符分隔行按现有写入规则保存为空行。
-- `node node_modules/tsx/dist/cli.mjs test/parity/myreGroups.ts $results $ungrouped $windows` 比较 1,200 段文档在两个版本及新版自定义 CSS 下的布局、跨段选区、两级全选、复制、专注模式、分段与保存重开。另用 12 章、2,112 个顶层块对照 7、8、9 和 15 段的分组边界，检查短段落编辑、撤销重做、选到文末、章节折叠与切换标签后的布局。这里的 `$ungrouped` 必须指向尚未引入段落分组的程序，例如[原始对照](../../../docs/TESTING.md#跨段编辑与撤销)中的 `dist/update-validation/mdRE-Tauri-win-x64/mdre.exe`（`f2591382`）的绝对路径。新版额外检查跨段打字、粘贴和合成输入的取消、提交、一次撤销与重做。复制粘贴使用内存中的 `DataTransfer`，合成输入由 CDP 驱动。
-- 单独排查保存时，运行 `node node_modules/tsx/dist/cli.mjs test/parity/myreBench.ts $results $reference $windows 8 item-fences --save`。可按下方清单替换样本组。`--save` 与 `--events`、`--open` 互斥。[计时脚本](../test/parity/saveTimings.ts)在按下快捷键前接入本次窗口，按阶段记录检查点、保存请求与回执、标签移除未保存标记、脚本检测到变更的耗时。`saving.activeContent` 表示快捷键触发的最后一次保存前检查点是否传送了当前文档的正文。`myreResults.ts` 按样本统计两版的 `contentCheckpoints`，旧记录缺少这一项时不作推断。检查点和保存回执中的正文只用于即时核对。仍须按原始文件的实际字节检查保存结果。
+- `node node_modules/tsx/dist/cli.mjs test/parity/myreGroups.ts $results $ungrouped $windows` 适用于默认排版与自定义 CSS 几何尺寸相同的历史版本。比较 1,200 段文档在两个版本及新版自定义 CSS 下的布局、跨段选区、两级全选、复制、专注模式、分段与保存重开。另用 12 章、2,112 个顶层块对照 7、8、9 和 15 段的分组边界，检查短段落编辑、撤销重做、选到文末、章节折叠与切换标签后的布局。这里的 `$ungrouped` 必须指向尚未引入段落分组的程序，例如[原始对照](../../../docs/TESTING.md#跨段编辑与撤销)中的 `dist/update-validation/mdRE-Tauri-win-x64/mdre.exe`（`f2591382`）的绝对路径。新版额外检查跨段打字、粘贴和合成输入的取消、提交、一次撤销与重做。复制粘贴使用内存中的 `DataTransfer`，合成输入由 CDP 驱动。
+- `node node_modules/tsx/dist/cli.mjs test/parity/myreGroups.ts $results $before $windows --grouped-baseline` 适用于两版都已启用分组、且采用同一套屏幕排版的程序。自 `3f6a426` 起，设置自定义 CSS 会停用默认标题和段落间距。分别在默认样式和自定义 CSS 下逐项比较两版的布局、选区与文件，另核对两种样式的选择、复制与保存结果一致。
+- 单独排查保存时，运行 `node node_modules/tsx/dist/cli.mjs test/parity/myreBench.ts $results $reference $windows 8 item-fences --save`。可按下方清单替换样本组。`--save` 与 `--events`、`--open` 互斥。[计时脚本](../test/parity/saveTimings.ts)在按下快捷键前接入本次窗口，按阶段记录检查点、保存请求与回执、标签移除未保存标记、脚本检测到变更的耗时。通过 Pinia 的 `$onAction` 记录 `FILE_SAVE` 入口。`toActionMs` 从页面收到可信的 `Control` 按下事件算到动作入口，`actionToCheckpointMs` 从该入口算到最后一次保存前检查点发出。两者相加应与 `toCheckpointMs` 相等。脚本不修改快捷键或命令。`saving.activeContent` 表示快捷键触发的最后一次保存前检查点是否传送了当前文档的正文。`myreResults.ts` 按样本统计两版的 `contentCheckpoints`，旧记录缺少这一项时不作推断。检查点和保存回执中的正文只用于即时核对。仍须按原始文件的实际字节检查保存结果。
 - `myreBench.ts` 的参数为 `10 standard`、`8 lists`、`8 indent`、`8 quotes`、`8 loose`、`8 item-quotes`、`8 item-fences`、`8 item-headings`、`8 after-quote`、`8 outline`、`8 rename` 和 `8 middle`。`quotes` 覆盖引用中的相邻标题、不同列表标记、有序列表中断和嵌套子项。`loose` 在万段正文中分别插入带多个段落的普通列表项、任务项、嵌套子项和引用内有序列表项。`item-quotes` 覆盖项首引用、普通段落后引用、任务项引用和引用内列表中的引文。`item-fences` 覆盖项首围栏、段后围栏、任务项代码和引用内子项代码。`item-headings` 覆盖项首标题、段后标题、任务项标题和引用内子项标题。`after-quote` 检查项首引用、两次引用、任务项和嵌套子项中的引文后正文，核对每个段落是否紧跟所属引文。`outline` 在千段和万段正文中每隔 10 或 100 段插入二级标题，输入、保存计时结束后检查标题文本、格式、定位键和导出锚点。`rename` 使用同一批文档，把输入点从首段移到首个二级标题末尾，另核对大纲标签和加粗格式。`middle` 改在第 495 或 4,995 段末尾输入，计时前滚到对应章节。按段号和前面的标题数核对保存位置，千段样本中各段原文相同。每组依次跑普通、追加 `--open` 和追加 `--events` 三次。用 `myreKeys.ts $results $reference $windows 6` 测按键，追加 `--arrows` 单独测连续移动。用 `myreViews.ts $results $reference $windows 6` 及追加 `--sections` 测两种文档的源码往返。各自的原始记录交给 `node node_modules/tsx/dist/cli.mjs test/parity/myreResults.ts <measurements.json>` 核对。
 - `node node_modules/tsx/dist/cli.mjs test/parity/capture.ts $results $windows` 采集同宿主截图、布局、焦点和选区。两版各用新的输出目录。在测试子进程设置 `MDRE_PARITY_LANGUAGE=zh-CN`、`MDRE_PARITY_STATES=1`、`MDRE_PARITY_PREFERENCES=1`。`MDRE_PARITY_THEME` 分别取 `light` 和 `dracula`，`MDRE_PARITY_SCALE` 分别取 `1` 和 `1.5`。缩放只在测试页面模拟。两次采集应使用同一显示模式。远程桌面连接或断开时可能发生系统缩放切换，若发生则保留中断记录，待比例稳定后从头复测这组对照。真实显示比例为 150% 时，WebView2 模拟 100% 可能报告 `1.0000000298023224`。测试用[相对缩放的单精度计算](../test/parity/webview.ts)复算该值，仍按目标像素数校验原图。脚本逐张检查截图前后的实际设备像素比和 PNG 尺寸，所有缩放均用同一 CDP 会话设置视口并截图。复核时比较 `layout.json` 的 `viewport`、布局和选区，单独核对 `source.json` 及原图。命令面板的 `commands-open.png` 保留刚打开的画面。用 `command-states.json` 查看 P 键是否在搜索框内松开，以及首项选中、鼠标移到第二项前后的状态。`commands.png` 和 `commands-hover.png` 分别保存选中第一项后移出菜单与悬停第二项的画面。测原版 Electron 时省略 `$windows`，将 `MDRE_PARITY_ASAR` 设为对应的 `app.asar` 绝对路径并启用 `MDRE_PARITY_KEYS=1`，使用与旧版匹配的本机 Electron。
 
@@ -189,7 +201,9 @@ node node_modules/tsx/dist/cli.mjs test/parity/frames.ts $results $windows $elec
 
 ## 调试程序与桌面用例
 
-只有带 `parity-tests` 特性的调试构建才支持模拟保存对话框与写入延迟。先按[离线检查](#离线检查)生成普通前端并完成[临时终端准备](#临时终端准备)。在同一子进程的 `packages/desktop/src-tauri` 目录中执行下列示例。按提示输入已备好的仓库外专用测试目录，勿用真实应用数据目录。
+只有带 `parity-tests` 特性的调试构建才支持模拟保存对话框与写入延迟。在仓库根目录运行 `node packages/desktop/src-tauri/scripts/windows.mjs --parity-tests`，可直接复用已有的离线工具链，生成测试前端并输出调试程序的绝对路径。此选项单独使用，不生成普通程序、ZIP 或安装包。脚本在缺少 `windows-defaults.json` 时才补建普通前端。若修改过菜单、快捷键或默认值，请先按[离线检查](#离线检查)重建普通前端。
+
+也可按[临时终端准备](#临时终端准备)后，在同一子进程的 `packages/desktop/src-tauri` 目录中分步构建并测试。按提示输入已备好的仓库外专用测试目录，勿用真实应用数据目录。
 
 `TAURI_CONFIG` 中的 `build.frontendDist` 使用相对于 `src-tauri/` 的目录，例如 `../dist/tauri-tests`。带盘符的 `C:/…` 可能被解析为 URL，导致调试程序没有嵌入页面。若 WebView 停在 `about:blank` 并报 `No editor webview`，先核对这里与 Vite 输出是否对应，再重新构建调试程序。测试资料和文档副本仍放在仓库外。
 
@@ -237,6 +251,8 @@ node node_modules/tsx/dist/cli.mjs test/parity/scroll.ts $results $electron $win
 - `MDRE_PARITY_MIN_COMMIT_MIB` 指定 Windows 系统提交限额所需的剩余空间，取正整数，单位为 MiB。例如设为 `1536` 时，`CommitLimit - CommittedBytes` 低于 1,536 MiB 就等 5 秒再查。物理内存仍有空余时，系统提交量也可能接近上限。检查不会预留内存，若其他进程在启动后大量申请内存，测试仍可能中断。
 
 每条命令在开头打印本次数据目录，样本分别写入其中的 `measurements.json`。将 `bench.ts` 和 `search.ts` 生成的两个 JSON 文件的绝对路径依次传给 `node node_modules/tsx/dist/cli.mjs test/parity/results.ts`，可重新汇总配对样本。脚本检查轮次、运行顺序、事件数与搜索命中数，缺失或多出的样本会报错。综合滚动固定每轮 120 个间隔。脚本从逐帧记录重新计数，核对三个阈值的每轮占比，再按总次数计算平均占比，避免相同的长帧总数因浮点累加顺序不同而产生差值。
+
+[综合测试](../test/parity/bench.ts)在两个版本中反复查询同一批文件，路径长度可能影响后面的长文档打开时间。每轮资料和样本仍然隔离。[目录名](../test/parity/benchPaths.ts)改用等长的 `reference` 和 `candidate`，轮次按本组最大序号的位数补零。`fixtureDirectoryUnits` 记录该目录完整绝对路径的 UTF-16 长度，不记录本机路径。综合与单独启动的复算都会拒绝长度不一致、无效或部分缺失的记录。旧版所有记录都没有该字段时仍可复算，但不能据归档位置推断长度。复测长文档打开时，分别比较相同长度的两版，必要时另换长度重测并保留两组，见[样本路径长度](../../../docs/TESTING.md#综合测试的样本路径长度)。
 
 启动从创建进程计至正文可编辑，分别使用新建测试资料和第二次启动。内存统计整个进程树，以 MiB 为单位。输入、切换和文档打开等待字体及两次动画帧回调。汇总保留中位数、P95、均值和极值，差值按新版减旧版计算。长帧比例用均值，输入和帧耗时用合并样本的 P95，其余主要指标用中位数。
 
@@ -294,3 +310,5 @@ node node_modules/tsx/dist/cli.mjs test/parity/hostTimings.ts $results $probe sa
 保存计时结束后，[bench.ts](../test/parity/bench.ts) 按 UTF-8 回读样本，把 CRLF 统一为 LF 并去掉末尾空白，再比较正文。要验证文件字节、BOM 和换行，另跑[编码往返测试](tests/encoding.rs)，并对比目标格式下的预期字节与实际文件。
 
 `scroll.ts` 使用与主测试相同的 55 张表格。在 1200 × 802 视口和 150% 缩放下，每轮检查每版 1,200 次滚动的实际位置。保存逐帧记录和 `summary.json`，按双刷新周期、向上取整到 0.1 ms 的双周期、33.34 ms、50 ms 和 100 ms 分别计数，并提供中位数、P95、P99 和最大值。测量的是 `requestAnimationFrame` 回调时间差，无法据此直接得出显示器漏画了多少帧。
+
+默认按各自的实际布局测量，视口、编辑区大小和滚动位置不同会终止对照。若确认差异来自两个版本预留的界面空间，另起一组，在命令末尾追加 `--editor-height=705`。这里的 705 要换成实际测得的较小编辑区高度。脚本在表格加载后记录原高度，对测试窗口的编辑区设置相同的 `max-height`，等布局稳定才开始滚动。不改变产品布局和偏好。复算时检查每版自然高度是否稳定、实测高度是否等于两版自然高度的较小值。不能混用原生与受限视口记录。结果中的 `editorHeights` 列出原高度和实测值，报告时注明限制条件。

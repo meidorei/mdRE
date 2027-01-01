@@ -2,7 +2,7 @@
   "updates": {
     "check": "Cerca aggiornamenti",
     "whatsNew": "Novità",
-    "highlights": "Dopo aver scaricato e verificato un aggiornamento, mdRE ti chiede se vuoi riavviare per installarlo subito o rimandare. La normale chiusura dell’app non avvia l’installazione.\n\nmdRE salva una copia delle guide integrate che hai modificato prima di sostituirle. Se l’aggiornamento non riesce, consulta updates.log nella cartella dei dati dell’app.",
+    "highlights": "Digita / in un paragrafo per cercare i comandi di inserimento. Passa il puntatore su un collegamento per vedere a quale titolo, documento o sito web rimanda.\n\nSostituisci tutto è più veloce nei documenti lunghi. Anche annullare e ripetere l’inserimento di molti paragrafi richiede meno tempo. Sono stati ridotti i ritardi quando incolli per la prima volta in un elenco e quando annulli lo spostamento di un paragrafo.\n\nIn modalità sorgente, la riga selezionata nella struttura resta visibile anche se ridimensioni la finestra durante lo scorrimento.",
     "automatic": "Cerca e scarica automaticamente gli aggiornamenti",
     "notify": "Cerca automaticamente aggiornamenti su GitHub",
     "checking": "Verifica su GitHub…",
@@ -986,6 +986,14 @@
     "unexpectedError": "Errore imprevisto del correttore ortografico"
   },
   "editor": {
+    "linkHint": {
+      "anchor": "Qui",
+      "document": "Documento",
+      "web": "Sito web",
+      "file": "File",
+      "email": "E-mail",
+      "phone": "Telefono"
+    },
     "imageDrop": {
       "saveTitle": "Salva il documento per usare una cartella relativa per le immagini",
       "saveMessage": "Se si salva il documento, l’immagine verrà memorizzata nella cartella relativa configurata. Se si annulla, l’immagine verrà memorizzata nella cartella globale delle immagini.",

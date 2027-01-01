@@ -118,6 +118,12 @@ test('floating toolbar stays inside the card and supports keyboard activation', 
   await expect(button).toBeVisible()
   await page.keyboard.press('Tab')
   await expect(button).toBeFocused()
+  await expect(button).toHaveCSS('outline-width', '2px')
+  for (const [target, size] of [['.outline-toggle', '18px'], ['.outline-bulk-toggle', '16px']]) {
+    await expect(page.locator(target)).toHaveCSS('width', '32px')
+    await expect(page.locator(target)).toHaveCSS('height', '32px')
+    await expect(page.locator(target + ' svg')).toHaveCSS('width', size)
+  }
   const card = await page.locator('.outline-body').boundingBox()
   const bounds = await button.boundingBox()
   expect(card && bounds && bounds.x >= card.x && bounds.x + bounds.width <= card.x + card.width).toBe(true)
@@ -155,6 +161,43 @@ test('arrow keys skip every descendant of a collapsed heading in both directions
   await expect(child).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(child.locator('.el-tree-node')).toBeFocused()
+})
+
+test('left and right navigate and fold the focused branch without jumping to it', async() => {
+  const tree = page.locator('.side-bar-toc .el-tree')
+  const focused = tree.locator('.el-tree-node:focus > .el-tree-node__content')
+  const current = tree.locator('.is-current > .el-tree-node__content')
+  await tree.getByText('C1', { exact: true }).click()
+  await expect(current).toHaveText('C1')
+  await tree.locator('.el-tree-node').first().focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(focused).toHaveText('B')
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(() => visibleLabels(page)).toEqual(['A', 'B', 'C', 'C1', 'D', 'D1'])
+  await expect(focused).toHaveText('B')
+  await page.keyboard.press('ArrowLeft')
+  await expect(focused).toHaveText('A')
+  await page.keyboard.press('ArrowRight')
+  await expect(focused).toHaveText('B')
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
+  await expect(focused).toHaveText('B')
+  await page.keyboard.press('ArrowRight')
+  await expect(focused).toHaveText('B1')
+  await page.keyboard.press('ArrowLeft')
+  await expect(focused).toHaveText('B')
+  await expect(current).toHaveText('C1')
+})
+
+test('Enter and Space jump to the focused heading', async() => {
+  const tree = page.locator('.side-bar-toc .el-tree')
+  const current = tree.locator('.is-current > .el-tree-node__content')
+  for (const [key, heading] of [['Enter', 'B1'], ['Space', 'C1']]) {
+    await tree.getByRole('treeitem', { name: heading, exact: true }).focus()
+    await page.keyboard.press(key)
+    await expect(current).toHaveText(heading)
+    await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
+  }
 })
 
 test('a leaf gains and loses its branch when a sibling changes level', async() => {

@@ -13,6 +13,10 @@ test('paragraph menu stays inside the window with the sidebar hidden (#5710)', a
     await page.locator('.mu-paragraph-content').first().hover()
     const button = page.locator('.mu-front-button')
     await expect(button).toBeVisible()
+    await expect(button.locator('i.paragraph')).toBeHidden()
+    await expect(button.locator('i.drag')).toBeHidden()
+    await button.hover()
+    await expect(button.locator('i.drag')).toBeVisible()
     await button.click()
 
     const menu = page.locator('.mu-front-menu')

@@ -69,7 +69,26 @@ export const applyWindowGeometry = (
 ): void => {
   const fitted = fitWindowGeometry(state, displays, primary)
   if (window.isMaximized()) window.unmaximize()
-  window.setBounds(fitted.normalBounds)
+  const target = fitted.normalBounds
+  window.setBounds(target)
+  if (process.platform === 'win32') {
+    // On fractional DPI, Electron can round both edges outwards on each
+    // restore. Step back one DIP at a time as adjacent sizes can round alike.
+    let requested = target
+    for (let step = 0; step < 2; step++) {
+      const actual = window.getNormalBounds()
+      if (actual.x !== target.x || actual.y !== target.y) break
+      const wider = actual.width > target.width && actual.width <= target.width + 2
+      const taller = actual.height > target.height && actual.height <= target.height + 2
+      if (!wider && !taller) break
+      requested = {
+        ...target,
+        width: requested.width - (wider ? 1 : 0),
+        height: requested.height - (taller ? 1 : 0)
+      }
+      window.setBounds(requested)
+    }
+  }
   if (fitted.maximized) window.maximize()
 }
 

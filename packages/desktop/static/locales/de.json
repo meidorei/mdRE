@@ -2,7 +2,7 @@
   "updates": {
     "check": "Nach Updates suchen",
     "whatsNew": "Neu in dieser Version",
-    "highlights": "Nach dem Herunterladen und Prüfen eines Updates fragt mdRE, ob du es sofort mit einem Neustart installieren oder auf später verschieben möchtest. Beim normalen Beenden wird kein Update installiert.\n\nmdRE sichert geänderte Hilfedokumente vor dem Ersetzen. Bei einem Fehler findest du Einzelheiten in updates.log im Anwendungsdatenordner.",
+    "highlights": "Gib / in einem Absatz ein, um nach Einfügebefehlen zu suchen. Wenn du den Mauszeiger über einen Link bewegst, siehst du die Zielüberschrift, das Dokument oder die Website.\n\n„Alle ersetzen“ ist in langen Dokumenten schneller. Auch das Rückgängigmachen und Wiederholen nach dem Einfügen vieler Absätze geht schneller. Beim ersten Einfügen in eine Liste und beim Rückgängigmachen einer Absatzverschiebung gibt es weniger Verzögerungen.\n\nIm Quelltextmodus bleibt die Zielzeile beim Sprung über die Gliederung sichtbar, auch wenn du die Fenstergröße änderst.",
     "automatic": "Automatisch nach Updates suchen und sie herunterladen",
     "notify": "Automatisch auf GitHub nach Updates suchen",
     "checking": "GitHub wird geprüft…",
@@ -986,6 +986,14 @@
     "unexpectedError": "Unerwarteter Rechtschreibprüfungsfehler"
   },
   "editor": {
+    "linkHint": {
+      "anchor": "Hier",
+      "document": "Dokument",
+      "web": "Webseite",
+      "file": "Datei",
+      "email": "E-Mail",
+      "phone": "Telefon"
+    },
     "imageDrop": {
       "saveTitle": "Dokument speichern, um ein relatives Bildverzeichnis zu verwenden",
       "saveMessage": "Wenn Sie das Dokument speichern, wird das Bild im konfigurierten relativen Verzeichnis gespeichert. Wenn Sie abbrechen, wird das Bild im globalen Bildverzeichnis gespeichert.",

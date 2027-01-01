@@ -1,6 +1,11 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
+import { sessionDialogs } from '../parity/sessionDialogs'
 import {
+  launchElectron,
   launchWithMarkdown,
   sendIpcToRenderer,
   focusEditor,
@@ -138,6 +143,67 @@ const openReplace = async(app: ElectronApplication, page: Page): Promise<void> =
   await expect(page.locator(SEARCH_BAR)).toBeVisible({ timeout: 5000 })
   await expect(page.locator('.search-bar .replace')).toBeVisible({ timeout: 5000 })
 }
+
+test('replace all during Save As survives the older receipt and a forced restart', async() => {
+  const directory = mkdtempSync(join(tmpdir(), 'mdre-replace-recovery-'))
+  const destination = join(directory, 'captured.md')
+  const lines = Array.from({ length: 48 }, (_, i) => `旧词${i} 👩‍💻 旧词${i}`)
+  const original = lines.join('\n\n') + '\n'
+  const changed = original.replaceAll('旧词', '新词📝')
+  const options = {
+    userDataDir: directory,
+    preferences: { language: 'en', autoSave: false, endOfLine: 'crlf' },
+    suppressErrorDialog: true
+  }
+  // The recovery body uses editor line endings. The captured file and
+  // the first save after restoration must both use the chosen disk format.
+  const bytes = (markdown: string) => markdown.replaceAll('\n', '\r\n')
+  let running: ElectronApplication | undefined
+  try {
+    const { app, page } = await launchElectron([], options)
+    running = app
+    await setSourceMarkdown(page, app, original)
+    const paragraphs = '.mu-editor .mu-paragraph-content'
+    await expect(page.locator(paragraphs)).toHaveCount(lines.length)
+    const prompts = await sessionDialogs(app)
+    await sendIpcToRenderer(app, 'mt::editor-ask-file-save')
+    await expect.poll(prompts.waiting).toBe(true)
+    await openReplace(app, page)
+    await page.locator(FIND_INPUT).fill('旧词')
+    await expect.poll(() => counterText(page)).toContain('/ 96')
+    await page.locator(REPLACE_INPUT).fill('新词📝')
+    await clickByEval(page, REPLACE_ALL_BTN)
+    await expect(page.locator(paragraphs)).toHaveText(changed.trimEnd().split('\n\n'))
+    await closeFindBar(page)
+    await prompts.finish(destination)
+    await expect.poll(() => existsSync(destination) && readFileSync(destination, 'utf8')).toBe(bytes(original))
+    await expect.poll(() => {
+      const state = JSON.parse(readFileSync(join(directory, 'state/application-state.json'), 'utf8'))
+      const owner = state.session.windows[0]
+      const document = owner.documents[0]
+      if (document.resource.location?.path !== destination || document.content.kind !== 'recovery') return
+      const file = join(directory, 'recovery', owner.id, document.id + '.json')
+      return JSON.parse(readFileSync(file, 'utf8')).markdown
+    }).toBe(changed)
+    await expect.poll(() => isTabDirty(page)).toBe(true)
+    await expectNoRendererErrors(app)
+    await app.close()
+    running = undefined
+
+    const restored = await launchElectron([], options)
+    running = restored.app
+    await expect(restored.page.locator(paragraphs)).toHaveText(changed.trimEnd().split('\n\n'))
+    await expect.poll(() => isTabDirty(restored.page)).toBe(true)
+    expect(readFileSync(destination, 'utf8')).toBe(bytes(original))
+    await sendIpcToRenderer(restored.app, 'mt::editor-ask-file-save')
+    await expect.poll(() => isTabDirty(restored.page)).toBe(false)
+    expect(readFileSync(destination, 'utf8')).toBe(bytes(changed))
+    await expectNoRendererErrors(restored.app)
+  } finally {
+    if (running) await running.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 test.describe('Find bar — realtime counter and highlights (item 180)', () => {
   let app: ElectronApplication

@@ -198,6 +198,10 @@ onBeforeUnmount(() => {
   flex-direction: row;
   overflow-y: hidden;
   z-index: 2;
+  /* Theme separators overlap the bottom edge of inactive tabs. */
+  &::after {
+    pointer-events: none;
+  }
   &::-webkit-scrollbar:horizontal {
     display: none;
   }

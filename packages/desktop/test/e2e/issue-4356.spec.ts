@@ -7,8 +7,7 @@
 // button then forwarded { href: null } to the editor store, which crashed on
 // data.href.length (packages/desktop/src/renderer/src/store/editor.ts).
 //
-// The fix is two-layered: myRE's linkTools no longer offers "jump" when
-// there is no href, and FORMAT_LINK_CLICK guards null hrefs defensively.
+// The desktop hint must not recover a stripped href from the Markdown source.
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import {
@@ -22,7 +21,7 @@ const CUSTOM_PROTOCOL_DOC =
 
 const ANCHOR_LINK_DOC = '# Top\n\nsome text\n\n[go to top](#top)\n'
 
-test.describe('Issue #4356: link popover with an unsupported protocol href', () => {
+test.describe('Issue #4356: link preview with an unsupported protocol href', () => {
   let app: ElectronApplication
   let page: Page
 
@@ -30,7 +29,7 @@ test.describe('Issue #4356: link popover with an unsupported protocol href', () 
     if (app) await app.close()
   })
 
-  test('popover offers only unlink and the renderer does not crash', async() => {
+  test('a stripped link has no preview or jump action and does not crash', async() => {
     const launched = await launchWithMarkdown(CUSTOM_PROTOCOL_DOC, {
       suppressErrorDialog: true
     })
@@ -42,15 +41,15 @@ test.describe('Issue #4356: link popover with an unsupported protocol href', () 
     await link.waitFor({ state: 'visible', timeout: 10000 })
     await link.hover()
 
-    const popover = page.locator('.mu-link-tools-container')
-    await popover.locator('li.item.unlink').waitFor({ state: 'visible', timeout: 5000 })
-    await expect(popover.locator('li.item.jump')).toHaveCount(0)
-
+    await expect(link).not.toHaveAttribute('href', /.+/)
     await page.waitForTimeout(500)
+    await expect(page.locator('.mu-link-tools-container')).toBeHidden()
+    await expect(page.locator('.link-hint')).toBeHidden()
+    await link.click({ modifiers: ['ControlOrMeta'] })
     await expectNoRendererErrors(app)
   })
 
-  test('anchor links still offer jump and clicking it does not crash', async() => {
+  test('anchor links show the heading and modifier-click does not crash', async() => {
     const launched = await launchWithMarkdown(ANCHOR_LINK_DOC, {
       suppressErrorDialog: true
     })
@@ -62,9 +61,10 @@ test.describe('Issue #4356: link popover with an unsupported protocol href', () 
     await link.waitFor({ state: 'visible', timeout: 10000 })
     await link.hover()
 
-    const jumpButton = page.locator('.mu-link-tools-container li.item.jump')
-    await jumpButton.waitFor({ state: 'visible', timeout: 5000 })
-    await jumpButton.click()
+    await expect(page.locator('.link-hint')).toHaveText('This document · Top')
+    await expect(page.locator('.mu-link-tools-container')).toBeHidden()
+    await link.click({ modifiers: ['ControlOrMeta'] })
+    await expect(page.locator('.link-hint')).toBeHidden()
 
     // Give a (potential) error time to propagate over IPC.
     await page.waitForTimeout(500)

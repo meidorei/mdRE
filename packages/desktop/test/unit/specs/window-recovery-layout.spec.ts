@@ -19,7 +19,11 @@ import { usePreferencesStore } from '@/store/preferences'
 import { useEditorStore } from '@/store/editor'
 import { useProjectStore } from '@/store/project'
 import { createDefaultLayout } from '../../../src/shared/applicationState/defaults'
-import { captureWindowGeometry, fitWindowGeometry } from '../../../src/main/applicationState/windowGeometry'
+import {
+  applyWindowGeometry,
+  captureWindowGeometry,
+  fitWindowGeometry
+} from '../../../src/main/applicationState/windowGeometry'
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -129,6 +133,25 @@ describe('window-owned layout', () => {
 })
 describe('window geometry in external device-independent bounds', () => {
   const displays = [{ id: 'primary', workArea: { x: 0, y: 25, width: 1440, height: 875 } }]
+  it.runIf(process.platform === 'win32')('keeps restored window dimensions stable across fractional DPI round trips', () => {
+    const saved = { x: 50, y: 60, width: 1081, height: 761 }
+    let bounds = saved
+    const native = {
+      setBounds: (requested: typeof saved) => {
+        bounds = { ...requested, width: requested.width + 2, height: requested.height + 1 }
+      },
+      getNormalBounds: () => bounds,
+      isMaximized: () => false,
+      maximize: vi.fn(),
+      unmaximize: vi.fn()
+    }
+    for (let i = 0; i < 3; i++) {
+      const state = captureWindowGeometry(native, displays, 'primary')
+      applyWindowGeometry(native, state, displays, 'primary')
+      expect(native.getNormalBounds()).toEqual(saved)
+    }
+  })
+
   it('keeps the latest observed normal frame when the native maximized frame is stale', () => {
     const previous = {
       normalBounds: { x: 40, y: 60, width: 875, height: 700 },

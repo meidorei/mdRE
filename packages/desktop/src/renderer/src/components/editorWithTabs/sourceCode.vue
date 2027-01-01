@@ -17,7 +17,7 @@ import { useEditorStore } from '@/store/editor'
 import { usePreferencesStore } from '@/store/preferences'
 
 import { registerSourceViewState, documentViewChanged } from '@/services/documentViewState'
-import { getMarkdownHeadingLines } from '@/util/sourceModeToc'
+import { getMarkdownHeadingLines, trackSourceHeadings } from '@/util/sourceModeToc'
 import { storeToRefs } from 'pinia'
 import type CodeMirror from 'codemirror'
 import codeMirror, { setCursorAtFirstLine, setTextDirection } from '../../codeMirror'
@@ -53,6 +53,8 @@ let releaseViewState: (() => void) | undefined
 let viewport: ReturnType<typeof sourceViewport> | undefined
 
 const {
+  codeFontFamily,
+  codeFontSize,
   theme,
   sourceCode,
   sourceCodeLineNumbers,
@@ -104,6 +106,7 @@ interface SourceSnapshot {
   headings?: { limit: number; lines: number[] }
 }
 let snapshot: SourceSnapshot | undefined
+let survivingHeadings: (() => typeof editorStore.listToc | undefined) | undefined
 
 const sourceSnapshot = (cm: CodeMirror.Editor, flush = false): SourceSnapshot => {
   if (flush || !snapshot) {
@@ -184,6 +187,7 @@ const handleFileChange = (payload: unknown) => {
   const { id, markdown: newMarkdown, sourceIndexCursor, reason } = payload as FileChangePayloadLike
   if (reason === 'source-handoff') return
   if (!editor.value) return
+  survivingHeadings = undefined
 
   // On same-tab reload (external file change), preserve scroll across
   // setValue. Snapshot every plausible scroll element (the outer
@@ -366,7 +370,7 @@ const updateSelectionWordCount = (cm: CodeMirror.Editor) => {
   editorStore.SET_SELECTION_WORD_COUNT(hasSelection ? getWordCount(selectedText) : null)
 }
 
-const saveContent = (cm: CodeMirror.Editor, flush = true) => {
+const saveContent = (cm: CodeMirror.Editor, flush = true, toc?: typeof editorStore.listToc) => {
   const { cursor, markdown: newMarkdown } = getMarkdownAndCursor(cm, flush)
   const cached = sourceSnapshot(cm)
   const wordCount = cached.wordCount ??= getWordCount(newMarkdown)
@@ -376,6 +380,7 @@ const saveContent = (cm: CodeMirror.Editor, flush = true) => {
         id: tabId.value,
         markdown: newMarkdown,
         wordCount,
+        toc,
         sourceIndexCursor: cursor
       })
     } else {
@@ -385,13 +390,12 @@ const saveContent = (cm: CodeMirror.Editor, flush = true) => {
   }
 }
 
-const headingLines = (cm: CodeMirror.Editor): number[] => {
-  const limit = editorStore.listToc.length
+const headingLines = (cm: CodeMirror.Editor, limit = editorStore.listToc.length): number[] => {
   if (!limit) return []
   const cached = sourceSnapshot(cm)
-  if (!cached.headings || cached.headings.limit < limit) {
-    cached.headings = { limit, lines: getMarkdownHeadingLines(cached.markdown, limit) }
-  }
+  const found = cached.headings
+  if (found && (found.limit >= limit || found.lines.length < found.limit)) return found.lines
+  cached.headings = { limit, lines: getMarkdownHeadingLines(cached.markdown, limit) }
   return cached.headings.lines
 }
 
@@ -420,6 +424,17 @@ const updateActiveHeadingFromScroll = (): void => {
   setActiveHeadingAtLine(line)
 }
 
+const refreshLayout = (): void => {
+  if (!editor.value || !viewport) return
+  viewport.refresh(editor.value)
+  updateActiveHeadingFromScroll()
+}
+
+// The shared stylesheet is updated by the rendered editor. Preserve our
+// reading position in the same tick, before CodeMirror's delayed resize
+// handler can replace the old line heights.
+watch([codeFontFamily, codeFontSize], refreshLayout, { flush: 'post' })
+
 const handleScroll = (): void => {
   if (editor.value) viewport?.fromContainer(editor.value)
   updateActiveHeadingFromScroll()
@@ -427,9 +442,25 @@ const handleScroll = (): void => {
 }
 
 const listenChange = (cm: CodeMirror.Editor) => {
-  cm.on('beforeChange', () => {
+  cm.on('beforeChange', (_, change) => {
+    if (change.origin === 'setValue') {
+      survivingHeadings = undefined
+    } else if (!survivingHeadings && change.from.line !== change.to.line &&
+      headingLines(cm).some(line => line + 1 >= change.from.line && line <= change.to.line)) {
+      survivingHeadings = trackSourceHeadings(cm, editorStore.listToc, limit => headingLines(cm, limit))
+    }
     snapshot = undefined
     lastSelectionKey = ''
+  })
+  cm.on('changes', (_, changes) => {
+    if (!survivingHeadings || tabId.value !== currentTab.value?.id) return
+    if (!changes.some(change => change.from.line !== change.to.line || change.text.length > 1)) return
+    const toc = survivingHeadings()
+    if (toc && toc.length !== editorStore.listToc.length) {
+      // Replacing lines away from the caret need not fire cursorActivity.
+      saveContent(cm, false, toc)
+      setActiveHeadingAtLine(cm.getCursor().line)
+    }
   })
   cm.on('cursorActivity', (instance: CodeMirror.Editor) => {
     saveContent(instance, false)
@@ -512,49 +543,55 @@ onMounted(() => {
   tabId.value = id
   updateSelectionWordCount(codeMirrorInstance)
 
-  // Pane resizing rewraps lines without triggering CodeMirror's window-resize listener.
+  // A late font or a pane resize can rewrap lines without a window resize.
+  // The wrapper can stay the same size even when the rendered text shrinks.
   const wrapper: HTMLElement = codeMirrorInstance.getWrapperElement()
+  const lines = wrapper.querySelector('.CodeMirror-code')
   const initialWidth = wrapper.clientWidth
-  const needsMeasurement = (): boolean => {
-    if (viewport?.windowed) return true
-    const lines = wrapper.querySelector<HTMLElement>('.CodeMirror-lines')
-    const sizer = wrapper.querySelector<HTMLElement>('.CodeMirror-sizer')
-    if (!lines || !sizer) return true
-    const height = parseFloat(sizer.style.minHeight)
-    return !Number.isFinite(height) || Math.abs(height - lines.offsetHeight) > 1
+  const needsMeasurement = (renderedHeight: number): boolean => {
+    if (!lines) return true
+    // Compare only the rendered range. A long document has estimated heights
+    // outside this range, and ordinary edits already update the line tree.
+    const { from, to } = codeMirrorInstance.getViewport()
+    const height = codeMirrorInstance.heightAtLine(to, 'local') - codeMirrorInstance.heightAtLine(from, 'local')
+    return Math.abs(height - renderedHeight) > 1
+  }
+  const observeLayout = (): void => {
+    resizeObserver?.observe(wrapper)
+    if (lines) resizeObserver?.observe(lines)
   }
   let measuredWidth = 0
   let measuredHeight = 0
-  resizeObserver = new ResizeObserver(([entry], observer) => {
-    const { width, height } = entry.contentRect
-    if (width <= 0 || (width === measuredWidth && (!viewport?.windowed || height === measuredHeight))) return
+  let measuredTextHeight = 0
+  resizeObserver = new ResizeObserver((entries, observer) => {
+    const box = entries.find(entry => entry.target === wrapper)?.contentRect
+    const width = box?.width ?? measuredWidth
+    if (width <= 0) return
+    const height = viewport?.windowed ? box?.height ?? measuredHeight : 0
+    const renderedHeight = entries.find(entry => entry.target === lines)?.contentRect.height ?? measuredTextHeight
+    // Construction already measured the first full-height layout.
     const firstLayout = !measuredWidth
+    const resized = firstLayout
+      ? viewport?.windowed || initialWidth !== Math.round(width)
+      : width !== measuredWidth || height !== measuredHeight
+    if (!firstLayout && !resized && renderedHeight === measuredTextHeight) return
     measuredWidth = width
     measuredHeight = height
+    measuredTextHeight = renderedHeight
+    if (!resized && !needsMeasurement(renderedHeight)) {
+      if (firstLayout) updateActiveHeadingFromScroll()
+      return
+    }
     // Rewrapping changes the observed element's own height. Refresh in this
     // frame, then sample the latest width before the next resize delivery.
-    observer.unobserve(wrapper)
+    observer.disconnect()
     resumeResizeFrame = requestAnimationFrame(() => {
       resumeResizeFrame = undefined
-      observer.observe(wrapper)
+      observeLayout()
     })
-    // Construction has already painted the initial line set. A refresh
-    // rebuilds every rendered line, even if the first observation is identical.
-    if (!firstLayout || initialWidth !== Math.round(width) || needsMeasurement()) viewport?.refresh(codeMirrorInstance)
-    updateActiveHeadingFromScroll()
-
-    // A late font can change line heights without a width change. Only a
-    // full-height editor can compare all rendered lines with the line tree.
-    if (firstLayout && document.fonts.status === 'loading') {
-      void document.fonts.ready.then(() => {
-        if (viewDestroyed.value || editor.value !== codeMirrorInstance) return
-        if (!needsMeasurement()) return
-        viewport?.refresh(codeMirrorInstance)
-        updateActiveHeadingFromScroll()
-      })
-    }
+    refreshLayout()
   })
-  resizeObserver.observe(wrapper)
+  observeLayout()
 
   releaseViewState = registerSourceViewState({
     documentId: () => tabId.value,

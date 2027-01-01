@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test'
+import type CodeMirror from 'codemirror'
 import type { ElectronApplication, Page } from 'playwright'
-import { clickMenuById, launchWithMarkdown, makeRoomForOutline, pressHistoryShortcut, sendIpcToRenderer } from './helpers'
+import {
+  clickMenuById, enterSourceMode, exitSourceMode, launchWithMarkdown, makeRoomForOutline,
+  pressHistoryShortcut, sendIpcToRenderer
+} from './helpers'
 
 const MARKDOWN = '# A\n\n## B\n\n### B1\n\n#### B2\n\n## C\n\n### C1\n'
 const ALL_LABELS = ['A', 'B', 'B1', 'B2', 'C', 'C1']
@@ -123,6 +127,82 @@ test.describe('TOC state belongs to each open tab (#4914)', () => {
       await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
       await switchTab(app, page, 0)
       await expect.poll(() => visibleLabels(page)).toEqual(renamed)
+    })
+  }
+
+  for (const selection of ['paragraph end', 'next heading', 'source mode']) {
+    test(`deleting the first folded section leaves its namesake expanded (${selection})`, async() => {
+      const markdown = '# 章节\n\n## 甲\n\n第一段\n\n# 章节\n\n## 乙\n\n第二段\n'
+      await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, markdown)
+      await expect.poll(() => visibleLabels(page)).toEqual(['章节', '甲', '章节', '乙'])
+      await page.locator('.side-bar-toc .el-tree-node__expand-icon').first().click()
+      await expect.poll(() => visibleLabels(page)).toEqual(['章节', '章节', '乙'])
+
+      if (selection === 'source mode') {
+        await enterSourceMode(page, app)
+        await page.locator('.CodeMirror').evaluate(el => {
+          const cm = (el as HTMLElement & { CodeMirror: CodeMirror.Editor }).CodeMirror
+          cm.replaceRange('', { line: 0, ch: 0 }, { line: 6, ch: 0 })
+        })
+        await exitSourceMode(page, app)
+      } else {
+        const mac = process.platform === 'darwin'
+        if (selection === 'next heading') {
+          await page.locator('.mu-editor h1').last().click()
+          await page.keyboard.press(mac ? 'Meta+ArrowLeft' : 'Home')
+        } else {
+          await page.locator('.mu-editor .mu-paragraph-content').first().click()
+          await page.keyboard.press(mac ? 'Meta+ArrowRight' : 'End')
+        }
+        await page.keyboard.press(mac ? 'Meta+Shift+ArrowUp' : 'Control+Shift+Home')
+        await page.keyboard.press('Backspace')
+      }
+      await expect(page.locator('.mu-editor h1')).toHaveCount(1)
+      await expect(page.locator('.mu-editor h2')).toContainText('乙')
+      await expect(page.locator('.side-bar-toc .el-tree > .el-tree-node')).toHaveAttribute('aria-expanded', 'true')
+      await expect.poll(() => visibleLabels(page)).toEqual(['章节', '乙'])
+
+      await switchTab(app, page, 0)
+      await expect.poll(() => visibleLabels(page)).toEqual(ALL_LABELS)
+      await switchTab(app, page, 1)
+      await expect.poll(() => visibleLabels(page)).toEqual(['章节', '乙'])
+    })
+  }
+
+  for (const folded of [0, 1]) {
+    test(`deleting the first of two identical sections in source mode with section ${folded + 1} folded`, async() => {
+      const section = '# Chapter\n\n## Details\n\nSame text\n\n'
+      await sendIpcToRenderer(app, 'mt::new-untitled-tab', true, section.repeat(2).trimEnd() + '\n')
+      const roots = page.locator('.side-bar-toc .el-tree > .el-tree-node')
+      await expect(roots).toHaveCount(2)
+      await roots.nth(folded).locator(':scope > .el-tree-node__content .el-tree-node__expand-icon').click()
+      await expect(roots.nth(folded)).toHaveAttribute('aria-expanded', 'false')
+
+      await enterSourceMode(page, app)
+      await page.locator('.CodeMirror').evaluate(el => {
+        const cm = (el as HTMLElement & { CodeMirror: CodeMirror.Editor }).CodeMirror
+        cm.setSelection({ line: 0, ch: 0 }, { line: 6, ch: 0 })
+        cm.focus()
+      })
+      await page.keyboard.press('Backspace')
+      const expanded = String(folded !== 1)
+      const checkHistory = async(): Promise<void> => {
+        await pressHistoryShortcut(app, page, 'undo')
+        await expect(roots).toHaveCount(2)
+        await expect(roots.first()).toHaveAttribute('aria-expanded', 'true')
+        await expect(roots.last()).toHaveAttribute('aria-expanded', expanded)
+        await pressHistoryShortcut(app, page, 'redo')
+        await expect(roots).toHaveCount(1)
+        await expect(roots).toHaveAttribute('aria-expanded', expanded)
+      }
+      await expect(roots).toHaveCount(1)
+      await expect(roots).toHaveAttribute('aria-expanded', expanded)
+      await checkHistory()
+      await exitSourceMode(page, app)
+      await expect(roots).toHaveAttribute('aria-expanded', expanded)
+      await expect(page.locator('.mu-editor h1')).toHaveCount(1)
+      await page.locator('.mu-editor h2').click()
+      await checkHistory()
     })
   }
 

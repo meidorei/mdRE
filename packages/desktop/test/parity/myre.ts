@@ -10,6 +10,7 @@ import type CodeMirror from 'codemirror'
 import type { Locator, Page } from 'playwright'
 import type { MyRE } from '@myre/core'
 import { isolatePasteFiles, openBenchmarkFile, settle, until } from './editor'
+import { blockEdges, exerciseBlockEdges, exerciseParagraphRun, exerciseReplaceAll, exerciseTreeTransactions } from './myreTransactions'
 import { markWindowsProfile, startPortable } from './webview'
 
 const input = '# Title\n\nFirst paragraph\n\nSecond line\n'
@@ -36,9 +37,9 @@ const itemQuotes = [
   '1. 审阅', '   > 一致📝', '2. > 备注', '   > 保留原文', ''
 ]
 
-const itemFences = [
+const itemFences = (close: string) => [
   '- 运行', '  ```sh', '  echo 📝', '  ```', '  复核',
-  '- ~~~~txt', '    原样  ', '  ~~~~', '- 完成', ''
+  '- ~~~~txt', '    原样  ', close, '- 完成', ''
 ]
 
 const itemHeadings = [
@@ -49,15 +50,21 @@ const quoteAndReply = [
   '* > 摘录📝', '  > 引文续行', '', '  回到正文', '', '* 下一项', ''
 ]
 
+const trailingBlocks = (close: string) => [
+  ':tada: [帮助][manual]', '', '[Release   Notes]', '',
+  '[manual]: ./help.md \'写作手册\'', '', '[release notes]:   ./notes.md  "变更📝"', '',
+  '~~~txt', '边界📝', close, '', '&amp; 编码', '', '<https://example.org/notes>', ''
+]
+
 const indented = [
   '正文📝', '- 甲', '\t- 子项', '\t  - 末级', '-', '  续写', '- 乙', '# 结束', '',
   '1. 开始', '   ', '   - 左', '   - 右', '2. 末尾', '',
   ...quotedTask,
   ...itemQuotes,
-  ...itemFences,
+  ...itemFences('  ~~~~~  '),
   ...itemHeadings,
   ...quoteAndReply,
-  ':tada: [帮助][manual]', '', '[manual]: ./help.md \'写作手册\'', ''
+  ...trailingBlocks('   ~~~~~  ')
 ].join('\n')
 
 type Mode = 'WebAssembly' | 'fallback' | 'interrupted' | 'baseline' | 'previous'
@@ -152,16 +159,21 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
     ...quotedTask,
     // The next list has a different marker. The writer keeps them adjacent.
     ...itemQuotes.slice(0, -1),
-    ...itemFences.slice(0, -1),
+    ...itemFences('  ~~~~').slice(0, -1),
     ...itemHeadings.slice(0, -1),
     ...quoteAndReply,
-    ':tada: [帮助][manual]', '', '[manual]: ./help.md \'写作手册\'', ''
+    ...trailingBlocks('~~~')
   ].join('\n')
   const leaf = page.locator('.mu-editor li li li .mu-paragraph-content')
   const itemQuote = page.locator('.mu-editor li > blockquote .mu-paragraph-content')
   const reply = page.locator('.mu-editor li > blockquote + p .mu-paragraph-content')
   const codes = page.locator('.mu-editor li pre.mu-fenced-code .mu-codeblock-content')
   const title = page.locator('.mu-editor li h2')
+  const checkShortcut = async() => {
+    const link = page.locator('.mu-editor a.mu-reference-link').filter({ hasText: 'Release Notes' })
+    assert.equal(await link.getAttribute('href'), './notes.md')
+    assert.equal(await link.getAttribute('title'), '变更📝')
+  }
   const checkHeadings = async(expected: string) => {
     await title.waitFor()
     assert((await title.innerText()).includes(expected))
@@ -177,6 +189,8 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
     assert.equal(await page.locator('.mu-editor li').count(), 21)
     await checkHeadings('审阅📝')
     assert.deepEqual(await codes.allTextContents(), ['echo 📝', '  原样  '])
+    assert.equal(await page.locator('.mu-editor pre.mu-fenced-code .mu-codeblock-content').last().textContent(), '边界📝')
+    assert.equal(await page.locator('.mu-editor a[href="https://example.org/notes"]').count(), 1)
     assert.equal(await leaf.innerText(), text)
     assert.deepEqual(await page.locator('.mu-editor ol li li .mu-paragraph-content').allInnerTexts(), ['左', '右'])
     const quote = page.locator('.mu-editor blockquote').filter({ hasText: '复查' })
@@ -191,6 +205,7 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
     const link = page.locator('.mu-editor a.mu-reference-link').filter({ hasText: '帮助' })
     assert.equal(await link.getAttribute('href'), './help.md')
     assert.equal(await link.getAttribute('title'), '写作手册')
+    await checkShortcut()
   }
   const indexCount = () => page.evaluate<number>(() => Reflect.get(window, '__myRECalls').indexed)
   const before = await indexCount()
@@ -199,6 +214,19 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
   await until(page, 'open tab-indented lists without rewriting ' + format, s => s.name === file && s.text === indented && !s.dirty)
   await checkTree('末级')
   assert.equal((await indexCount()) > before, mode === 'WebAssembly', 'Only the active Rust module must index this file')
+  if (format === 'lf') {
+    // Exercise the WebView's full parser past the module's input limit.
+    // Keep the large source and its result inside the page, off the live document.
+    const oversized = await leaf.evaluate(node => {
+      const { myRE } = Reflect.get(node, '__MYRE_BLOCK__') as { myRE: MyRE }
+      const { jsonState } = myRE.editor
+      const source = 'a'.repeat(8 * 1024 * 1024) + '\n\n[Foo   Bar]\n\n[foo bar]: ./file.md\n'
+      const state = jsonState.markdownToState(source)
+      return { count: state.length, matches: jsonState.getMarkdownFromState(state) === source }
+    })
+    assert.deepEqual(oversized, { count: 3, matches: true })
+    console.log('PASS oversized paragraph and reference', mode)
+  }
   await leaf.click()
   await page.keyboard.press('End')
   await page.keyboard.insertText(' 已读📝')
@@ -288,6 +316,7 @@ const exerciseIndentation = async(page: Page, dir: string, mode: Mode, format: '
   await checkHeadings('审阅📝 通过')
   assert.deepEqual(await codes.allTextContents(), ['echo 📝 通过', '  原样  '])
   assert.equal(await reply.innerText(), '回到正文 通过')
+  await checkShortcut()
   assert.deepEqual(await itemQuote.allInnerTexts(), ['一致📝 通过', '备注\n保留原文', '摘录📝\n引文续行'])
   assert.deepEqual(readFileSync(file), bytes(replied))
 }
@@ -298,11 +327,19 @@ const exerciseListWhitespace = async(page: Page, dir: string) => {
   const file = join(dir, '列表正文与代码.md')
   const raw = [
     '# 样本', '', '123.', '     [x] 原文', '\t续写', '124. [ ] 待办', '',
-    '分隔', '', '-     code  ', '        ', '- next', '', '收尾', ''
+    '分隔', '', '-     code  ', '        ', '- next', '',
+    '五格', '', ' -    第一项📝', '', '     单独代码', '',
+    '六格', '', ' -    第二项📝', '', '      项内段落', '', '收尾', ''
   ].join('\n')
   const check = async() => {
     await page.locator('.mu-editor li .mu-paragraph-content').filter({ hasText: '[x] 原文' }).waitFor()
     await page.locator('.mu-editor li .mu-code').filter({ hasText: 'code' }).waitFor()
+    // CommonMark 257–258 differ by one space at the content column.
+    const code = page.locator('.mu-editor .mu-code').filter({ hasText: '单独代码' })
+    await code.waitFor()
+    assert.equal(await code.evaluate(el => el.closest('li') === null), true)
+    const item = page.locator('.mu-editor li').filter({ hasText: '第二项📝' })
+    assert.deepEqual(await item.locator('.mu-paragraph-content').allInnerTexts(), ['第二项📝', '项内段落'])
     const tasks = page.locator('.mu-editor .mu-task-list-checkbox')
     assert.equal(await tasks.count(), 1)
     assert.equal(await tasks.isChecked(), false)
@@ -314,7 +351,9 @@ const exerciseListWhitespace = async(page: Page, dir: string) => {
   await page.locator('.mu-editor .mu-paragraph-content').filter({ hasText: '收尾' }).click()
   await page.keyboard.press('End')
   await page.keyboard.insertText(' 确认')
-  const draft = raw.replace('收尾', '收尾 确认')
+  // Only the loose item's padding can be normalized. Narrowing the first
+  // marker would pull the standalone code into the list.
+  const draft = raw.replace('收尾', '收尾 确认').replace(' -    第二项📝\n\n      项内段落', '- 第二项📝\n\n  项内段落')
   await until(page, 'keep list whitespace on an unrelated edit', s => s.dirty && s.text === draft)
   await editFirstLineInSource(page)
   const expected = draft.replace('# 样本', '# 样本 复查')
@@ -382,7 +421,8 @@ const exerciseBoundaries = async(page: Page, dir: string) => {
   const raw = [
     '# 兼容性 📝', '', '> a. 子项', '续行', '>    ## 标题', '', '收尾', '',
     '>>>', 'literal', '>>>', '[site]: ./notes.md', '',
-    '- [ref]: /path', '  [正文][ref]', '- -    child', '  sibling', '- last', '',
+    '- [ref]: /path', '  [正文][ref]', '- -    child', '  sibling',
+    '- <https://example.org/list>', '  ---', '- last', '',
     '[^id]: first', '      second', '    third', '', '', '    separate code', ''
   ].join('\n')
   writeFileSync(file, raw, { flag: 'wx' })
@@ -405,6 +445,46 @@ const exerciseBoundaries = async(page: Page, dir: string) => {
   await heading.waitFor()
   assert.equal(await page.locator('.mu-editor .mu-paragraph-content').filter({ hasText: 'literal' }).count(), 1)
   assert.equal(await page.locator('.mu-editor .mu-code').filter({ hasText: 'separate code' }).count(), 1)
+  assert.equal(await page.locator('.mu-editor li .mu-thematic-break').count(), 1)
+  assert.equal(await page.locator('.mu-editor li a[href="https://example.org/list"]').count(), 1)
+}
+
+const exerciseReferencePaste = async(page: Page, dir: string) => {
+  const file = join(dir, '引用目标.md')
+  const raw = 'AB\n\n[说明][Straße   文档]: detail\n\n[STRASSE 文档]: ./old.md "[STRASSE 文档]"\n'
+  const content = '前📝\n\n[STRASSE 文档]: ./new.md\n\n后'
+  const changed = raw.replace('AB', 'A' + content + 'B')
+  writeFileSync(file, raw, { flag: 'wx' })
+  const check = async(step: string, text: string, saved = raw) => {
+    await until(page, step, s => s.name === file && s.text === text && s.dirty === (text !== saved))
+    const link = page.locator('.mu-editor .mu-paragraph-content a.mu-reference-link')
+    assert.equal(await link.count(), 1)
+    assert.equal(await link.getAttribute('href'), text === raw ? './old.md' : './new.md')
+    assert.equal(readFileSync(file, 'utf8'), saved)
+  }
+  await openBenchmarkFile(page, file)
+  await check('open reference before a colon', raw)
+  const anchor = page.locator('.mu-editor .mu-paragraph-content').first()
+  await anchor.click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('ArrowLeft')
+  await settle(page)
+  assert(await anchor.evaluate((node, text) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    return !node.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  }, content))
+  await check('paste the winning definition', changed)
+  await page.keyboard.press('Control+z')
+  await check('restore the previous target', raw)
+  await page.keyboard.press('Control+y')
+  await check('restore the pasted target', changed)
+  await page.keyboard.press('Control+s')
+  await check('save both definitions', changed, changed)
+  await page.keyboard.press('Control+w')
+  await until(page, 'close saved definitions', s => !s.tabs.includes(file))
+  await openBenchmarkFile(page, file)
+  await check('reopen the updated target', changed, changed)
 }
 
 // A GitHub alert copied as HTML has two paragraphs. Switching the
@@ -659,8 +739,12 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
     }
     // Install the probe only in the disposable page, before its next boot.
     // A passing fallback alone must not mask a missing module or a CSP error.
-    await page.addInitScript(({ block, source }) => {
-      const calls = { loads: 0, parsed: 0, inline: 0, code: 0, measured: 0, keys: 0, traps: 0, fences: 0, indexed: 0, styled: false }
+    await page.addInitScript(({ block, source, edges }) => {
+      const calls = {
+        loads: 0, parsed: 0, inline: 0, code: 0, measured: 0, keys: 0, traps: 0, fences: 0, indexed: 0, styled: false,
+        edges: 0, plans: 0, trees: 0, candidates: 0, inverses: 0, batches: 0, aborted: 0,
+        textPreviews: 0, textInverses: 0
+      }
       Object.defineProperty(window, '__myRECalls', { value: calls })
       WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
         construct(Target, args: [WebAssembly.Module, WebAssembly.Imports?]) {
@@ -677,14 +761,62 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
           if (typeof reserve !== 'function' || !(memory instanceof WebAssembly.Memory) || typeof spans !== 'function') {
             throw new Error('Missing MyRE input or index exports')
           }
+          const { plan_siblings: plan, plan_tree: tree, preview_text: preview, invert_text: invert, invert_siblings: batch } = api
+          const { text_batch: textBatch } = api
           let candidate = 0
+          let edgeSource = 0
           Object.defineProperty(instance, 'exports', { value: {
             ...api,
             input(length: number, ascii: number) {
               const address = reserve(length, ascii)
               candidate = !ascii && length === source.length ? address : 0
+              edgeSource = !ascii && length === edges.length ? address : 0
               return address
             },
+            ...typeof tree === 'function' ? {
+              plan_tree() {
+                const result = tree()
+                if (result) calls.trees++
+                return result
+              }
+            } : {},
+            ...typeof invert === 'function' ? {
+              invert_text(length: number) {
+                const result = invert(length)
+                if (result) calls.inverses++
+                return result
+              }
+            } : {},
+            ...typeof batch === 'function' ? {
+              invert_siblings(...args: number[]) {
+                const result = batch(...args)
+                if (result) calls.batches++
+                return result
+              }
+            } : {},
+            ...typeof textBatch === 'function' ? {
+              text_batch(inverse: number) {
+                const result = textBatch(inverse)
+                if (result) calls[inverse ? 'textInverses' : 'textPreviews']++
+                return result
+              }
+            } : {},
+            ...typeof plan === 'function' && typeof preview === 'function' ? {
+              plan_siblings(length: number) {
+                const result = plan(length)
+                if (result) calls.plans++
+                return result
+              },
+              preview_text(length: number) {
+                if (Reflect.get(window, '__interruptTransaction')) {
+                  calls.aborted++
+                  throw new WebAssembly.RuntimeError('Simulated transaction interruption after sibling planning')
+                }
+                const result = preview(length)
+                if (result) calls.candidates++
+                return result
+              }
+            } : {},
             ...typeof width === 'function' ? {
               fence_width(tilde: number) {
                 calls.fences++
@@ -694,6 +826,9 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
             parse_blocks(flags: number) {
               const count = parse(flags)
               if (count) calls.parsed++
+              if (count && edgeSource && String.fromCharCode(...new Uint16Array(memory.buffer, edgeSource, edges.length)) === edges) {
+                calls.edges++
+              }
               // A different parse on the same page must not satisfy this probe.
               if (count && candidate && String.fromCharCode(...new Uint16Array(memory.buffer, candidate, source.length)) === source) {
                 const index = new Uint32Array(memory.buffer, spans(), count * 3)
@@ -706,12 +841,17 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
                   [source.indexOf('备注'), 2, 3],
                   [source.indexOf('> 保留原文'), 6, 32],
                   [source.indexOf('```sh'), '```sh\n  echo 📝\n  ```'.length, 33],
-                  [source.indexOf('~~~~txt'), '~~~~txt\n    原样  \n  ~~~~'.length, 0],
+                  [source.indexOf('~~~~txt'), '~~~~txt\n    原样  \n  ~~~~~  '.length, 0],
                   [source.indexOf('## 审阅📝'), '## 审阅📝'.length, 0],
                   [source.indexOf('### 结论 ###'), '### 结论 ###'.length, 34],
                   [source.indexOf('摘录📝'), '摘录📝'.length, 3],
                   [source.indexOf('> 引文续行'), '> 引文续行'.length, 32],
-                  [source.indexOf('回到正文'), '回到正文'.length, 31]
+                  [source.indexOf('回到正文'), '回到正文'.length, 31],
+                  [source.indexOf('[Release   Notes]'), '[Release   Notes]'.length, 0],
+                  [source.indexOf('[release notes]'), '[release notes]:   ./notes.md  "变更📝"'.length, 20],
+                  [source.indexOf('~~~txt\n边界'), '~~~txt\n边界📝\n   ~~~~~  '.length, 9],
+                  [source.indexOf('&amp; 编码'), '&amp; 编码'.length, 0],
+                  [source.indexOf('<https://example.org/notes>'), '<https://example.org/notes>'.length, 0]
                 ]
                 if (ranges.every(([start, length, kind]) => index.some((offset, i) =>
                   i % 3 === 0 && offset === start && index[i + 1] === start + length && index[i + 2] === kind))) calls.indexed++
@@ -744,7 +884,7 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
           return instance
         }
       })
-    }, { block: mode === 'fallback', source: indented })
+    }, { block: mode === 'fallback', source: indented, edges: blockEdges })
     await page.reload({ waitUntil: 'domcontentloaded' })
     const scale = await page.evaluate(() => window.devicePixelRatio)
     console.log('Device scale', mode, scale)
@@ -816,6 +956,7 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
       await exerciseIndentation(page, dir, mode, 'lf')
       await exerciseIndentation(page, dir, mode, 'bom-crlf')
       await exerciseListWhitespace(page, dir)
+      await exerciseBlockEdges(page, dir, active, editFirstLineInSource)
     }
     const calls = await page.evaluate(() => Reflect.get(window, '__myRECalls'))
     if (mode === 'WebAssembly') assert(calls.styled, 'The editor must start after its styles are ready')
@@ -835,11 +976,16 @@ const exercise = async(root: string, exe: string, mode: Mode) => {
       await exerciseAlertList(page, dir)
       await exerciseTabFootnote(page, dir)
       await isolatePasteFiles(page)
+      await exerciseReferencePaste(page, dir)
       await exerciseAlertPaste(page, dir, '')
       await exerciseAlertPaste(page, dir, '\n')
+      await exerciseTreeTransactions(page, dir, active)
+      await exerciseReplaceAll(page, dir, active)
+      await exerciseParagraphRun(page, dir, active)
+      if (active) await exerciseParagraphRun(page, dir, true, true)
     }
     assert.deepEqual(errors, [])
-    console.log('PASS', mode, calls)
+    console.log('PASS', mode, await page.evaluate(() => Reflect.get(window, '__myRECalls')))
     assert.equal(await page.evaluate(() => window.devicePixelRatio), scale, 'Display scale changed during ' + mode)
     return { scale, layout, blocks, markdown: saved.text, wraps, lists }
   } catch (error) {

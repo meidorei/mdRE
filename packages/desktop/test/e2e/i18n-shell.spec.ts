@@ -42,19 +42,38 @@ for (const language of getSupportedLanguages()) {
           const label = el.querySelector('.document-statistics__file-label')
           const value = el.querySelector('.document-statistics__file-value')
           if (!label || !value) return null
-          const labelRect = label.getBoundingClientRect()
-          const valueRect = value.getBoundingClientRect()
-          return {
-            stacked: valueRect.top >= labelRect.bottom,
-            labelFits: label.scrollWidth <= label.clientWidth + 1,
-            valueFits: value.scrollWidth <= value.clientWidth + 1
+          const measure = () => {
+            const bounds = el.getBoundingClientRect()
+            const a = label.getBoundingClientRect()
+            const b = value.getBoundingClientRect()
+            const gap = parseFloat(getComputedStyle(el).columnGap)
+            return {
+              fitsInline: a.width + gap + b.width <= bounds.width,
+              inline: b.left >= a.right + gap - 1 && Math.abs(b.right - bounds.right) <= 1 &&
+                Math.abs((a.top + a.bottom) - (b.top + b.bottom)) <= 2,
+              stacked: b.top >= a.bottom,
+              rowFits: el.scrollWidth <= el.clientWidth + 1,
+              labelFits: label.scrollWidth <= label.clientWidth + 1,
+              valueFits: value.scrollWidth <= value.clientWidth + 1
+            }
+          }
+          const normal = measure()
+          // Keep each translation intact while forcing the pair onto separate lines.
+          const width = el.style.width
+          try {
+            el.style.width = `${Math.max(label.scrollWidth, value.scrollWidth) + 1}px`
+            return { normal, narrow: measure() }
+          } finally {
+            el.style.width = width
           }
         })
-        expect(layout).toEqual({
-          stacked: true,
-          labelFits: true,
-          valueFits: true
+        const fits = { rowFits: true, labelFits: true, valueFits: true }
+        expect(layout?.normal).toMatchObject({
+          ...fits,
+          inline: layout?.normal.fitsInline,
+          stacked: !layout?.normal.fitsInline
         })
+        expect(layout?.narrow).toEqual({ ...fits, fitsInline: false, inline: false, stacked: true })
       }
       await page.keyboard.press('Escape')
     } finally {

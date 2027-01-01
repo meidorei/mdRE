@@ -58,7 +58,18 @@
           :aria-label="t('titleBar.applicationMenu')"
           @click.stop="handleMenuClick"
         >
-          <span class="text-center-vertical">&#9776;</span>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.35"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+          </svg>
         </button>
         <document-statistics
           v-if="wordCount"
@@ -405,17 +416,19 @@ div.title > span > .path > bdi > span {
   display: flex;
   align-items: center;
   padding-inline: 8px;
-  gap: 3px;
   width: auto;
   max-width: 180px;
 }
 .frameless-titlebar-menu {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
+  width: 32px;
+  height: 28px;
+  border-radius: 7px;
   color: var(--ui-secondary);
+}
+.left-toolbar :deep(.document-statistics-trigger.el-button) {
+  padding-left: 2px;
 }
 .frameless-titlebar-menu:hover {
   color: var(--ui-ink);
@@ -457,9 +470,6 @@ div.title > span > .path > bdi > span {
   left: 50%;
   transform: translateX(-50%) translateY(-50%);
 }
-.frameless-titlebar-menu {
-  color: var(--sideBarColor);
-}
 .frameless-titlebar-close:hover {
   background-color: rgb(228, 79, 79);
 }
@@ -474,11 +484,6 @@ div.title > span > .path > bdi > span {
   fill: #ffffff;
 }
 
-.text-center-vertical {
-  display: inline-block;
-  vertical-align: middle;
-  line-height: normal;
-}
 @media (max-width: 685px) {
   .title { padding-inline: 139px; }
   .path > bdi > span:not(.filename) { display: none; }

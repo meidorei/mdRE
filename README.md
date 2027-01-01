@@ -64,7 +64,7 @@ pnpm run dev
 | [共享界面](packages/desktop/src/renderer/src/) · [桌面接口](packages/desktop/src/shared/host/bridge.ts) | Vue 3 页面、标签、源码模式、两套宿主共用的调用契约        |
 | [Electron 主进程](packages/desktop/src/main/) · [preload](packages/desktop/src/preload/index.ts)        | 原版实现、菜单模板、快捷键定义和行为对照                  |
 | [myRE 编辑引擎](packages/myre/README.md)                                                                | 所见即所得编辑、Markdown 转换、事务、选区、历史、浮动工具 |
-| [myRE 文本计算](packages/myre/rust/src/lib.rs) · [WASM 适配](packages/myre/src/utils/rustText.ts)      | 原生字数统计、窗口内的块与行内扫描、序列化辅助计算        |
+| [myRE 文本计算](packages/myre/rust/src/lib.rs) · [WASM 适配](packages/myre/src/utils/rustText.ts)       | 原生字数统计、窗口内的块与行内扫描、序列化辅助计算        |
 | [文档转换库](packages/convert/README.md) · [转换宿主](packages/desktop/src-tauri/src/conversion.rs)     | DOCX、ODT、EPUB 等格式的导入导出、资源解析与写盘          |
 | [开发约定](AGENTS.md) · [myRE 约定](packages/myre/AGENTS.md)                                            | 修改边界、代码风格、按风险验证                            |
 | [上游归档](archive/marktext/)                                                                           | MarkText 历史资料，当前构建与行为以工作区代码为准         |

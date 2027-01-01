@@ -33,6 +33,13 @@ const PARAGRAPH_COMMANDS: Readonly<Record<string, string>> = {
   'task-list': 'paragraph.task-list'
 }
 
+const QUICK_INSERT_COMMANDS: Readonly<Record<string, string>> = {
+  ...PARAGRAPH_COMMANDS,
+  ...FORMAT_COMMANDS,
+  sup: 'format.superscript',
+  sub: 'format.subscript'
+}
+
 const FRONT_COMMANDS: Readonly<Record<string, string>> = {
   ...PARAGRAPH_COMMANDS,
   duplicate: 'edit.duplicate',
@@ -52,7 +59,7 @@ export const createMyREShortcutResolvers = (
 
   return {
     format: (action: string): string => resolve(FORMAT_COMMANDS, action),
-    paragraph: (action: string): string => resolve(PARAGRAPH_COMMANDS, action),
+    paragraph: (action: string): string => resolve(QUICK_INSERT_COMMANDS, action),
     front: (action: string): string => resolve(FRONT_COMMANDS, action)
   }
 }

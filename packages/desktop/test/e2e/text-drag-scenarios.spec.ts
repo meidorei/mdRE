@@ -3,7 +3,9 @@ import type { ElectronApplication, Page } from 'playwright'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { clickMenuById, launchElectron, launchWithMarkdown, sendIpcToRenderer, waitForEditor } from './helpers'
+import {
+  clickMenuById, focusWindow, launchElectron, launchWithMarkdown, openPreferencesWindow, sendIpcToRenderer, waitForEditor
+} from './helpers'
 import { windowsSession } from '../parity/specHost'
 
 interface IContentElement extends HTMLElement {
@@ -250,8 +252,25 @@ for (const action of ['Escape', 'outside', 'blur', 'read-only', 'replace']) {
           })
           expect(blurred).toBe(true)
         } else {
-          const window = await app.browserWindow(page)
-          await window.evaluate(window => window.blur())
+          // Give focus a real destination within this test's app. Playwright's
+          // focus emulation otherwise hides the native blur from the page.
+          const session = await page.context().newCDPSession(page)
+          try {
+            await session.send('Emulation.setFocusEmulationEnabled', { enabled: false })
+            expect(await page.evaluate(() => document.hasFocus())).toBe(true)
+            await expect(page.locator('.mu-text-drag-preview')).toBeVisible()
+            const signal = await page.evaluateHandle(() => {
+              const state = { trusted: false }
+              window.addEventListener('blur', event => { state.trusted = event.isTrusted }, { once: true })
+              return state
+            })
+            await focusWindow(app, await openPreferencesWindow(app))
+            await expect.poll(() => signal.evaluate(state => state.trusted)).toBe(true)
+            await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false)
+            await signal.dispose()
+          } finally {
+            await session.detach()
+          }
         }
         await expect(page.locator('.mu-text-drag-preview')).toHaveCount(0)
       }

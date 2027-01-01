@@ -7,6 +7,7 @@ import { join, isAbsolute, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import type { Page } from 'playwright'
+import { benchmarkDirectory } from './benchPaths'
 import { openBenchmarkFile, settle, showBenchmarkTabs, tableDocument } from './editor'
 import { sha256 } from './myreComparison'
 import { startPortable, markWindowsProfile } from './webview'
@@ -268,7 +269,7 @@ const main = async() => {
       const exe = edition === 'tauri' ? tauri : before
       if (exe === '-') continue
       assert(isAbsolute(exe))
-      const folder = join(root, edition + '-' + round)
+      const folder = benchmarkDirectory(root, edition === 'tauri', round, count)
       const profile = join(folder, 'profile')
       mkdirSync(profile, { recursive: true })
       writeFileSync(join(profile, 'preferences.json'), JSON.stringify({
@@ -280,7 +281,7 @@ const main = async() => {
       for (const launch of ['fresh', 'repeat'] as const) {
         const host = await startPortable(exe, runtime, profile)
         const ready = performance.now()
-        const values: Sample = { startupMs: host.startup, refreshHz }
+        const values: Sample = { startupMs: host.startup, refreshHz, fixtureDirectoryUnits: folder.length }
         const events: Measurement['events'] = {}
         console.log(edition, round, launch, 'ready', host.startup)
         try {

@@ -1,4 +1,4 @@
-// tsx test/parity/myreGroups.ts <external directory> <before.exe> <after.exe>
+// tsx test/parity/myreGroups.ts <external directory> <before.exe> <after.exe> [--grouped-baseline]
 // Keep real browser selection and composition across a layout group boundary.
 import { strict as assert } from 'node:assert'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -82,7 +82,9 @@ const switchStyleDuringInput = async(page: Page, session: CDPSession, file: stri
   }
 }
 
-const exercise = async(page: Page, file: string, variant: string) => {
+type Layout = 'legacy' | 'grouped' | 'custom'
+
+const exercise = async(page: Page, file: string, variant: Layout) => {
   const lines = Array.from({ length: 1200 }, (_, i) => 'paragraph ' + (10000 + i))
   const initial = lines.join('\n\n')
   writeFileSync(file, initial, { flag: 'wx' })
@@ -97,7 +99,7 @@ const exercise = async(page: Page, file: string, variant: string) => {
   const edge = 96
   const last = lines[0].length
   const groups = page.locator('.mu-editor .mu-paragraph-group')
-  if (variant === 'after') {
+  if (variant === 'grouped') {
     assert(await groups.count() > 2)
     assert.equal(await groups.first().locator('p').count(), edge)
   } else {
@@ -195,7 +197,7 @@ const exercise = async(page: Page, file: string, variant: string) => {
 
   // Older builds cut the range separately and can retain part of the IME
   // preedit. Require a single undo in both new layouts.
-  if (variant !== 'before') {
+  if (variant !== 'legacy') {
     await isolatePasteFiles(page)
     const checkReplacement = async(action: string, text: string) => {
       const replaced = initial.replace(lines[edge - 1] + '\n\n' + lines[edge],
@@ -249,7 +251,7 @@ const exercise = async(page: Page, file: string, variant: string) => {
   await openBenchmarkFile(page, file)
   await verify('reopen', saved, false)
   assert.equal(await blocks.nth(edge).textContent(), lines[edge] + '你好')
-  if (variant === 'after') await switchStyleDuringInput(page, session, file, saved)
+  if (variant === 'grouped') await switchStyleDuringInput(page, session, file, saved)
   await session.detach()
   return { layout, selections, all, copied, saved: sha256(file) }
 }
@@ -350,44 +352,57 @@ const exerciseSections = async(page: Page, file: string, previous: string, group
   return { expanded, folded, selected }
 }
 
-const exerciseDocuments = async(page: Page, root: string, name: string) => {
+const exerciseDocuments = async(page: Page, root: string, name: string, layout: Layout) => {
   const file = join(root, name + '.md')
-  const body = await exercise(page, file, name)
-  const sections = await exerciseSections(page, join(root, name + '-sections.md'), file, name === 'after')
+  const body = await exercise(page, file, layout)
+  const sections = await exerciseSections(page, join(root, name + '-sections.md'), file, layout === 'grouped')
   return { body, sections }
 }
 
+const editingResult = ({ body, sections }: Awaited<ReturnType<typeof exerciseDocuments>>) => {
+  const { selections, all, copied, saved } = body
+  return { selections, all, copied, saved, selected: sections.selected }
+}
+
 const main = async() => {
-  const [output, before, after] = process.argv.slice(2)
+  const [output, before, after, flag, ...extra] = process.argv.slice(2)
+  assert(!extra.length && (flag === undefined || flag === '--grouped-baseline'))
   const outside = relative(resolve('../..'), output)
   assert(isAbsolute(output) && (isAbsolute(outside) || outside.startsWith('..' + sep)))
   assert(isAbsolute(before) && isAbsolute(after))
   mkdirSync(output, { recursive: true })
   const root = mkdtempSync(join(output, 'myre-groups-'))
   console.log(root)
-  let reference: Awaited<ReturnType<typeof exerciseDocuments>> | undefined
-  for (const [name, exe] of [['before', before], ['after', after], ['custom', after]]) {
+  const run = async(name: string, exe: string, layout: Layout) => {
     const profile = join(root, name)
     mkdirSync(profile)
     markWindowsProfile(profile)
     writeFileSync(join(profile, 'preferences.json'), JSON.stringify({
       language: 'zh-CN', autoSave: false, openFilesInNewWindow: false,
-      customCss: name === 'custom' ? '.mu-container > p { color: inherit }' : ''
+      customCss: layout === 'custom' ? '.mu-container > p { color: inherit }' : ''
     }))
     const host = await launchWindows(exe, profile, [])
     const errors: string[] = []
     host.page.on('pageerror', e => errors.push(e.message))
     try {
       await host.page.locator('.mu-editor .mu-content').first().waitFor()
-      const result = await exerciseDocuments(host.page, root, name)
+      const result = await exerciseDocuments(host.page, root, name, layout)
       writeFileSync(join(root, name + '.json'), JSON.stringify({ program: sha256(exe), ...result }))
-      if (reference) assert.deepEqual(result, reference, 'Changed layout, selection or saved bytes')
-      else reference = result
+      return result
     } finally {
       await host.close()
+      assert.deepEqual(errors, [])
     }
-    assert.deepEqual(errors, [])
   }
+  const reference = await run('before', before, flag ? 'grouped' : 'legacy')
+  const current = await run('after', after, 'grouped')
+  assert.deepEqual(current, reference, 'Changed layout, selection or saved bytes')
+  // Current screen typography is intentionally disabled by custom CSS.
+  // Compare all geometry within each style and editing across both styles.
+  const control = flag ? await run('before-custom', before, 'custom') : reference
+  const custom = await run('custom', after, 'custom')
+  assert.deepEqual(custom, control, 'Changed custom layout, selection or saved bytes')
+  assert.deepEqual(editingResult(custom), editingResult(current), 'Editing depends on custom CSS')
   console.log('PASS paragraph group boundaries, layout and custom styles')
 }
 

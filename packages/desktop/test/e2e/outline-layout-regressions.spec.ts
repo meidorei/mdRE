@@ -92,6 +92,43 @@ const expectAccurateHeading = async(): Promise<void> => {
   await expect(page.locator('.side-bar-toc .is-current > .el-tree-node__content .el-tree-node__label')).toHaveText('Section 8')
 }
 
+test('source heading measurements follow larger and smaller code fonts at the same width', async() => {
+  await enterSourceMode(page, app)
+  await expectAccurateHeading()
+  const source = page.locator('.source-code .CodeMirror')
+  const width = await source.evaluate(el => el.clientWidth)
+  const heading = source.locator('.CodeMirror-line').filter({ hasText: '# Section 8' })
+  const offset = () => heading.evaluate(node => {
+    const pane = node.closest('.source-code')
+    if (!pane) throw new Error('Missing source view')
+    return node.getBoundingClientRect().top - pane.getBoundingClientRect().top
+  })
+  const initialOffset = await offset()
+  // A pending window resize can make CodeMirror measure the new font before
+  // ResizeObserver runs. Exercise its setSize path without relying on a timer.
+  await source.evaluate(el => {
+    const sheet = document.querySelector('#ag-common-style')
+    if (!sheet) throw new Error('Missing editor styles')
+    const observer = new MutationObserver(() => {
+      if (getComputedStyle(el).fontSize !== '20px') return
+      observer.disconnect()
+      const cm = (el as HTMLElement & { CodeMirror: CodeMirror.Editor }).CodeMirror
+      cm.setSize(null, null)
+    })
+    observer.observe(sheet, { childList: true })
+  })
+  for (const codeFontSize of [20, 12]) {
+    await page.evaluate(size => {
+      window.electron.ipcRenderer.send('mt::set-user-preference', { codeFontSize: size })
+    }, codeFontSize)
+    await expect(source).toHaveCSS('font-size', `${codeFontSize}px`)
+    expect(await source.evaluate(el => el.clientWidth)).toBe(width)
+    await expect.poll(headingMeasurement).toEqual({ expectedLine: 28, actualLine: 28 })
+    await expect.poll(async() => Math.abs(await offset() - initialOffset)).toBeLessThan(4)
+    await expect(page.locator('.side-bar-toc .is-current > .el-tree-node__content')).toHaveText('Section 8')
+  }
+})
+
 test('source heading measurements follow outline dragging without a window resize', async() => {
   await enterSourceMode(page, app)
   await expectAccurateHeading()

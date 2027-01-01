@@ -5,6 +5,7 @@ import { strict as assert } from 'node:assert'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { Measurement } from './bench'
+import { checkDirectoryUnits } from './benchPaths'
 import { checkScroll, countScrollFramesOver, scrollFrames, scrollSummary, type ScrollTrial } from './scrollResults'
 import type { Row } from './search'
 
@@ -58,6 +59,7 @@ assert(startupOnly ? !searchFile && !scrollFile : searchFile, 'Do not mix startu
 const bench: Measurement[] = JSON.parse(readFileSync(benchFile, 'utf8'))
 const baseline = bench[0]?.edition === 'baseline' ? 'baseline' : 'electron'
 const rounds = checkPairs(bench, ['fresh', 'repeat'], row => row.launch)
+const fixtureDirectoryUnits = checkDirectoryUnits(bench.map(row => row.values.fixtureDirectoryUnits))
 
 // Older Electron pairs have no companion files. A migration score always
 // requires matching program hashes for all three workloads.
@@ -109,7 +111,7 @@ if (startupOnly) {
   const focused = bench.filter(row => row.values.focused).length
   const visible = bench.filter(row => row.values.visible).length
   const clockInterval = summarize(bench.map(row => row.values.clockInterval))
-  console.log(JSON.stringify({ rounds, refreshHz, programs, focused, visible, clockInterval, metrics }, null, 2))
+  console.log(JSON.stringify({ rounds, refreshHz, programs, fixtureDirectoryUnits, focused, visible, clockInterval, metrics }, null, 2))
 } else {
   const searches: Row[] = JSON.parse(readFileSync(searchFile, 'utf8'))
   const modes = ['quick', 'sidebar']
@@ -210,8 +212,11 @@ if (startupOnly) {
       return { key, minimumReductionPercent: minimum, met: minimum === 0 ? delta <= 0 : percent !== null && percent <= -minimum }
     })
     const missed = goals.filter(goal => !goal.met).map(goal => goal.key)
-    return { met: goals.length - missed.length, total: goals.length, missed, goals }
+    return {
+      met: goals.length - missed.length, total: goals.length, missed, goals,
+      ...saved.editorHeights ? { editorHeights: saved.editorHeights } : {}
+    }
   }
   const acceptance = scrollFile ? migrationGoals(scrollFile) : undefined
-  console.log(JSON.stringify({ rounds, searchRounds, refreshHz, programs, quickWaits, metrics, acceptance }, null, 2))
+  console.log(JSON.stringify({ rounds, searchRounds, refreshHz, programs, fixtureDirectoryUnits, quickWaits, metrics, acceptance }, null, 2))
 }

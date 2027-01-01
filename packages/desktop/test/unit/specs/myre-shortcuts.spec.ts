@@ -48,14 +48,21 @@ describe.each([
     expect(resolve[surface](action)).toBe(acceleratorToLabel(bindings.get(command) ?? '', isMac))
     if (surface === 'paragraph') expect(resolve.front(action)).toBe(resolve.paragraph(action))
   })
+
+  it.each(['link', 'image', 'inline_code', 'strong'])('only adds %s to slash commands', (action) => {
+    expect(resolve.paragraph(action)).toBe(resolve.format(action))
+    expect(resolve.front(action)).toBe('')
+  })
 })
 
 it('reads live overrides and clears removed or unbound entries without a default fallback', () => {
   let bindings: Record<string, string> = { 'format.strong': 'Ctrl+Alt+F12' }
   const resolve = createMyREShortcutResolvers((id) => bindings[id], false)
   expect(resolve.format('strong')).toBe('Ctrl+Alt+F12')
+  expect(resolve.paragraph('strong')).toBe('Ctrl+Alt+F12')
   bindings = { 'format.strong': '' }
   expect(resolve.format('strong')).toBe('')
+  expect(resolve.paragraph('strong')).toBe('')
   bindings = {}
   expect(resolve.format('strong')).toBe('')
   expect(resolve.format('color')).toBe('')

@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
+import { benchmarkDirectory } from './benchPaths'
 import { sha256 } from './myreComparison'
 import { markWindowsProfile, startPortable } from './webview'
 
@@ -148,7 +149,7 @@ async function main() {
   for (let round = 0; round < +repeats; ++round) {
     const editions: Row['edition'][] = round % 2 ? ['tauri', baseline] : [baseline, 'tauri']
     for (const edition of editions) {
-      const profile = join(directory, edition + '-' + round)
+      const profile = benchmarkDirectory(directory, edition === 'tauri', round, +repeats)
       mkdirSync(profile)
       writeFileSync(join(profile, 'preferences.json'), JSON.stringify({
         language: 'en', autoSave: false, openFolderInNewWindow: false, openFilesInNewWindow: false

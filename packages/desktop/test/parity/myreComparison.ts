@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Page } from 'playwright'
+import { benchmarkDirectory } from './benchPaths'
 import { showBenchmarkTabs } from './editor'
 import { emulatedRatio, markWindowsProfile, startPortable } from './webview'
 
@@ -14,19 +15,21 @@ export const paragraphs = '.editor-component .mu-paragraph-content'
 type Sample = { size: number; [key: string]: number | string }
 
 export const compareMyRE = async(
-  suite: 'keys' | 'views',
+  suite: 'keys' | 'views' | 'paste' | 'nested' | 'history' | 'replace',
   exercise: (page: Page, directory: string, size: 1000 | 10000, useVariant: boolean) => Promise<Sample[]>
 ) => {
   const args = process.argv.slice(2)
-  const variant = suite === 'keys' ? 'arrows' : 'sections'
-  const useVariant = args.at(-1) === `--${variant}`
+  const nested = args.at(-1) === '--nested-html' ? 'nested-html' : 'nested'
+  const paste = args.at(-1) === '--batch-dom' ? 'batch-dom' : args.at(-1) === '--batch' ? 'batch' : 'phases'
+  const variant = { keys: 'arrows', views: 'sections', paste, nested, history: '', replace: '' }[suite]
+  const useVariant = !!variant && args.at(-1) === `--${variant}`
   if (useVariant) args.pop()
   const scenario = useVariant ? variant : suite
   const [output, before, after, count = '6', ...extra] = args
   const rounds = Number(count)
   assert(output && before && after && !extra.length && Number.isSafeInteger(rounds) && rounds > 0,
-    `Expected an external directory, two executables, optional rounds and optional --${variant}`)
-  const rowsPerSize = suite === 'keys' ? 2 : 1
+    'Expected an external directory, two executables and optional rounds' + (variant ? ' and optional --' + variant : ''))
+  const rowsPerSize = suite === 'views' ? 1 : 2
   const local = relative(resolve('../..'), output)
   assert(isAbsolute(output) && (isAbsolute(local) || local.startsWith('..' + sep)))
   assert(isAbsolute(before) && isAbsolute(after))
@@ -41,7 +44,7 @@ export const compareMyRE = async(
   for (let round = 0; round < rounds; round++) {
     const order: (keyof typeof programs)[] = round % 2 ? ['after', 'before'] : ['before', 'after']
     for (const edition of order) {
-      const directory = join(root, `${edition}-${round}`)
+      const directory = benchmarkDirectory(root, edition === 'after', round, rounds)
       const profile = join(directory, 'profile')
       mkdirSync(profile, { recursive: true })
       markWindowsProfile(profile)
@@ -74,9 +77,14 @@ export const compareMyRE = async(
           }
           writeFileSync(join(root, 'measurements.json'), JSON.stringify({ hashes, rounds, samples }))
         }
-      } finally {
-        await host.close()
+      } catch (error) {
+        // A forced shutdown must not hide the failed check or its input.
+        await host.close().catch(closeError => {
+          throw new AggregateError([error, closeError], 'Measurement and window shutdown both failed')
+        })
+        throw error
       }
+      await host.close()
       assert.deepEqual(errors, [])
     }
   }

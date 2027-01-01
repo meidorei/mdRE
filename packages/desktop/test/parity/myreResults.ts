@@ -59,10 +59,13 @@ const duration = (value: unknown, name: string) => {
 const savePhases = ['toCheckpointMs', 'checkpointMs', 'toSaveMs', 'receiptMs', 'domMs', 'detectMs'] as const
 const saveGaps = ['frameGapMs', 'timerGapMs', 'pollGapMs'] as const
 const saveFields = [...savePhases, ...saveGaps, 'pageMs'] as const
+const actionFields = ['toActionMs', 'actionToCheckpointMs'] as const
 type SaveProbe = Record<typeof saveFields[number], number> & {
   focused: boolean
   visible: boolean
   activeContent?: boolean
+  toActionMs?: number
+  actionToCheckpointMs?: number
 }
 
 const checkSaving = (row: Row) => {
@@ -72,6 +75,12 @@ const checkSaving = (row: Row) => {
   const time = duration(p.pageMs, 'pageMs')
   const total = savePhases.reduce((sum, key) => sum + duration(p[key], key), 0)
   assert(Math.abs(total - time) <= tolerance, 'Inconsistent save timeline')
+  if (actionTiming) {
+    const split = actionFields.reduce((sum, key) => sum + duration(p[key], key), 0)
+    assert(Math.abs(split - p.toCheckpointMs) <= tolerance, 'Inconsistent save action timeline')
+  } else {
+    assert(actionFields.every(key => !(key in p)), 'Partial save action observations')
+  }
   // The renderer uses a different clock with 0.1 ms resolution.
   assert(time <= Number(row.saveMs) + 0.2, 'Save timeline exceeds the driver measurement')
   for (const key of saveGaps) assert(duration(p[key], key) <= time + tolerance, 'Gap exceeds the save timeline')
@@ -93,19 +102,90 @@ assert.deepEqual(display, [1200, 800, initial[2] * Math.fround(1 / initial[2])])
 // the original run directory or a named archive, otherwise leave it open.
 const keyboard = 'index' in samples[0]
 const arrows = keyboard && 'left0' in samples[0]
-const views = !keyboard && group === undefined
+const paste = 'pasted' in samples[0]
+const history = 'historyEdit' in samples[0]
+const batch = history && 'commitMs' in samples[0]
+const replace = batch && 'searchMs' in samples[0]
+const dom = 'targeting' in samples[0]
+if (dom) assert(batch && !replace, 'DOM targeting requires batch paste')
+const frameDetails = history && 'undoFontsMs' in samples[0]
+const nested = paste && samples[0].container === 'list'
+const repeated = nested && 'trial' in samples[0]
+const phases = paste && 'parseMs' in samples[0]
 const variant = /^(?:myre|muya)-(views|sections)-/.exec(basename(dirname(file)))?.[1] ??
   /^(views|sections)\.json$/.exec(basename(file))?.[1]
-const scenario = group ?? (views ? variant ?? 'views/sections' : arrows ? 'arrows' : 'keys')
+if (paste) assert(!keyboard && group === undefined)
+if (history) assert(!keyboard && !paste && group === undefined)
 if (group !== undefined) {
   assert(typeof group === 'string' && Object.hasOwn(cases, group) && !keyboard)
   assert(option === undefined || option === '--open' || option === '--events' || option === '--save')
   assert.equal(trace, option === '--events')
 } else assert(option === undefined && trace === undefined)
-const labels = group ? cases[group] : views ? ['1000', '10000'] : ['1000-0', '1000-500', '10000-0', '10000-5000']
-const fields = keyboard
-  ? ['englishMs', 'deleteEnglishMs', 'chineseMs', 'deleteChineseMs', 'leftMs', 'rightMs', 'splitMs', 'mergeMs']
-  : views ? ['openMs', 'toSourceMs', 'insertMs', 'restoreMs', 'undoMs', 'redoMs', 'saveMs'] : ['openMs', 'saveMs']
+const pastePhases = phases ? ['html', 'parse', 'create', 'mount', 'enqueue', 'preview', 'caret', 'flush'] : []
+const { scenario, labels, fields } = (() => {
+  if (group) return { scenario: group, labels: cases[group], fields: ['openMs', 'saveMs'] }
+  if (history) {
+    const edits = replace ? ['replace32', 'replace512'] : batch ? ['root512', 'list512'] : ['text', 'drag']
+    const fields = ['undo', 'redo'].flatMap(key => [
+      key + 'Ms', key + 'FramesMs',
+      ...frameDetails ? [key + 'FontsMs', key + 'FirstFrameMs', key + 'NextFrameMs'] : []
+    ])
+    if (batch) fields.push('commitMs', 'totalMs')
+    if (replace) fields.push('searchMs', 'replaceMs', 'flushMs')
+    return {
+      scenario: replace ? 'replace' : dom ? 'batch-dom' : batch ? 'batch' : 'history',
+      labels: [1000, 10000].flatMap(size => edits.map(edit => size + '-' + edit)),
+      fields
+    }
+  }
+  if (repeated) return {
+    scenario: 'nested-html',
+    labels: ['1000-20-1', '1000-20-2', '10000-20-1', '10000-20-2'],
+    fields: ['commitMs', 'totalMs', 'previewMs', 'previewCalls', 'lastPreviewMs']
+  }
+  if (paste) return {
+    scenario: nested ? 'nested' : phases ? 'paste-phases' : 'paste',
+    labels: ['1000-20', '1000-512', '10000-20', '10000-512'],
+    fields: ['commitMs', 'totalMs', ...pastePhases.flatMap(name => [name + 'Ms', name + 'Calls'])]
+  }
+  if (keyboard) return {
+    scenario: arrows ? 'arrows' : 'keys',
+    labels: ['1000-0', '1000-500', '10000-0', '10000-5000'],
+    fields: ['englishMs', 'deleteEnglishMs', 'chineseMs', 'deleteChineseMs', 'leftMs', 'rightMs', 'splitMs', 'mergeMs']
+  }
+  return {
+    scenario: variant ?? 'views/sections',
+    labels: ['1000', '10000'],
+    fields: ['openMs', 'toSourceMs', 'insertMs', 'restoreMs', 'undoMs', 'redoMs', 'saveMs']
+  }
+})()
+
+const checkPaste = (row: Row, count: number) => {
+  assert.equal(row.pasted, count)
+  if (nested) assert.equal(row.container, 'list')
+  assert.equal(Object.keys(row).length, 7 + fields.length + Number(nested) + Number(repeated))
+  const commit = duration(row.commitMs, 'commitMs')
+  assert(commit <= duration(row.totalMs, 'totalMs'), 'Commit follows frame completion')
+  if (repeated) {
+    const calls = duration(row.previewCalls, 'previewCalls')
+    const time = duration(row.previewMs, 'previewMs')
+    assert(Number.isSafeInteger(calls) && calls > 0)
+    assert(duration(row.lastPreviewMs, 'lastPreviewMs') <= time && time <= commit + tolerance)
+  }
+  let measured = 0
+  for (const name of pastePhases) {
+    const calls = duration(row[name + 'Calls'], name + 'Calls')
+    assert(Number.isSafeInteger(calls))
+    if (name === 'html') assert.equal(calls, Number(count === 20))
+    else if (name === 'parse' || name === 'caret') assert.equal(calls, 1)
+    else if (name === 'create' || name === 'mount') assert.equal(calls, count - 1)
+    else assert(calls > 0)
+    const time = duration(row[name + 'Ms'], name + 'Ms')
+    if (!calls) assert.equal(time, 0)
+    measured += time
+  }
+  assert(measured <= commit + tolerance, 'Paste phases exceed commit time')
+}
 const arrowPairs = 12
 assert.equal(samples.length, rounds * 2 * labels.length, 'Incomplete or extra rounds')
 const saved: Record<string, string> = {}
@@ -117,6 +197,7 @@ const saveActivity = option === '--save'
 // document. Never count an unobserved checkpoint as a metadata-only one.
 const contentCheckpoints: Record<string, { before: number; after: number }> | undefined =
   saveActivity && (samples[0].saving as SaveProbe)?.activeContent !== undefined ? {} : undefined
+const actionTiming = saveActivity && (samples[0].saving as SaveProbe)?.toActionMs !== undefined
 // Older --events files have phase timings only. Keep them readable, but
 // reject a partial set of focus, visibility or long-task observations.
 const activityCounts = () => ({ events: 0, visible: 0, focused: 0, withLongTask: 0, over100ms: 0, frameOver100ms: 0 })
@@ -153,6 +234,7 @@ for (let round = 0; round < rounds; round++) {
       assert.deepEqual([row.round, row.edition, row.size], [round, edition, size], 'Unexpected sample order')
       assert.deepEqual(row.initial, initial, 'Native display changed')
       assert.deepEqual(row.display, display, 'Emulated display changed')
+      assert.equal(row.targeting, dom ? 'dom' : undefined, 'Mixed paragraph targeting')
       if (keyboard) {
         assert.equal(row.index, Number(label.split('-')[1]))
         assert.equal(Object.keys(row).length, 6 + (arrows ? 2 * arrowPairs : fields.length))
@@ -160,6 +242,30 @@ for (let round = 0; round < rounds; round++) {
         const digest = sha256(row.sha256)
         saved[label] ??= digest
         assert.equal(digest, saved[label], 'Saved bytes differ for ' + label)
+      }
+      if (paste) checkPaste(row, Number(label.split('-')[1]))
+      if (repeated) {
+        assert.equal(row.trial, Number(label.split('-')[2]), 'Unexpected paste trial')
+        assert.equal(row.sha256, saved[size + '-20-1'], 'Repeated HTML paste differs')
+      }
+      if (history) {
+        assert.equal(row.historyEdit, label.split('-')[1])
+        assert.equal(Object.keys(row).length, 7 + fields.length + Number(dom))
+        if (batch) assert(frameDetails && duration(row.commitMs, 'commitMs') <= duration(row.totalMs, 'totalMs'))
+        if (replace) {
+          const commit = duration(row.replaceMs, 'replaceMs') + duration(row.flushMs, 'flushMs')
+          assert(Math.abs(commit - Number(row.commitMs)) <= tolerance, 'Inconsistent replacement timeline')
+        }
+        for (const key of ['undo', 'redo']) {
+          const sync = duration(row[key + 'Ms'], key)
+          const total = duration(row[key + 'FramesMs'], key + 'Frames')
+          assert(sync <= total)
+          if (frameDetails) {
+            const waits = ['FontsMs', 'FirstFrameMs', 'NextFrameMs']
+              .reduce((sum, phase) => sum + duration(row[key + phase], key + phase), 0)
+            assert(Math.abs(sync + waits - total) <= tolerance, 'Inconsistent history timeline')
+          }
+        }
       }
       if (group) {
         assert.equal(row.name, label)
@@ -209,6 +315,7 @@ for (let round = 0; round < rounds; round++) {
         assert(!('activeContent' in b || 'activeContent' in a), 'Partial checkpoint observations')
       }
       for (const key of saveFields) add(key, b[key], a[key])
+      if (actionTiming) for (const key of actionFields) add(key, b[key], a[key])
       for (const key of ['visible', 'focused'] as const) {
         saveActivity.before[key] += Number(b[key])
         saveActivity.after[key] += Number(a[key])
