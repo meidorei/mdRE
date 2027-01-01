@@ -3,6 +3,7 @@ import type { IBulletListState, IOrderListState, ITaskListState, TState } from '
 import { indentationWidth } from '../utils/indentation';
 import { definitionBeforeText } from '../utils/marked/extensions/referenceDefinitionTabs';
 import { getHtmlBlockBoundary, interruptsListText } from '../utils/marked/htmlBlockBoundary';
+import { listTextBeforeRule } from '../utils/marked/lexBlock';
 import { isAnyListState } from './types';
 
 export type TBlockSeparation = 'adjacent' | 'blank-line' | 'two-blank-lines' | 'quote-end' | 'rewrite-required';
@@ -167,15 +168,12 @@ export class BlockBoundaryResolver {
             return beforeIndentedCode(previous, next.text);
 
         if (previous.name === 'paragraph') {
-            // A literal CR ends the paragraph before a dash rule, so the
-            // dashes cannot become a Setext underline. A blank loosens the list.
-            if (next.name === 'thematic-break' && previous.text.endsWith('\r'))
-                return true;
             if ((next.name === 'paragraph' || next.name === 'thematic-break')
                 && definitionBeforeText(previous.text, next.text)) {
                 return true;
             }
-            return this._interruptsParagraph(next);
+            return this._interruptsParagraph(next)
+                || (next.name === 'thematic-break' && listTextBeforeRule(previous.text, next.text));
         }
 
         if (isAnyListState(previous))

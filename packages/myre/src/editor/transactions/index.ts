@@ -37,6 +37,7 @@ const EDITING_RULES: TEditingRule[] = [listLoosenessOperations];
  */
 export class EditTransactions {
     private _pending: JSONOp = null;
+    private _lastTextIndex = -1;
     private _pendingSource: ChangeSource | undefined;
     private _candidate: readonly TState[] | null = null;
     private _pendingHistory: 'merge' | 'isolated' = 'merge';
@@ -51,7 +52,7 @@ export class EditTransactions {
         private _options: () => IMyREOptions,
         private _commit: (transaction: ICompletedTransaction) => void,
         private _rollback: () => void,
-        private _applyPending: (operation: JSONOp, options: ITransactionOptions, preview: readonly TState[]) => void,
+        private _applyPending: (operation: JSONOp, options: ITransactionOptions, preview: readonly TState[], previous?: readonly TState[]) => void,
         private _getSelection: () => Nullable<TSelectionState> = () => null,
     ) {}
 
@@ -113,6 +114,7 @@ export class EditTransactions {
         if (operation === null)
             return;
         this.captureSelection();
+        this._lastTextIndex = -1;
         this._pending = json1.type.compose(this._pending, deepClone(operation));
         this._candidate = null;
         if (source === ChangeSource.User || this._pendingSource === undefined)
@@ -129,12 +131,49 @@ export class EditTransactions {
         this.enqueue(json1.insertOp(path, asDoc(state)));
     }
 
+    /** Consecutive siblings share a parent path and one candidate snapshot. */
+    insertOperations(parent: Path, index: number, states: readonly TState[]) {
+        const cursor = json1.type.writeCursor();
+        cursor.at(parent, () => {
+            for (const state of states) {
+                cursor.descend(index++);
+                cursor.write('i', asDoc(state));
+                cursor.ascend();
+            }
+        });
+        this.enqueue(cursor.get());
+    }
+
     removeOperation(path: Path) {
         this.enqueue(json1.removeOp(path));
     }
 
+    moveOperation(from: Path, to: Path) {
+        this.enqueue(json1.moveOp(from, to));
+    }
+
     editOperation(path: Path, diff: TDiff[]) {
-        this.enqueue(json1.editOp(path, 'text-unicode', diff));
+        const operation = json1.editOp(path, 'text-unicode', diff);
+        if (!operation)
+            return;
+        const index = path.length === 2 && path[1] === 'text' && typeof path[0] === 'number' ? path[0] : -1;
+        // Replace-all visits each block once in document order. Independent
+        // edits at increasing top-level indices are already in JSON1 order.
+        // Only append to a run we started, never across a structural edit.
+        if (this._pending && this._lastTextIndex >= 0 && index > this._lastTextIndex) {
+            const next = deepClone(operation);
+            if (Array.isArray(this._pending[0]))
+                this._pending.push(next);
+            else
+                this._pending = [this._pending, next];
+            this._candidate = null;
+            this._lastTextIndex = index;
+            return;
+        }
+        const first = !this._pending;
+        this.enqueue(operation);
+        if (first)
+            this._lastTextIndex = index;
     }
 
     replaceOperation(path: Path, before: Doc, after: Doc) {
@@ -148,10 +187,11 @@ export class EditTransactions {
     /** Operations inside a scope join it; standalone operations flush earlier edits first. */
     apply(operation: JSONOp, options: ITransactionOptions = {}) {
         if (this._depth > 0 && !options.replay && (options.history ?? 'merge') === 'merge') {
+            const previous = !options.selection && Array.isArray(operation?.at(-1)) ? this.candidateState : undefined;
             const next = this._state.preview(json1.type.compose(this._pending, operation));
             this.enqueue(operation, options.source);
             this._candidate = next;
-            this._applyPending(deepClone(operation), options, next);
+            this._applyPending(deepClone(operation), options, next, previous);
             return;
         }
         this.assertStandalone();
@@ -192,6 +232,7 @@ export class EditTransactions {
             cancelAnimationFrame(this._rafId);
         this._rafId = null;
         this._pending = null;
+        this._lastTextIndex = -1;
         this._pendingSource = undefined;
         this._candidate = null;
         this._pendingHistory = 'merge';

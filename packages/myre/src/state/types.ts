@@ -111,6 +111,9 @@ export interface IBulletListState {
 export interface ITableRowState {
     name: 'table.row';
     children: ITableCellState[];
+    // GFM hides cells beyond the header width. Keep their original source
+    // after the last visible separator so editing another block is lossless.
+    syntax?: { trailingCells: string };
 }
 
 export interface ITableCellMeta {

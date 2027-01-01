@@ -1,6 +1,7 @@
 //! Synchronous, import-free WebAssembly interface. Rust owns every buffer.
 //! A window copies ASCII or UTF-16 into input(), then consumes the result before
 //! its next call. No guest function accepts a caller-supplied pointer.
+use super::blocks::{BlockFallback, try_block_spans};
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -9,8 +10,12 @@ struct Workspace {
     ascii: Vec<u8>,
     metrics: [u32; 6],
     spans: Vec<[usize; 3]>,
+    block_fallback: Option<BlockFallback>,
     runs: Vec<[usize; 2]>,
     backticks: Vec<[usize; 4]>,
+    candidate: Vec<u16>,
+    change: [usize; 5],
+    siblings: Vec<[usize; 4]>,
 }
 
 thread_local! {
@@ -107,16 +112,23 @@ pub extern "C" fn parse_blocks(flags: u32) -> usize {
     WORK.with_borrow_mut(|work| {
         let spans = if work.ascii.is_empty() {
             String::from_utf16(&work.text)
-                .ok()
-                .and_then(|text| super::block_spans_with_options(&text, options))
+                .map_err(|_| BlockFallback::Encoding)
+                .and_then(|text| try_block_spans(&text, options))
         } else {
             std::str::from_utf8(&work.ascii)
-                .ok()
-                .and_then(|text| super::block_spans_with_options(text, options))
+                .map_err(|_| BlockFallback::Encoding)
+                .and_then(|text| try_block_spans(text, options))
         };
+        work.block_fallback = spans.as_ref().err().copied();
         work.spans = spans.unwrap_or_default();
         work.spans.len()
     })
+}
+
+/// Optional diagnostic for the last parse_blocks call. No document data.
+#[unsafe(no_mangle)]
+pub extern "C" fn block_fallback() -> u32 {
+    WORK.with_borrow(|work| work.block_fallback.map_or(0, |reason| reason as u32))
 }
 
 #[unsafe(no_mangle)]
@@ -160,4 +172,97 @@ pub extern "C" fn scan_inline() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn runs() -> *const usize {
     WORK.with_borrow(|work| work.runs.as_ptr().cast())
+}
+
+/// The candidate and its descriptor are borrowed only until the next call.
+/// A zero pointer means that the *entire* operation needs JSON1.
+#[unsafe(no_mangle)]
+pub extern "C" fn preview_text(source_length: usize) -> *const usize {
+    WORK.with_borrow_mut(|work| {
+        let Some(change) =
+            super::transaction::preview_text(&work.text, source_length, &mut work.candidate)
+        else {
+            return std::ptr::null();
+        };
+        work.change = [
+            work.candidate.as_ptr() as usize,
+            work.candidate.len(),
+            change.start,
+            change.before_end,
+            change.after_end,
+        ];
+        work.change.as_ptr()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn invert_text(source_length: usize) -> *const usize {
+    WORK.with_borrow_mut(|work| {
+        if super::transaction::invert_text(&work.text, source_length, &mut work.candidate).is_none()
+        {
+            return std::ptr::null();
+        }
+        work.change[0] = work.candidate.as_ptr() as usize;
+        work.change[1] = work.candidate.len();
+        work.change.as_ptr()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn text_batch(inverse: bool) -> *const usize {
+    WORK.with_borrow_mut(|work| {
+        if super::transaction::text_batch(&work.text, inverse, &mut work.candidate).is_none() {
+            return std::ptr::null();
+        }
+        work.change[0] = work.candidate.as_ptr() as usize;
+        work.change[1] = work.candidate.len();
+        work.change.as_ptr()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn plan_siblings(before_len: usize) -> usize {
+    WORK.with_borrow_mut(|work| {
+        if super::transaction::plan_siblings(&work.text, before_len, &mut work.siblings).is_some() {
+            work.siblings.len()
+        } else {
+            0
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn invert_siblings(before_len: usize, anchor: usize, focus: usize) -> usize {
+    WORK.with_borrow_mut(|work| {
+        if super::transaction::invert_siblings(
+            &work.text,
+            before_len,
+            [anchor, focus],
+            &mut work.siblings,
+        )
+        .is_some()
+        {
+            work.siblings.len()
+        } else {
+            0
+        }
+    })
+}
+
+/// Like plan_siblings, borrow the complete result through sibling_ranges.
+/// No slot or path is retained across requests.
+#[unsafe(no_mangle)]
+pub extern "C" fn plan_tree() -> usize {
+    WORK.with_borrow_mut(|work| {
+        if super::transaction::plan_tree(&work.text, &mut work.siblings).is_some() {
+            work.siblings.len()
+        } else {
+            0
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sibling_ranges() -> *const usize {
+    WORK.with_borrow(|work| work.siblings.as_ptr().cast())
 }

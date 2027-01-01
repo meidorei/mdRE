@@ -3,6 +3,8 @@
 mod blocks;
 mod fence;
 mod inline;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod transaction;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
@@ -87,7 +89,11 @@ pub fn word_count(units: impl IntoIterator<Item = u16>) -> WordCount {
         last_lf = false;
         count.paragraph += usize::from(!in_paragraph);
         in_paragraph = true;
-        if (0x4e00..=0x9fa5).contains(&unit) {
+        // A space starts a paragraph but ends a word. Keep this common
+        // boundary out of the CJK and Unicode whitespace checks in WASM.
+        if unit == 0x20 {
+            in_token = false;
+        } else if (0x4e00..=0x9fa5).contains(&unit) {
             count.word += 1;
             count.character += 1;
         } else if is_space(unit) {

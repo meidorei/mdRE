@@ -60,7 +60,11 @@ test.describe('ParagraphFrontButton block reorder', () => {
             handleBox.y + handleBox.height / 2,
         );
         await page.mouse.down();
-        await page.waitForTimeout(400);
+        const shadow = page.locator('.mu-shadow');
+        await expect(shadow).toBeVisible();
+        await expect(shadow).toContainText('PARA-A');
+        await expect(shadow).not.toHaveCSS('box-shadow', 'none');
+        expect(await shadow.evaluate(node => getComputedStyle(node).willChange)).toBe('transform');
 
         // Drag below paragraph B (Y past B's vertical midpoint puts the
         // drop indicator in B's bottom half, i.e. position === 'down').
@@ -71,8 +75,11 @@ test.describe('ParagraphFrontButton block reorder', () => {
         await page.mouse.move(targetX, (handleBox.y + targetY) / 2, { steps: 4 });
         await page.waitForTimeout(120);
         await page.mouse.move(targetX, targetY, { steps: 6 });
-        await page.waitForTimeout(150);
+        await expect.poll(async () => Math.abs((await shadow.boundingBox())!.y - targetY)).toBeLessThan(1);
+        await expect(page.locator('.mu-line-ghost')).toBeVisible();
         await page.mouse.up();
+        await expect(shadow).toHaveCount(0);
+        await expect(page.locator('.mu-line-ghost')).toHaveCount(0);
 
         // Verify the swap landed in state. There's no setTimeout in the
         // mouseUp commit path, but poll anyway because snabbdom patches
@@ -85,5 +92,12 @@ test.describe('ParagraphFrontButton block reorder', () => {
         const finalMd = await getMarkdown(page);
         expect(finalMd).toContain('PARA-A');
         expect(finalMd).toContain('PARA-B');
+        await expect(page.locator(editor.paragraph)).toHaveText(['PARA-B', 'PARA-A']);
+        await page.evaluate(() => window.myRE!.undo());
+        expect(await getMarkdown(page)).toBe(initialMd);
+        await expect(page.locator(editor.paragraph)).toHaveText(['PARA-A', 'PARA-B']);
+        await page.evaluate(() => window.myRE!.redo());
+        expect(await getMarkdown(page)).toBe(finalMd);
+        await expect(page.locator(editor.paragraph)).toHaveText(['PARA-B', 'PARA-A']);
     });
 });

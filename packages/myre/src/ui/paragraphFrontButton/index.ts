@@ -8,6 +8,7 @@ import dragIcon from '../../assets/icons/drag/2.png';
 import BulletList from '../../block/commonMark/bulletList';
 import OrderList from '../../block/commonMark/orderList';
 import { BLOCK_DOM_PROPERTY } from '../../config';
+import { selectionAfterMove } from '../../selection/move';
 import { isMouseEvent, throttle, verticalPositionInRect } from '../../utils';
 import { h, patch } from '../../utils/snabbdom';
 import { getIcon } from './config';
@@ -291,24 +292,14 @@ export class ParagraphFrontButton {
                 return;
             }
 
-            if (position === 'up')
-                block.insertInto(block.parent!, target);
-            else
-                block.insertInto(block.parent!, target.next);
-
-            // TODO: @JOCS, remove use this.selection directly.
-            const { anchorBlock, anchor, focus, isSelectionInSameBlock }
-                = block.myRE.editor.selection ?? {};
-
-            if (
-                isSelectionInSameBlock
-                && anchorBlock
-                && anchorBlock.isInBlock(block)
-            ) {
-                const begin = Math.min(anchor!.offset, focus!.offset);
-                const end = Math.max(anchor!.offset, focus!.offset);
-                anchorBlock.setCursor(begin, end);
-            }
+            this.myRE.transact(() => {
+                const selection = this.myRE.getSelectionState();
+                const from = block.path[0];
+                block.insertInto(block.parent!, position === 'up' ? target : target.next);
+                const to = block.path[0];
+                if (selection && typeof from === 'number' && typeof to === 'number')
+                    this.myRE.setSelection(selectionAfterMove(selection, from, to));
+            });
         }
     };
 

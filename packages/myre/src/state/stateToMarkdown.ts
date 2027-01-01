@@ -27,6 +27,7 @@ import logger from '../utils/logger';
 import { definitionBeforeText } from '../utils/marked/extensions/referenceDefinitionTabs';
 import { rustFenceWidth } from '../utils/rustText';
 import stringWidth from '../utils/stringWidth';
+import { escapeTablePipes } from '../utils/tablePipes';
 import { BlockBoundaryResolver, listContinuation, wideMarkerItem } from './blockBoundary';
 import { isAnyListState, isAtxHeadingState, isSetextHeadingState } from './types';
 
@@ -326,10 +327,6 @@ function endList(text: string, indent: string, continuation: string | undefined)
         return text;
     const start = text.lastIndexOf('\n', text.length - 2) + 1;
     return start ? `${text.slice(0, start)}${indent}${continuation}\n` : text;
-}
-
-function escapeText(str: string) {
-    return str.replace(/(?<!\\)\|/g, '\\|');
 }
 
 // Most blocks are at the document root. Preserve their text without
@@ -986,7 +983,7 @@ export default class ExportMarkdown {
 
         for (const rowState of state.children) {
             tableData.push(
-                rowState.children.map(cell => escapeText(cell.text.trim())),
+                rowState.children.map(cell => escapeTablePipes(cell.text.trim())),
             );
         }
 
@@ -1024,7 +1021,7 @@ export default class ExportMarkdown {
                         })
                         .join('|')
                 }|`;
-            result.push(rs);
+            result.push(rs + (state.children[i].syntax?.trailingCells ?? ''));
             if (i === 0) {
                 const cutOff
                     = `${indent

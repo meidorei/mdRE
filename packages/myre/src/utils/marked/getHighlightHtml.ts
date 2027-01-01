@@ -9,6 +9,7 @@ import footnoteExtension from './extensions/footnote';
 import githubAlertsExtension from './extensions/githubAlerts';
 import inlineDelimitersExtension from './extensions/inlineDelimiters';
 import inlineDiffExtension from './extensions/inlineDiff';
+import longBlocks from './extensions/longBlocks';
 import markExtension from './extensions/mark';
 import mathExtension, { doubleBackslashMathExtension, gfmMathExtension, singleBackslashMathExtension } from './extensions/math';
 import multilineBlockquoteExtension from './extensions/multilineBlockquote';
@@ -47,7 +48,7 @@ export function getHighlightHtml(src: string, options: ILexOption = {}) {
         = options;
 
     // Use a fresh Marked instance; repeated use() chains walkTokens and corrupts repeated renders.
-    const marked = new Marked(markedHighlight({ highlight }), referenceDefinitionTabs());
+    const marked = new Marked(markedHighlight({ highlight }), referenceDefinitionTabs(), longBlocks());
 
     marked.use({
         walkTokens: walkTokens({ texMathDollars, texMathGfm }),

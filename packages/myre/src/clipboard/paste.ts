@@ -9,6 +9,7 @@ import type { IClipboardImage } from './image';
 import type Clipboard from './index';
 import CodeBlockContent from '../block/content/codeBlockContent';
 import LangInputContent from '../block/content/langInputContent';
+import { batchFoldVisibility } from '../block/folding';
 import { ScrollPage } from '../block/scrollPage';
 import { parseInline } from '../inline/parser/lexer';
 import { SelectionDirection } from '../selection/types';
@@ -16,6 +17,7 @@ import { atxHeadingBody, splitAtxHeading } from '../state/headings';
 import HtmlToMarkdown from '../state/htmlToMarkdown';
 import { MarkdownToState } from '../state/markdownToState';
 import { isAnyListState, isParagraphState, markdownListMarker } from '../state/types';
+import { ChangeSource } from '../types';
 import { getClipboardImageFile, getCopyTextType, isHttpUrl, isStandaloneTableHtml, normalizePastedHTML } from '../utils/paste';
 import { pasteClipboardImage, readClipboardImage } from './image';
 import { hasMarkdownSource } from './markdownSource';
@@ -68,14 +70,38 @@ function insertStatesAfter(
     wrapperBlock: Nullable<Parent>,
     states: TState[],
 ): Nullable<Parent> {
-    let wb = wrapperBlock;
-    for (const state of states) {
-        const newBlock = ScrollPage.loadBlock(state.name).create(myRE, state);
-        wb?.parent?.insertAfter(newBlock, wb);
-        wb = newBlock;
+    let last = wrapperBlock;
+    const mount = (state: TState, source: ChangeSource) => {
+        const block = ScrollPage.loadBlock(state.name).create(myRE, state);
+        last?.parent?.insertAfter(block, last, source);
+        last = block;
+    };
+    for (let i = 0; i < states.length;) {
+        if (!last?.parent || !isParagraphState(states[i])) {
+            mount(states[i++], ChangeSource.User);
+            continue;
+        }
+
+        // Paragraph states already contain the final text (including the sewn
+        // tail). Publish the whole run to the transaction before rendering so
+        // links can see later definitions without previewing every prefix.
+        const parent = last.parent;
+        const offset = parent.offset(last);
+        if (offset < 0)
+            throw new Error('Detached paste anchor');
+        let end = i + 1;
+        while (end < states.length && isParagraphState(states[end]))
+            end++;
+        const paragraphs = states.slice(i, end);
+        myRE.editor.transactions.insertOperations(parent.path, offset + 1, paragraphs);
+        batchFoldVisibility(parent, () => {
+            for (const paragraph of paragraphs)
+                mount(paragraph, ChangeSource.Api);
+        });
+        i = end;
     }
 
-    return wb;
+    return last;
 }
 
 function removeEmptyOriginWrapper(originWrapperBlock: Nullable<Parent>): void {

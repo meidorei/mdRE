@@ -82,6 +82,25 @@ describe('scrollPage.updateRefLinkAndImage', () => {
         expect(refreshedTexts(myRE, 'foo bar')).toEqual(['see [FOO   bar]']);
     });
 
+    it('distinguishes a colon after a link or image from a definition', () => {
+        const link = '[link][ref]: detail';
+        const image = '![icon][ref]: detail';
+        const myRE = bootMyRE(`[ref]: ./icon.png "[ref]"\n\n${link}\n\n${image}\n`);
+        expect(refreshedTexts(myRE, 'ref')).toEqual([link, image]);
+    });
+
+    it.each([
+        ['strasse', 'Straße'],
+        ['ΣΣΣ', 'Σςσ'],
+        ['FFI', 'ﬃ'],
+        ['𐐀', '𐐨'],
+    ])('refreshes %s using the same case folding as the reference scanner', (label, lookup) => {
+        const link = `see [文档][${lookup}]`;
+        const image = `![标记][${lookup}]`;
+        const myRE = bootMyRE(`${link}\n\n${image}\n\nsee [${lookup}x]\n`);
+        expect(refreshedTexts(myRE, label)).toEqual([link, image]);
+    });
+
     it('loads a document whose definition label contains metacharacters', () => {
         // Rendering the definition at init calls updateRefLinkAndImage, so the
         // unescaped regex used to throw out of MyRE#init.

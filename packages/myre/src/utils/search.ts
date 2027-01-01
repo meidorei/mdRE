@@ -107,7 +107,7 @@ function createSearchRegExp(source: string, flags: string, isRegexp: boolean): R
     return null;
 }
 
-export function matchString(text: string, value: string, options: ISearchOption): IStringMatch[] {
+export function createSearchMatcher(value: string, options: ISearchOption) {
     const { isCaseSensitive, isWholeWord, isRegexp } = options;
 
     const SPECIAL_CHAR_REG = /[[\]\\^$.|?*+(){}/]/g;
@@ -129,7 +129,13 @@ export function matchString(text: string, value: string, options: ISearchOption)
 
     const regexp = createSearchRegExp(regStr, flag, !!isRegexp);
 
-    return regexp ? alignToGraphemeClusters(text, execAll(regexp, text), !!isRegexp) : [];
+    // Every search exhausts the global regexp, resetting lastIndex. Reuse
+    // its compiled pattern across the blocks of this query only.
+    return (text: string): IStringMatch[] => regexp ? alignToGraphemeClusters(text, execAll(regexp, text), !!isRegexp) : [];
+}
+
+export function matchString(text: string, value: string, options: ISearchOption): IStringMatch[] {
+    return createSearchMatcher(value, options)(text);
 }
 
 // Resolve $nn as group nn, or group n plus a literal digit when nn does not exist.

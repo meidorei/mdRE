@@ -23,6 +23,15 @@ function checkMetrics(text: string) {
 }
 
 describe('combined text metrics and UTF-16 transfer', () => {
+    it('keeps word boundaries and paragraph counts across spaces in both input widths', () => {
+        const ascii = Array.from({ length: 128 }, (_, code) => `a ${String.fromCharCode(code)} b\n\n `).join('');
+        checkMetrics(ascii);
+        checkMetrics(`中${ascii}📝`);
+        checkMetrics(Array.from({ length: 0x10000 }, (_, code) => `a${String.fromCharCode(code)}b `).join(''));
+        for (const separator of [' ', '\t', '\r', '\u00A0', '\u202F', '\u3000', '\uFEFF', '\u200B'])
+            checkMetrics(`a中b${separator}c\n\n${separator}\n\n d `);
+    });
+
     it('keeps sparse edits, split surrogate pairs and lone surrogates exact across copy windows', () => {
         for (const length of [8191, 8192, 8193, 12287, 12288, 12289, 32768]) {
             const source = 'word \n\n '.repeat(Math.ceil(length / 8)).slice(0, length);

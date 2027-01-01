@@ -63,31 +63,21 @@
 }
 
 .mu-format-picker li.item .icon-wrapper i.icon {
-    position: relative;
+    display: flex;
+    width: 16px;
+    height: 16px;
 
-    display: inline-block;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
+    color: var(--mu-format-icon-color, var(--icon-color));
 
-    color: var(--icon-color);
-
-    transition: all 0.25s ease-in-out;
+    transition: color 0.12s ease-out;
 }
 
-.mu-format-picker li.item .icon-wrapper i.icon > i[class^='icon-'] {
-    position: relative;
-    left: -16px;
-
-    display: inline-block;
-    width: 100%;
-    height: 100%;
-
-    filter: drop-shadow(16px 0 currentcolor);
+.mu-format-picker i.icon > svg {
+    pointer-events: none;
 }
 
 .mu-format-picker li.item.active .icon-wrapper i.icon {
-    color: var(--theme-color);
+    color: var(--mu-format-active-color, var(--theme-color));
 }
 
 .mu-format-picker li.item.color {
@@ -111,11 +101,7 @@
     border-radius: 3px;
 }
 
-/* The recolour trick assumes a 16px box (inner offset by -16px + drop-shadow). */
 .mu-format-picker li.item.color .icon-wrapper i.icon {
-    width: 16px;
-    height: 16px;
-
     border-radius: 2px;
     cursor: pointer;
 }

@@ -210,6 +210,34 @@ describe('cursor lookups on long sibling lists', () => {
         expect(list.offset(nodes[506])).toBe(506);
     });
 
+    it('stays near the splice when replaying a long paste in either direction', () => {
+        const list = new LinkedList<IMockNode>();
+        const nodes = Array.from({ length: 10_000 }, createLinkedNode);
+        list.appendMany(nodes);
+        const inserted = Array.from({ length: 512 }, createLinkedNode);
+        const middle = 5_000;
+        expect(list.find(middle)).toBe(nodes[middle]);
+        for (const [node, key] of [[nodes[1], 'next'], [nodes.at(-2)!, 'prev']] as const) {
+            Object.defineProperty(node, key, {
+                get: () => { throw new Error('unexpected restart from a list end'); },
+            });
+        }
+        for (const [i, node] of inserted.entries()) {
+            const ref = list.find(middle + i)!;
+            expect(ref).toBe(nodes[middle]);
+            list.insertBefore(node, ref);
+            expect(list.offset(node)).toBe(middle + i);
+        }
+        expect(list.find(middle + inserted.length)).toBe(nodes[middle]);
+        for (let i = inserted.length - 1; i >= 0; i--) {
+            expect(list.find(middle + i)).toBe(inserted[i]);
+            list.remove(inserted[i]);
+        }
+        expect(list.find(middle)).toBe(nodes[middle]);
+        expect(list.offset(nodes[middle - 1])).toBe(middle - 1);
+        expect(list.length).toBe(nodes.length);
+    });
+
     it('invalidates cached positions on insert, removal and moves between lists', () => {
         const list = new LinkedList<IMockNode>();
         const other = new LinkedList<IMockNode>();

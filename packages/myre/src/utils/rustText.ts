@@ -49,7 +49,7 @@ function loadTextModule(): ITextExports {
     return instance.exports;
 }
 
-function copyUtf16(text: string, units: Uint16Array) {
+export function copyUtf16(text: string, units: Uint16Array) {
     let index = 0;
     const chunk = 4096;
     if (text.length >= chunk * 2) {
@@ -79,13 +79,27 @@ function copyUtf16(text: string, units: Uint16Array) {
         units[index] = text.charCodeAt(index);
 }
 
-// Each call is synchronous. Fetch memory.buffer after the Rust allocation:
-// growing WebAssembly memory invalidates any view from an earlier call.
-function withText<T>(text: string, run: (api: ITextExports) => T): T | undefined {
+/**
+ * Synchronous only. Never retain a view into the module across calls.
+ * @internal
+ */
+export function withTextModule<T>(run: (api: ITextExports) => T): T | undefined {
     if (typeof __MYRE_TEXT_WASM__ === 'undefined' || moduleExports === null)
         return;
     try {
-        const api = moduleExports ??= loadTextModule();
+        return run(moduleExports ??= loadTextModule());
+    }
+    catch {
+        // A blocked module, incompatible runtime or trap must not lose an edit.
+        moduleExports = null;
+        logger('MyRE').warn('WebAssembly text operations unavailable, using the built-in parser.');
+    }
+}
+
+// Fetch memory.buffer after the Rust allocation: growing WebAssembly
+// memory invalidates any view from an earlier call.
+function withText<T>(text: string, run: (api: ITextExports) => T): T | undefined {
+    return withTextModule((api) => {
         // UTF-8 fits in exactly one byte per UTF-16 unit only for ASCII.
         // Sample both ends to avoid a wasted copy on multilingual text,
         // then use encodeInto's actual read count to validate the entire input.
@@ -105,12 +119,7 @@ function withText<T>(text: string, run: (api: ITextExports) => T): T | undefined
         const units = new Uint16Array(api.memory.buffer, address, text.length);
         copyUtf16(text, units);
         return run(api);
-    }
-    catch {
-        // A blocked module, incompatible runtime or trap must not lose an edit.
-        moduleExports = null;
-        logger('MyRE').warn('WebAssembly text operations unavailable, using the built-in parser.');
-    }
+    });
 }
 
 export function rustMeasure(markdown: string, withKey: boolean) {
@@ -150,12 +159,19 @@ function syntaxFlags(options?: ILexOption) {
         | (options.footnote ? 32 : 0);
 }
 
-/** Borrowed until the next call. Consume immediately, never store in the document. */
-export function rustBlockSpans(markdown: string, options?: ILexOption) {
+/**
+ * Borrowed until the next call. Consume immediately, never store in the document.
+ * An optional trace records a rejected parse, never the input or a stale result.
+ */
+export function rustBlockSpans(markdown: string, options?: ILexOption, trace?: { fallback?: number }) {
+    if (trace)
+        trace.fallback = undefined;
     return withText(markdown, (api) => {
         const count = api.parse_blocks(syntaxFlags(options));
         if (count)
             return new Uint32Array(api.memory.buffer, api.spans(), count * 3);
+        if (trace)
+            trace.fallback = typeof api.block_fallback === 'function' ? Number(api.block_fallback()) : 0;
     });
 }
 

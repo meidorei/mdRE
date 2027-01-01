@@ -49,6 +49,19 @@ function selectionCount(myRE: MyRE): number {
 }
 
 describe('search.search()', () => {
+    it('collects a dense single-block result without exceeding the argument limit', () => {
+        const editor = bootMyRE('a'.repeat(150_000));
+        try {
+            editor.setSearchVisible(false);
+            const { matches } = editor.search('a');
+            expect(matches).toHaveLength(150_000);
+            expect(matches.at(-1)).toMatchObject({ start: 149_999, end: 150_000 });
+        }
+        finally {
+            editor.destroy();
+        }
+    });
+
     it('collects every match and highlights the first (one mu-highlight, rest mu-selection)', () => {
         const myRE = bootMyRE('apple banana apple cherry\n');
         placeCursorOnFirstBlock(myRE);

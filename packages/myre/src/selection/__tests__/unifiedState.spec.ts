@@ -2,8 +2,11 @@
 
 import type Format from '../../block/base/format';
 import type { ISelectionChangePayload, ITextSelectionState, TSelectionState } from '../types';
+import * as json1 from 'ot-json1';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MyRE } from '../../myre';
+import { asDoc } from '../../state';
+import { ChangeSource } from '../../types';
 import { SelectionType } from '../types';
 
 let myRE: MyRE;
@@ -70,6 +73,67 @@ function table(): TSelectionState {
 }
 
 describe('unified selection state', () => {
+    it.each([SelectionType.IMAGE, SelectionType.TABLE])('keeps the selected %s across a batch insertion, deletion and replay', (kind) => {
+        const before = kind === SelectionType.IMAGE ? image() : table();
+        expect(myRE.setSelection(before)).toBe(true);
+        const saved = myRE.getHistoryPosition();
+        const cursor = json1.type.writeCursor();
+        for (let i = 0; i < 32; i++)
+            cursor.at([i], c => c.write('i', asDoc({ name: 'paragraph', text: String(i) })));
+        const op = cursor.get()!;
+        const inverse = json1.type.invertWithDoc(op, asDoc(myRE.getState()));
+        const shifted = kind === SelectionType.IMAGE ? { ...before, path: [33, 'text'] } : { ...before, tablePath: [34] };
+        myRE.editor.updateContents(op, null, ChangeSource.Api);
+        expect(myRE.getSelectionState()).toEqual(shifted);
+        expect(myRE.getSelection()?.kind).toBe(kind);
+        myRE.undo();
+        expect(myRE.getHistoryPosition()).toBe(saved);
+        expect(myRE.getSelectionState()).toEqual(before);
+        myRE.redo();
+        expect(myRE.getSelectionState()).toEqual(shifted);
+        myRE.editor.updateContents(inverse, null, ChangeSource.Api);
+        expect(myRE.getSelectionState()).toEqual(before);
+        expect(myRE.getSelection()?.kind).toBe(kind);
+    });
+
+    it('maps against each pending snapshot and respects a later explicit destination', () => {
+        const before = image();
+        expect(myRE.setSelection(before)).toBe(true);
+        const cursor = json1.type.writeCursor();
+        for (let i = 0; i < 32; i++)
+            cursor.writeAtPath([i], 'i', asDoc({ name: 'paragraph', text: '新段落' }));
+        const op = cursor.get()!;
+        const inverse = json1.type.invertWithDoc(op, asDoc(myRE.getState()));
+        const imageAfter = { ...before, path: [33, 'text'] };
+        myRE.transact(() => {
+            myRE.editor.updateContents(op, null, ChangeSource.Api);
+            expect(myRE.getSelectionState()).toEqual(imageAfter);
+            myRE.editor.updateContents(inverse, null, ChangeSource.Api);
+            expect(myRE.getSelectionState()).toEqual(before);
+            const explicit = text(2, 1);
+            myRE.editor.updateContents(op, explicit, ChangeSource.Api);
+            expect(myRE.getSelectionState()).toEqual(explicit);
+        });
+        expect(myRE.getSelectionState()).toEqual(text(2, 1));
+        myRE.undo();
+        expect(myRE.getSelectionState()).toEqual(before);
+    });
+
+    it('clears the selected image when a sibling batch replaces its paragraph at the same path', () => {
+        const before = image();
+        expect(myRE.setSelection(before)).toBe(true);
+        const cursor = json1.type.writeCursor();
+        const doc = myRE.getState();
+        for (const i of [0, 1]) {
+            cursor.writeAtPath([i], 'r', true);
+            cursor.writeAtPath([i], 'i', asDoc(doc[i]));
+        }
+        myRE.editor.updateContents(cursor.get(), null, ChangeSource.Api);
+        expect(myRE.getSelectionState()).toBeNull();
+        myRE.undo();
+        expect(myRE.getSelectionState()).toEqual(before);
+    });
+
     it('keeps an identical focused caret but repairs a lost or moved DOM selection', () => {
         myRE.domNode.focus();
         expect(document.activeElement).toBe(myRE.domNode);

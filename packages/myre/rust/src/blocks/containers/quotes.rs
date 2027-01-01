@@ -1,7 +1,7 @@
 //! Parse explicitly prefixed lines using their original UTF-16 coordinates.
 //! A quoted list uses the same item, task, indentation and loose-list rules
 //! as an ordinary list. Its source ranges still include the intervening "> ".
-use super::super::starts_adjacent_list;
+use super::super::{interrupts_list, setext_marker, starts_adjacent_list};
 use super::{
     ALERT, Line, MAX_BLOCKS, MAX_DEPTH, PARAGRAPH, QUOTE, list, list_marker, paragraph_or_heading,
     plain,
@@ -40,6 +40,14 @@ fn body_line(line: Line) -> Option<Line> {
     })
 }
 
+fn lazy_underline(text: &str) -> bool {
+    match setext_marker(text) {
+        Some(b'=') => true,
+        Some(b'-') => text.trim_matches(' ') == "--",
+        _ => false,
+    }
+}
+
 pub(super) fn parse<'a>(
     alert: bool,
     first: Line<'a>,
@@ -55,12 +63,14 @@ pub(super) fn parse<'a>(
         return None;
     }
     let mut body = vec![first_body];
-    let mut lazy = false;
-    while let Some(line) = lines.next_if(|next| !next.text.is_empty()) {
+    let mut lazy_start = None;
+    while let Some(line) =
+        lines.next_if(|next| !next.text.is_empty() && (alert || !interrupts_list(next.text)))
+    {
         let stripped = if let Some(stripped) = body_line(line) {
             stripped
-        } else if !alert && plain(line.text) {
-            lazy = true;
+        } else if !alert && (plain(line.text) || lazy_underline(line.text)) {
+            lazy_start.get_or_insert(body.len());
             line
         } else {
             return None;
@@ -75,14 +85,26 @@ pub(super) fn parse<'a>(
         return None;
     }
     let end = last.end;
-    if lazy {
-        // Only a single paragraph in a closed, top-level quote. Nested
-        // depth changes, alerts, missing boundaries and lists are ambiguous.
-        if lines.peek().is_none() || !body.iter().all(|line| plain(line.text)) {
+    if let Some(at) = lazy_start {
+        // A bare underline is paragraph text, never a quoted heading.
+        // Require a following line to distinguish unfinished markers.
+        lines.peek()?;
+        if body.iter().enumerate().all(|(i, line)| {
+            plain(line.text)
+                || (i > 0 && line.start == body[i - 1].end + 1 && lazy_underline(line.text))
+        }) {
+            spans.push([first.start, end, LAZY_QUOTE]);
+            return Some(end);
+        }
+        // In a structured quote require an explicitly marked paragraph
+        // or quoted item before a final unmarked continuation.
+        if at + 1 != body.len()
+            || !plain(last.text)
+            || body[at - 1].text.is_empty()
+            || matches!(paragraph_or_heading(body[at - 1].text), Some(1..=6))
+        {
             return None;
         }
-        spans.push([first.start, end, LAZY_QUOTE]);
-        return Some(end);
     }
     let index = spans.len();
     spans.push([
@@ -92,7 +114,7 @@ pub(super) fn parse<'a>(
     ]);
     let mut body = body.into_iter().peekable();
     // Keep the alert separator even when the body is just a paragraph.
-    let mut structured = marker_gap;
+    let mut structured = marker_gap || lazy_start.is_some();
     while let Some(line) = body.next() {
         if spans.len() >= MAX_BLOCKS {
             return None;
@@ -109,7 +131,7 @@ pub(super) fn parse<'a>(
             }
             // list already consumes wraps, blank lines and same-marker items.
             // A new delimiter or an ATX heading can follow it directly.
-            list(line, delimiter, 1, 0, &mut body, spans)?;
+            list(line, delimiter, 1, 0, true, &mut body, spans)?;
             structured = true;
         } else if let Some(level @ 1..=6) = paragraph_or_heading(line.text) {
             body.next_if(|next| next.text.is_empty());
@@ -118,6 +140,7 @@ pub(super) fn parse<'a>(
         } else {
             let depth = paragraph_depth(line.text)?;
             let mut stop = line.end;
+            let mut kind = QUOTE;
             while let Some(next) = body.peek() {
                 if next.text.is_empty()
                     || (depth == 1
@@ -130,12 +153,15 @@ pub(super) fn parse<'a>(
                 if paragraph_depth(next.text)? != depth {
                     return None; // ambiguous lazy continuation in a nested quote
                 }
+                if next.start == stop + 1 {
+                    kind = LAZY_QUOTE;
+                }
                 stop = body.next()?.end;
             }
             if body.next_if(|next| next.text.is_empty()).is_some() && depth != 1 {
                 return None;
             }
-            spans.push([line.start, stop, QUOTE]);
+            spans.push([line.start, stop, kind]);
         }
     }
     if !structured {

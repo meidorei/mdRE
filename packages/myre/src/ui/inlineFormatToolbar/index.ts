@@ -13,6 +13,7 @@ import { isKeyboardEvent } from '../../utils';
 import { parseColorStyle } from '../../utils/colorSpan';
 import { h, patch } from '../../utils/snabbdom';
 import BaseFloat from '../baseFloat';
+import { renderFormatIcon } from '../menuIcon';
 import { getShortcutHint } from '../shortcuts';
 import icons, { COLOR_SECTIONS } from './config';
 import './index.css';
@@ -283,41 +284,27 @@ export class InlineFormatToolbar extends BaseFloat {
 
     /**
      * Create a format icon item
-     * @param icon - Icon configuration
+     * @param tool - Icon configuration
      * @param formats - Currently applied formats
      * @param i18n - Internationalization instance
      */
-    private _createIconItem(icon: FormatToolIcon, formats: Token[], i18n: typeof this.myRE.i18n) {
-        const iconElement = h(
-            'i.icon',
-            h(
-                'i.icon-inner',
-                {
-                    style: {
-                        'background': `url(${icon.icon}) no-repeat`,
-                        'background-size': '100%',
-                    },
-                },
-                '',
-            ),
-        );
-
-        const iconWrapper = h('div.icon-wrapper', iconElement);
+    private _createIconItem(tool: FormatToolIcon, formats: Token[], i18n: typeof this.myRE.i18n) {
+        const iconWrapper = h('div.icon-wrapper', h('i.icon', renderFormatIcon(tool.icon)));
 
         const isActive = formats.some(
-            f => f.type === icon.type || (f.type === 'html_tag' && f.tag === icon.type),
+            f => f.type === tool.type || (f.type === 'html_tag' && f.tag === tool.type),
         );
 
-        const itemSelector = `li.item.${icon.type}${isActive ? '.active' : ''}`;
+        const itemSelector = `li.item.${tool.type}${isActive ? '.active' : ''}`;
 
         return h(
             itemSelector,
             {
                 attrs: {
-                    title: [i18n.t(icon.tooltip), getShortcutHint(this.options, icon.type, icon.shortcut)].filter(Boolean).join('\n'),
+                    title: [i18n.t(tool.tooltip), getShortcutHint(this.options, tool.type, tool.shortcut)].filter(Boolean).join('\n'),
                 },
                 on: {
-                    click: event => this._selectItem(event, icon),
+                    click: event => this._selectItem(event, tool),
                 },
             },
             [iconWrapper],
@@ -390,7 +377,7 @@ export class InlineFormatToolbar extends BaseFloat {
      * `A` tile previews the selection colours, its caret opens the picker on
      * hover, and clicking the tile clears both colours (Reset).
      */
-    private _createColorItem(icon: FormatToolIcon, i18n: typeof this.myRE.i18n) {
+    private _createColorItem(tool: FormatToolIcon, i18n: typeof this.myRE.i18n) {
         const { color, backgroundColor } = this._colorState();
 
         // Unset properties must be omitted, not `undefined`: snabbdom only
@@ -411,16 +398,7 @@ export class InlineFormatToolbar extends BaseFloat {
                     click: (event: Event) => this._resetColors(event),
                 },
             },
-            h(
-                'i.icon-inner',
-                {
-                    style: {
-                        'background': `url(${icon.icon}) no-repeat`,
-                        'background-size': '100%',
-                    },
-                },
-                '',
-            ),
+            renderFormatIcon(tool.icon),
         );
         const caret = h('i.caret', {
             on: {
@@ -446,7 +424,7 @@ export class InlineFormatToolbar extends BaseFloat {
 
         return h(
             'li.item.color',
-            { attrs: { title: i18n.t(icon.tooltip) } },
+            { attrs: { title: i18n.t(tool.tooltip) } },
             [button, panel],
         );
     }

@@ -230,8 +230,22 @@ class TreeNode implements ILinkedNode {
     insertInto(parent: Parent, refBlock: Nullable<Parent> = null) {
         if (!this.myRE.canMutate)
             return;
-        if (this.parent === parent && this.next === refBlock)
+        if (this.parent === parent && (this.next === refBlock || Object.is(this, refBlock)))
             return;
+
+        // A handle drag moves an existing top-level block. Preserve its
+        // document identity and avoid serializing the entire subtree into
+        // both the insertion and its history entry.
+        if (this.parent === parent && parent.isScrollPage && this.isParent()) {
+            const from = parent.offset(this);
+            const target = refBlock ? parent.offset(refBlock) : parent.length();
+            if (from < 0 || target < 0)
+                return;
+            this.transactions.moveOperation([from], [target > from ? target - 1 : target]);
+            parent.removeChild(this, ChangeSource.Api);
+            parent.insertBefore(this, refBlock, ChangeSource.Api);
+            return;
+        }
 
         if (this.parent)
             this.parent.removeChild(this);

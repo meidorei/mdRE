@@ -19,6 +19,9 @@ const fences = [
     '- ```js\n\n  console.log(1)\n\n  ```\n- tail',
     '- ```sh\n  echo a\n  ```\n  ~~~txt\n  b\n  ~~~\n- tail',
     '- 甲\n  ````txt\n  ```\n  - 标记\n  ````\n- 乙',
+    '- a\n  ```js\n  x\n  ````',
+    '- ~~~txt\n  📝\n  ~~~~~  \n  tail\n- next',
+    '> - item\n>   ````js\n>   ```\n>   `````  \n>   after\n> - next',
     '12) 标题\n    ~~~ txt\n    a\n    ~~~\n13) 完成',
 ];
 
@@ -108,7 +111,7 @@ describe('fenced code in list items', () => {
             '- parent\n  -\t```js\n      x\n      ```\n- 末',
             '- a\n  ```js\n x\n  ```',
             '- a\n  ```js\n  x\n   ```',
-            '- a\n  ```js\n  x\n  ````',
+            '- a\n  ```js\n  x\n  ````~',
             '- a\n  ```js\n  x\n  ~~~',
             '- a\n  ```js\n  x\n  ``` tail\n  ```',
             '- a\n  ```js\n  \tcode\n  ```',

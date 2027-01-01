@@ -129,6 +129,41 @@ export function parseSrcAndTitle(text = ''): ILinkTail | null {
     const start = skipSpaces(text, 0);
     if (start < 0)
         return null;
+    const result = readTail(text, start);
+    if (!result)
+        return null;
+    return {
+        src: decodeMarkdownString(result.src),
+        title: decodeMarkdownString(result.title),
+        length: result.length,
+    };
+}
+
+// Definitions have the same destination and title grammar as inline links.
+// Keep raw source for highlighting and decode only when collecting labels.
+export function referenceTail(text: string, afterColon: number) {
+    const start = skipSpaces(text, afterColon);
+    if (start < 0 || start === text.length)
+        return;
+    const result = readTail(text, start);
+    if (!result || result.length !== text.length || result.destinationEnd === start)
+        return;
+    const { src, title, titleStart, titleEnd, destinationEnd } = result;
+    const angle = text[start] === '<';
+    const hasTitle = titleEnd > titleStart;
+    return {
+        rightBracket: text.slice(afterColon - 2, start),
+        leftHrefMarker: angle ? '<' : '',
+        href: src,
+        rightHrefMarker: angle ? '>' : '',
+        leftTitleSpace: hasTitle ? text.slice(destinationEnd, titleStart) : '',
+        titleMarker: hasTitle ? text[titleStart] : '',
+        title,
+        rightTitleSpace: text.slice(hasTitle ? titleEnd : destinationEnd),
+    };
+}
+
+function readTail(text: string, start: number) {
     let index: number;
     let src: string;
 
@@ -150,7 +185,9 @@ export function parseSrcAndTitle(text = ''): ILinkTail | null {
     }
 
     let title = '';
+    const destinationEnd = index;
     const titleStart = skipSpaces(text, index);
+    let titleEnd = titleStart;
     if (titleStart < 0)
         return null;
     if (titleStart < text.length && text[titleStart] !== ')') {
@@ -159,7 +196,7 @@ export function parseSrcAndTitle(text = ''): ILinkTail | null {
         if (titleStart === index)
             return null;
 
-        const titleEnd = findTitleEnd(text, titleStart);
+        titleEnd = findTitleEnd(text, titleStart);
         if (titleEnd < 0)
             return null;
 
@@ -175,9 +212,5 @@ export function parseSrcAndTitle(text = ''): ILinkTail | null {
     if (index < 0 || (index !== text.length && text[index] !== ')'))
         return null;
 
-    return {
-        src: decodeMarkdownString(src),
-        title: decodeMarkdownString(title),
-        length: index,
-    };
+    return { src, title, length: index, destinationEnd, titleStart, titleEnd };
 }

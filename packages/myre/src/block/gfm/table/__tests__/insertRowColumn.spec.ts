@@ -56,6 +56,63 @@ function flush(): Promise<void> {
 
 const ALIGNED_TABLE = '| a | b |\n| :--- | ---: |\n| 1 | 2 |\n';
 
+describe('source cells beyond the GFM header width', () => {
+    const tail = ' 额外📝 | 参考\\|文档 |';
+    const input = `| a | b |\n| --- | --- |\n| 甲 | 乙 |${tail}\n| 下一行 | 末列 |\n`;
+
+    it('keeps the tail on its row across edits and history without including it in copied cells', () => {
+        const myRE = bootMyRE(input);
+        const table = findTable(myRE);
+        const original = myRE.getState();
+        expect(table.columnCount).toBe(2);
+        expect(table.getState().children[1].syntax).toEqual({ trailingCells: tail });
+        expect(table.getSubTableState(1, 0, 1, 1).children[0].syntax).toBeUndefined();
+        myRE.transact(() => {
+            table.insertRow(1);
+            table.insertColumn(1);
+        });
+        expect(myRE.getMarkdown()).toContain(tail);
+        expect(table.getState().children[2].syntax).toEqual({ trailingCells: tail });
+        const updated = myRE.getState();
+        expect(bootMyRE(myRE.getMarkdown()).getState()).toEqual(updated);
+        myRE.undo();
+        expect(myRE.getState()).toEqual(original);
+        expect(findTable(myRE).getState()).toEqual(original[0]);
+        myRE.redo();
+        expect(myRE.getState()).toEqual(updated);
+        expect(findTable(myRE).getState()).toEqual(updated[0]);
+    });
+
+    it('decodes only escaped pipes when promoting cells with adjacent backslashes', () => {
+        const slashes = '\\\\';
+        const myRE = bootMyRE(`| a | b |\n| --- | --- |\n|甲|乙|x${slashes}|y${slashes}\\|z${slashes}|\n`);
+        myRE.transact(() => {
+            findTable(myRE).removeRow(0);
+        });
+        expect(findTable(myRE).cellAt(0, 1)?.getState().text).toBe(`乙 | x${slashes}|y${slashes}|z${slashes}`);
+        expect(bootMyRE(myRE.getMarkdown()).getState()).toEqual(myRE.getState());
+    });
+
+    it('keeps the promoted header valid and its text visible when the header is removed', () => {
+        const myRE = bootMyRE(input);
+        const original = myRE.getState();
+        myRE.transact(() => {
+            findTable(myRE).removeRow(0);
+        });
+        const updated = myRE.getState();
+        const table = findTable(myRE);
+        expect(table.cellAt(0, 1)?.getState().text).toBe('乙 | 额外📝 | 参考|文档');
+        expect(table.getState()).toEqual(updated[0]);
+        expect(bootMyRE(myRE.getMarkdown()).getState()).toEqual(updated);
+        myRE.undo();
+        expect(myRE.getState()).toEqual(original);
+        expect(findTable(myRE).getState()).toEqual(original[0]);
+        myRE.redo();
+        expect(myRE.getState()).toEqual(updated);
+        expect(findTable(myRE).getState()).toEqual(updated[0]);
+    });
+});
+
 describe('table.insertRow', () => {
     it('inserts an empty body row and grows the row count', async () => {
         const myRE = bootMyRE(ALIGNED_TABLE);

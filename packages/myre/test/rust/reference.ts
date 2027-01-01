@@ -15,6 +15,28 @@ export function original<T>(run: () => T): T {
     }
 }
 
+export function extensionOptions(enabled: boolean) {
+    return {
+        footnote: enabled,
+        frontMatter: enabled,
+        githubAlerts: enabled,
+        multilineBlockquote: enabled,
+        fancyLists: enabled,
+        texMathDollars: enabled,
+        texMathGfm: enabled,
+        texMathSingleBackslash: enabled,
+        texMathDoubleBackslash: enabled,
+        trimUnnecessaryCodeBlockEmptyLines: enabled,
+    };
+}
+
+export function bothSaves(parser: MarkdownToState, writer: ExportMarkdown, markdown: string) {
+    const tree = parser.generate(markdown);
+    const saved = writer.generate(tree);
+    const reopened = parser.generate(saved);
+    return { tree, saved, reopened, second: writer.generate(reopened) };
+}
+
 export function checkRoundTrip(parser: MarkdownToState, writer: ExportMarkdown, input: string, context: string) {
     const reference = original(() => parser.generate(input));
     const doc = parser.generate(input);
@@ -25,4 +47,5 @@ export function checkRoundTrip(parser: MarkdownToState, writer: ExportMarkdown, 
     expect(reopened, context).toEqual(reference);
     expect(original(() => parser.generate(saved)), context).toEqual(reference);
     expect(writer.generate(reopened), context).toBe(saved);
+    return { saved, reopened };
 }

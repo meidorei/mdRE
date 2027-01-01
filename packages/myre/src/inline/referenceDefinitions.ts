@@ -1,10 +1,22 @@
 import type { IParagraphState, TState } from '../state/types';
 import type { Labels, ReferenceDefinitionToken } from './model/types';
 import { decodeMarkdownString } from '../utils/markdownEscape';
+import { referenceTail } from './parser/linkDestination';
 import { beginRules } from './parser/rules';
 import { normalizeReferenceLabel } from './referenceLabel';
 
 export function parseReferenceDefinition(text: string): Omit<ReferenceDefinitionToken, 'type' | 'parent' | 'range'> | null {
+    if (/^ {0,3}\[/.test(text) && text.includes(']:') && /[\n<(\\]/.test(text)) {
+        const head = /^( {0,3}\[)((?:\\.|[^[\]\\\n]){1,999})\]:/.exec(text);
+        if (head && head[2].length <= 999 && head[2].trim()) {
+            const tail = referenceTail(text, head[0].length);
+            if (tail) {
+                const backlash = /\\*$/.exec(head[2])![0];
+                const label = head[2].slice(0, head[2].length - backlash.length);
+                return { raw: text, leftBracket: head[1], label, backlash, ...tail };
+            }
+        }
+    }
     const match = beginRules.reference_definition.exec(text);
     if (!match)
         return null;

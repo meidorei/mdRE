@@ -1,8 +1,9 @@
 .mu-quick-insert {
+    box-sizing: border-box;
     width: max-content;
     min-width: 230px;
     max-width: calc(100vw - 32px);
-    max-height: 260px;
+    max-height: min(280px, var(--mu-quick-insert-room, 100vh));
     padding: 0 0 20px;
     overflow-y: auto;
 }
@@ -47,6 +48,13 @@
 
 .mu-quick-insert.mu-keyboard-navigation div.item:hover:not(.active) {
     background: transparent;
+}
+
+.mu-quick-insert.mu-keyboard-navigation .item.active {
+    color: var(--editor-color);
+
+    background-color: color-mix(in srgb, var(--theme-color) 12%, var(--float-bg-color));
+    box-shadow: inset 3px 0 var(--theme-color);
 }
 
 .mu-quick-insert .no-result {
@@ -94,6 +102,33 @@
     height: 100%;
 
     filter: drop-shadow(20px 0 currentcolor);
+}
+
+.mu-quick-insert .icon-container > i.syntax-glyph {
+    font:
+        600 13px/16px system-ui,
+        sans-serif;
+    text-align: center;
+}
+
+.mu-quick-insert .icon-container > i.mu-format-icon {
+    display: flex;
+
+    color: var(--mu-format-icon-color, var(--icon-color));
+
+    opacity: 1;
+
+    transition: none;
+}
+
+.mu-quick-insert:not(:hover) .item.active .icon-container > i.mu-format-icon,
+.mu-quick-insert:not(.mu-keyboard-navigation) .item:hover .icon-container > i.mu-format-icon,
+.mu-quick-insert.mu-keyboard-navigation .item.active .icon-container > i.mu-format-icon {
+    color: var(--mu-format-active-color, var(--theme-color));
+}
+
+.mu-quick-insert i.mu-format-icon > svg {
+    pointer-events: none;
 }
 
 .mu-quick-insert .description {

@@ -5,6 +5,7 @@ import compatibleTaskList from './compatibleTaskList';
 import fancyListsExtension, { endListItemsAtFancyMarkers } from './extensions/fancyLists';
 import footnoteExtension from './extensions/footnote';
 import githubAlertsExtension, { normalizeGithubAlertTokens } from './extensions/githubAlerts';
+import longBlocks from './extensions/longBlocks';
 import mathExtension, { doubleBackslashMathExtension, gfmMathExtension, singleBackslashMathExtension } from './extensions/math';
 import multilineBlockquoteExtension from './extensions/multilineBlockquote';
 import referenceDefinitionTabs from './extensions/referenceDefinitionTabs';
@@ -24,6 +25,17 @@ class BlockLexer extends Lexer {
             this.inlineQueue.shift();
         return super.inline(src, tokens);
     }
+}
+
+// A dash-only rule is normally a Setext underline. In a tight list, text
+// such as a standalone autolink can instead end just before the rule.
+// Probe only this ambiguous pair, using the same mode as a list item.
+export function listTextBeforeRule(text: string, rule: string): boolean {
+    const lexer = new BlockLexer(new Marked(referenceDefinitionTabs(), longBlocks()).defaults);
+    lexer.state.top = false;
+    const tokens = lexer.blockTokens(`${text}\n${rule}\n`);
+    return tokens.length === 2 && tokens[0].type === 'text'
+        && tokens[0].text === text && tokens[1].type === 'hr';
 }
 
 // Avoid wrapping the lexer for short documents and short child fragments.
@@ -89,7 +101,7 @@ export function lexBlock(
     let tokens: (Token | IFrontmatterToken)[] = [];
 
     // Per-call Marked instances prevent enabled extensions leaking into later calls.
-    const m = new Marked(referenceDefinitionTabs());
+    const m = new Marked(referenceDefinitionTabs(), longBlocks());
 
     if (texMathDollars) {
         m.use(

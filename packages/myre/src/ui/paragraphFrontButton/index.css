@@ -85,6 +85,10 @@
     box-shadow: var(--float-shadow);
     transform: translateX(-30px);
     opacity: 0.8;
+
+    /* Keep the blurred preview on its own layer while dragging. The node
+       is removed on drop or cancel, so the layer doesn't outlive the drag. */
+    will-change: transform;
 }
 
 .mu-shadow > * {

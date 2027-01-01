@@ -7,6 +7,7 @@ import { getTOC } from './getTOC';
 
 import { MarkdownToState } from './markdownToState';
 import StateToMarkdown from './stateToMarkdown';
+import { previewTransaction } from './transactionPreview';
 
 export function asDoc(state: readonly TState[] | TState): Doc {
     // eslint-disable-next-line no-restricted-syntax
@@ -48,7 +49,9 @@ class JSONState {
 
     /** Read-only candidate: owns inserted values, shares untouched subtrees. */
     preview(op: JSONOp): readonly TState[] {
-        return op === null ? this._state : asState(json1.type.apply(asDoc(this._state), deepClone(op)));
+        if (op === null)
+            return this._state;
+        return previewTransaction(this._state, op) ?? asState(json1.type.apply(asDoc(this._state), deepClone(op)));
     }
 
     /** Apply a complete operation exactly as supplied, without editing rules or events. */

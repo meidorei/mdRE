@@ -7,6 +7,7 @@ import footnoteExtension from './extensions/footnote';
 import githubAlertsExtension from './extensions/githubAlerts';
 import inlineDelimitersExtension from './extensions/inlineDelimiters';
 import inlineDiffExtension from './extensions/inlineDiff';
+import longBlocks from './extensions/longBlocks';
 import markExtension from './extensions/mark';
 import mathExtension, { doubleBackslashMathExtension, gfmMathExtension, singleBackslashMathExtension } from './extensions/math';
 import multilineBlockquoteExtension from './extensions/multilineBlockquote';
@@ -23,7 +24,7 @@ export function getClipBoardHtml(src: string, options: ILexOption = {}) {
     let html = '';
 
     // Use a fresh Marked instance; global use() chains hooks and leaks options across renders.
-    const marked = new Marked(referenceDefinitionTabs());
+    const marked = new Marked(referenceDefinitionTabs(), longBlocks());
 
     marked.use({
         walkTokens: walkTokens({ texMathDollars, texMathGfm }),

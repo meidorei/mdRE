@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MyRE } from '../../../myre';
+import { SelectionType } from '../../../selection/types';
 import { ParagraphFrontButton } from '../index';
 
 const original = 'first\n\nsecond\n\nlast\n';
@@ -113,12 +114,51 @@ describe('paragraph handle drag', () => {
         expect(myRE.getMarkdown()).toBe(changed);
     });
 
-    it('still moves a paragraph after the last block in the same document', () => {
+    it.each([SelectionType.IMAGE, SelectionType.TABLE] as const)('keeps a shifted %s selection through undo and redo', (kind) => {
+        const image = '![alt](image.png)';
+        myRE.setContent(`first\n\n${image}\n\n| a | b |\n| --- | --- |\n| c | d |\n`);
+        const at = (start: number) => kind === SelectionType.IMAGE
+            ? { kind, path: [start, 'text'], raw: image, range: { start: 0, end: image.length } } as const
+            : { kind, tablePath: [start + 1], anchor: { row: 1, column: 1 }, focus: { row: 0, column: 0 } } as const;
+        expect(myRE.setSelection(at(1))).toBe(true);
         const { expectReleased } = dragToEnd();
         releaseMouse();
         expectReleased();
+        expect(myRE.getSelectionState()).toEqual(at(0));
+        myRE.undo();
+        expect(myRE.getSelectionState()).toEqual(at(1));
+        myRE.redo();
+        expect(myRE.getSelectionState()).toEqual(at(0));
+    });
+
+    it.each([
+        { anchor: 0, focus: 0, toAnchor: 2, toFocus: 2 },
+        { anchor: 0, focus: 1, toAnchor: 2, toFocus: 0 },
+        { anchor: 2, focus: 0, toAnchor: 1, toFocus: 2 },
+    ])('moves one block and preserves both endpoints ($anchor → $focus)', ({ anchor, focus, toAnchor, toFocus }) => {
+        const range = (a: number, f: number) => ({
+            kind: SelectionType.TEXT,
+            anchor: { path: [a, 'text'], offset: 4 },
+            focus: { path: [f, 'text'], offset: 1 },
+        } as const);
+        expect(myRE.setSelection(range(anchor, focus))).toBe(true);
+        const changes = vi.fn();
+        myRE.on('json-change', changes);
+        const before = myRE.editor.jsonState.rawState;
+        const { first, expectReleased } = dragToEnd();
+        releaseMouse();
+        expectReleased();
+        expect(changes).toHaveBeenCalledTimes(1);
+        expect(changes.mock.calls[0][0].op).toEqual([[0, { p: 0 }], [2, { d: 0 }]]);
+        expect(myRE.editor.scrollPage!.lastChild).toBe(first);
+        expect(myRE.editor.jsonState.rawState[2]).toBe(before[0]);
+        expect(myRE.getSelectionState()).toEqual(range(toAnchor, toFocus));
         expect(myRE.getMarkdown()).toBe('second\n\nlast\n\nfirst\n');
         myRE.undo();
         expect(myRE.getMarkdown()).toBe(original);
+        expect(myRE.getSelectionState()).toEqual(range(anchor, focus));
+        myRE.redo();
+        expect(myRE.getMarkdown()).toBe('second\n\nlast\n\nfirst\n');
+        expect(myRE.getSelectionState()).toEqual(range(toAnchor, toFocus));
     });
 });

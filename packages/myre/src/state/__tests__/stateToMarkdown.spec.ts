@@ -185,6 +185,28 @@ interface INavNode {
 }
 
 describe('serializeTable — pipe escaping (#3563)', () => {
+    it('keeps the column boundary after every odd and even backslash run on both saves', () => {
+        const writer = new ExportMarkdown();
+        for (let count = 0; count <= 8; count++) {
+            const slashes = '\\'.repeat(count);
+            const source = `| a | b |\n| --- | --- |\n|x${slashes}|y|z|备注📝|\n`;
+            const initial = gen(source);
+            const body = initial[0];
+            if (body.name !== 'table')
+                throw new Error('Expected a table');
+            const row = body.children[1];
+            const literal = count % 2 === 1;
+            expect(row.children.map(cell => cell.text)).toEqual(literal
+                ? [`x${slashes.slice(1)}|y`, 'z']
+                : [`x${slashes}`, 'y']);
+            expect(row.syntax?.trailingCells).toBe(literal ? '备注📝|' : 'z|备注📝|');
+            const saved = writer.generate(initial);
+            const reopened = gen(saved);
+            expect(reopened).toEqual(initial);
+            expect(writer.generate(reopened)).toBe(saved);
+        }
+    });
+
     it('escapes a pipe at the very start of a cell', () => {
         const md = new ExportMarkdown().generate([
             table([row([cell('|lead'), cell('b')])]),

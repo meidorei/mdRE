@@ -44,6 +44,39 @@ async function editText(myRE: MyRE, text: string): Promise<void> {
 }
 
 describe('history recorder recovery after an undo/redo exception', () => {
+    it.each(['undo', 'redo'] as const)('can retry %s if replay fails before committing', async (action) => {
+        const myRE = bootMyRE('seed\n');
+        await editText(myRE, 'seed📝');
+        if (action === 'redo')
+            myRE.undo();
+        const history = myRE.getHistory();
+        const position = myRE.editor.history.getPosition();
+        const before = myRE.editor.jsonState.rawState;
+        const spy = vi.spyOn(myRE.editor, 'replayContents').mockImplementationOnce(() => {
+            throw new Error('cancel replay');
+        });
+        expect(() => myRE[action]()).toThrow('cancel replay');
+        spy.mockRestore();
+        expect(myRE.getHistory()).toEqual(history);
+        expect(myRE.editor.history.getPosition()).toBe(position);
+        expect(myRE.editor.jsonState.rawState).toBe(before);
+        myRE[action]();
+        expect(myRE.getMarkdown()).toBe(action === 'redo' ? 'seed📝\n' : 'seed\n');
+    });
+
+    it('keeps the committed undo destination when a change listener throws', async () => {
+        const myRE = bootMyRE('seed\n');
+        await editText(myRE, 'seed📝');
+        myRE.once('json-change', () => {
+            throw new Error('after commit');
+        });
+        expect(() => myRE.undo()).toThrow('after commit');
+        expect(myRE.getMarkdown()).toBe('seed\n');
+        expect(myRE.getHistory().stack.redo).toHaveLength(1);
+        myRE.redo();
+        expect(myRE.getMarkdown()).toBe('seed📝\n');
+    });
+
     it('keeps recording when replayContents throws', async () => {
         const myRE = bootMyRE('seed\n');
 

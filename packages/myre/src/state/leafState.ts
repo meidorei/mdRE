@@ -1,3 +1,4 @@
+import type { IFenceLine } from '../utils';
 import type { Heading } from '../utils/marked/types';
 import type { IAtxHeadingState, IFrontmatterState, IMathBlockState, ISetextHeadingState, TState } from './types';
 import { firstWordOfInfo, parseFenceLine } from '../utils';
@@ -41,6 +42,15 @@ interface ICodeInput {
     text: string;
     lang?: string;
     codeBlockStyle?: 'fenced' | 'indented';
+}
+
+// Recheck both runs before trusting a span. Only the opening width is
+// stored in the document, just as it is in the full lexer.
+export function isFenceClose(line: string, opening: IFenceLine): boolean {
+    const closing = parseFenceLine(line);
+    return closing?.fenceChar === opening.fenceChar
+        && closing.fenceLength >= opening.fenceLength
+        && /^ *$/.test(closing.info);
 }
 
 export function buildCodeState(

@@ -1,10 +1,11 @@
 import type { TState } from './types';
+import { parseReferenceDefinition } from '../inline/referenceDefinitions';
 import { parseFenceLine } from '../utils';
 import { matchGithubAlertMarker } from '../utils/githubAlerts';
 import frontMatter from '../utils/marked/frontMatter';
 import { isListKind, listStates, QUOTE, quoteState, TABLE, tableState } from './containerSpans';
 import { FOOTNOTE, footnoteState } from './footnoteSpans';
-import { buildCodeState, buildFrontMatterState, buildHeadingState, buildMathState } from './leafState';
+import { buildCodeState, buildFrontMatterState, buildHeadingState, buildMathState, isFenceClose } from './leafState';
 
 // Matches rust/src/blocks.rs. Values 1..6 are ATX heading levels.
 const SETEXT = 7;
@@ -21,6 +22,7 @@ const HTML = 21;
 const QUOTED_BLOCKS = 26;
 const ALERT_BLOCKS = 27;
 const LAZY_QUOTE = 28;
+const MULTILINE_REFERENCE = 36;
 
 function onlyLineFeeds(markdown: string, start: number, end: number) {
     for (let i = start; i < end; i++) {
@@ -75,9 +77,19 @@ function fenceState(raw: string, kind: number, trimCode: boolean): TState | unde
     const first = raw.indexOf('\n');
     const last = raw.lastIndexOf('\n');
     const fence = parseFenceLine(raw);
-    if (!fence || first < 0 || raw.slice(last + 1) !== fence.fenceChar.repeat(fence.fenceLength))
+    if (!fence || first < 0 || raw[0] !== fence.fenceChar || !isFenceClose(raw.slice(last + 1), fence))
         return;
     const text = raw.slice(first + 1, last);
+    // A same-length edit may have closed the block earlier. Avoid
+    // splitting a large body into an array of lines to check for it.
+    const marker = fence.fenceChar.repeat(fence.fenceLength);
+    for (let at = text.indexOf(marker); at >= 0; at = text.indexOf(marker, at + marker.length)) {
+        let start = at;
+        while (start && text[start - 1] === ' ')
+            start--;
+        if (!start || text[start - 1] === '\n')
+            return;
+    }
     if (kind === MATH_FENCE)
         return fence.info.trim() === 'math' ? buildMathState(text, 'gfm') : undefined;
     return buildCodeState({
@@ -102,14 +114,16 @@ function fromSpan(raw: string, kind: number, trimCode: boolean): TState | undefi
         return buildHeadingState({ raw, headingStyle: 'atx', depth: kind });
     if (kind === SETEXT) {
         const line = raw.lastIndexOf('\n');
-        const marker = raw.slice(line + 1);
-        if (line > 0 && /^(?:=+|-+)$/.test(marker))
-            return buildHeadingState({ raw, headingStyle: 'setext', depth: marker[0] === '=' ? 1 : 2 });
+        const marker = /^ {0,3}(=+|-+) *$/.exec(raw.slice(line + 1));
+        if (line > 0 && marker && !/^ {4}/.test(raw) && isParagraph(raw.slice(0, line)))
+            return buildHeadingState({ raw, headingStyle: 'setext', depth: marker[1][0] === '=' ? 1 : 2 });
     }
     return sectionState(raw, kind, trimCode);
 }
 
 function sectionState(raw: string, kind: number, trimCode: boolean): TState | undefined {
+    if (kind === MULTILINE_REFERENCE && raw.includes('\n') && !raw.includes('\n\n') && parseReferenceDefinition(raw))
+        return { name: 'paragraph', text: raw };
     if (kind === RULE && /^ {0,3}(?:(?:- *){3,}|(?:_ *){3,}|(?:\* *){3,})$/.test(raw))
         return { name: 'thematic-break', text: raw };
     if (kind === INDENTED_CODE && raw.startsWith('    ') && !/\n(?!\n| {4})/.test(raw))
@@ -135,6 +149,11 @@ function quotedChild(markdown: string, spans: Uint32Array, i: number, cursor: nu
         return;
     if (isListKind(kind))
         return listStates(markdown, spans, i, '> ', trimCode);
+    if (kind === LAZY_QUOTE && stop === end) {
+        const paragraph = fromSpan(markdown.slice(cursor, stop), kind, false);
+        if (paragraph?.name === 'block-quote')
+            return { states: paragraph.children, next: i + 3, delimiter: '' };
+    }
     if (kind === QUOTE) {
         const paragraph = quoteState(markdown.slice(cursor, stop));
         if (paragraph?.name === 'block-quote' && paragraph.children.length === 1)
@@ -205,7 +224,7 @@ function quotedBlocks(markdown: string, spans: Uint32Array, i: number, trimCode:
         }
         // With no blank line only a heading can end before a paragraph.
         // The same list delimiter must have been consumed by listStates.
-        if (next === QUOTE && !listBoundary(kind))
+        if ((next === QUOTE || next === LAZY_QUOTE) && !listBoundary(kind))
             return;
         if (isListKind(next) && kind === QUOTE && !interruptsParagraph(markdown, spans, i))
             return;
@@ -222,10 +241,12 @@ function listBoundary(kind: number) {
 }
 
 function minimumGap(previous: number, kind: number) {
+    if (previous === TABLE && [QUOTE, LAZY_QUOTE, QUOTED_BLOCKS, ALERT, ALERT_BLOCKS].includes(kind))
+        return 1;
     // List starts and changes of delimiter are checked in topLevelList.
     if (isListKind(kind) && (previous === 0 || listBoundary(previous) || isListKind(previous)))
         return 1;
-    if (isListKind(previous) && listBoundary(kind))
+    if ((isListKind(previous) || previous === QUOTE || previous === LAZY_QUOTE || previous === QUOTED_BLOCKS) && listBoundary(kind))
         return 1;
     // Active footnote definitions can interrupt a paragraph or immediately
     // follow another definition. Other containers still require a blank line.
@@ -241,9 +262,10 @@ function appendReferences(states: TState[], raw: string) {
     if (raw.includes('\0') || /[\t\r\u2028\u2029]/.test(raw))
         return false;
     for (const text of raw.split('\n')) {
-        // An edit can remove the title separator without moving the span.
-        // Keep quotes out of the path and require the same closing quote.
-        if (!/^\[[^\s[\]\\^!]{1,999}\]: [^\s'"\\]+(?: "[^"\\]*"| '[^'\\]*')?$/.test(text))
+        // Recheck the shape from isolated.rs even for a same-length edit.
+        // String.length counts UTF-16 units, unlike a Unicode regex quantifier.
+        const match = /^\[([\p{Alphabetic}\p{Number} .+_-]+)\]: +([\p{Alphabetic}\p{Number}._/+%?&=#~:-]+)(?: +(?:"[^"\\]*"|'[^'\\]*'))?$/u.exec(text);
+        if (!match || match[1].length > 999 || match[1].startsWith(' ') || match[1].endsWith(' ') || !/[./#]/.test(match[2]))
             return false;
         states.push({ name: 'paragraph', text });
     }

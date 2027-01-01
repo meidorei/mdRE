@@ -482,6 +482,32 @@ describe('asynchronous block targets', () => {
         expect(myRE.getMarkdown().trim()).toBe('AxE\n\nkeep!');
     });
 
+    it('discards a pending paragraph run after switching to another document with the same anchor', async () => {
+        const normalized = deferred<string>();
+        normalize.mockReturnValue(normalized.promise);
+        const { myRE, target } = boot();
+        const input = Array.from({ length: 128 }, (_, i) => `过期段落 ${i}📝`).join('\n\n');
+        const offset = target.text.length;
+        const done = pastePlainText(myRE.editor.clipboard, input);
+        expect(normalize).toHaveBeenCalledOnce();
+        myRE.setContent('original\n\n新文档\n');
+        const block = myRE.editor.scrollPage!.firstContentInDescendant()!;
+        block.setCursor(offset, offset, true);
+        const { jsonState, transactions } = myRE.editor;
+        const before = jsonState.rawState;
+        const revision = jsonState.revision;
+        const changes = vi.fn();
+        myRE.on('json-change', changes);
+        normalized.resolve('');
+        await done;
+        myRE.flush();
+        expect(transactions.candidateState).toBe(before);
+        expect(jsonState.revision).toBe(revision);
+        expect(changes).not.toHaveBeenCalled();
+        expect(myRE.getHistory().stack.undo).toHaveLength(0);
+        expect(myRE.getMarkdown()).toBe('original\n\n新文档\n');
+    });
+
     it.each(['replacement', 'original\n\nchanged'])('discards normalization after replacing the document with %j', async (replacement) => {
         const normalized = deferred<string>();
         normalize.mockReturnValue(normalized.promise);

@@ -22,8 +22,8 @@ before changing the parser or [comparison rules](runner.ts).
 
 | Suite | Passed | Total | Pass rate |
 | --- | --- | --- | --- |
-| CommonMark 0.31 | 593 | 652 | 91.0% |
-| GFM 0.29-gfm | 600 | 672 | 89.3% |
+| CommonMark 0.31 | 594 | 652 | 91.1% |
+| GFM 0.29-gfm | 601 | 672 | 89.4% |
 
 ## CommonMark 0.31 — pass rate by section
 
@@ -50,7 +50,7 @@ before changing the parser or [comparison rules](runner.ts).
 | Paragraphs | 4 | 8 | 50.0% |
 | Precedence | 1 | 1 | 100.0% |
 | Raw HTML | 18 | 20 | 90.0% |
-| Setext headings | 24 | 27 | 88.9% |
+| Setext headings | 25 | 27 | 92.6% |
 | Soft line breaks | 1 | 2 | 50.0% |
 | Tabs | 1 | 11 | 9.1% |
 | Textual content | 2 | 3 | 66.7% |
@@ -58,9 +58,9 @@ before changing the parser or [comparison rules](runner.ts).
 
 ### Failing examples (CommonMark 0.31)
 
-The [baseline](expected-failures.json) records 59 failing examples.
+The [baseline](expected-failures.json) records 58 failing examples.
 
-> 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 25, 28, 30, 32, 33, 34, 40, 49, 70, 82, 87, 93, 113, 148, 155, 174, 197, 222, 223, 224, 226, 241, 252, 255, 275, 276, 280, 294, 296, 307, 318, 319, 320, 321, 323, 503, 552, 556, 587, 602, 608, 611, 612, 620, 622, 645, 649, 650
+> 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 25, 28, 30, 32, 33, 34, 40, 49, 70, 82, 87, 113, 148, 155, 174, 197, 222, 223, 224, 226, 241, 252, 255, 275, 276, 280, 294, 296, 307, 318, 319, 320, 321, 323, 503, 552, 556, 587, 602, 608, 611, 612, 620, 622, 645, 649, 650
 
 ## GFM 0.29-gfm — pass rate by section
 
@@ -89,7 +89,7 @@ The [baseline](expected-failures.json) records 59 failing examples.
 | Paragraphs | 4 | 8 | 50.0% |
 | Precedence | 1 | 1 | 100.0% |
 | Raw HTML | 18 | 20 | 90.0% |
-| Setext headings | 24 | 27 | 88.9% |
+| Setext headings | 25 | 27 | 92.6% |
 | Soft line breaks | 1 | 2 | 50.0% |
 | Strikethrough (extension) | 2 | 2 | 100.0% |
 | Tables (extension) | 8 | 8 | 100.0% |
@@ -100,6 +100,6 @@ The [baseline](expected-failures.json) records 59 failing examples.
 
 ### Failing examples (GFM 0.29-gfm)
 
-The [baseline](expected-failures.json) records 72 failing examples.
+The [baseline](expected-failures.json) records 71 failing examples.
 
-> 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 19, 40, 52, 57, 63, 83, 118, 125, 143, 166, 192, 193, 194, 196, 219, 230, 233, 253, 254, 258, 272, 274, 280, 287, 298, 299, 300, 301, 303, 308, 321, 324, 326, 328, 329, 330, 336, 398, 426, 434, 435, 436, 473, 474, 475, 477, 511, 560, 564, 595, 610, 616, 619, 620, 626, 630, 639, 641, 652, 665, 669, 670
+> 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 19, 40, 52, 57, 83, 118, 125, 143, 166, 192, 193, 194, 196, 219, 230, 233, 253, 254, 258, 272, 274, 280, 287, 298, 299, 300, 301, 303, 308, 321, 324, 326, 328, 329, 330, 336, 398, 426, 434, 435, 436, 473, 474, 475, 477, 511, 560, 564, 595, 610, 616, 619, 620, 626, 630, 639, 641, 652, 665, 669, 670

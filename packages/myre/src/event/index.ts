@@ -120,13 +120,18 @@ class EventCenter {
         const eventListener = this.listeners[event];
 
         if (eventListener && Array.isArray(eventListener)) {
-            // Snapshot before iterating: a once-listener removes itself via
-            // off() during emit, which mutates the same array and causes
-            // forEach to skip the adjacent element. Iterate a copy instead.
-            eventListener.slice().forEach(({ listener, once }) => {
+            // A change listener may start a nested edit or throw. Consume
+            // this subscription before calling it, without removing another
+            // registration of the same function or skipping its neighbour.
+            eventListener.slice().forEach((entry) => {
+                if (entry.once) {
+                    const index = eventListener.indexOf(entry);
+                    if (index < 0)
+                        return;
+                    eventListener.splice(index, 1);
+                }
+                const { listener } = entry;
                 listener(...data);
-                if (once)
-                    this.off(event, listener);
             });
         }
     }

@@ -19,6 +19,42 @@ export interface IMultilineBlockquoteToken {
     tokens: Tokens.Generic[];
 }
 
+// Marked pads a lazy underline with four spaces so that reparsing the
+// quote cannot promote it to a heading. Restore the original line after
+// block recognition, before the deferred inline pass sees the padding.
+function restoreLazyUnderline(lexer: Lexer, quote: Tokens.Blockquote) {
+    if (!quote.text.includes('\n    '))
+        return;
+    const paragraph = quote.tokens.at(-1);
+    const pending = lexer.inlineQueue.at(-1);
+    if (paragraph?.type !== 'paragraph' || !pending || pending.tokens !== paragraph.tokens
+        || pending.src !== paragraph.text || paragraph.raw !== paragraph.text || !quote.text.endsWith(paragraph.text)) {
+        return;
+    }
+    const raw = quote.raw.split('\n');
+    while (raw.at(-1) === '')
+        raw.pop();
+    const lines = paragraph.text.split('\n');
+    const offset = raw.length - lines.length;
+    if (offset < 0)
+        return;
+    let changed = false;
+    for (let i = 1; i < lines.length; i++) {
+        const source = raw[offset + i];
+        if (/^ {0,3}(?:=+|--?)[ \t]*$/.test(source) && lines[i] === `    ${source.trimStart()}`) {
+            lines[i] = source;
+            changed = true;
+        }
+    }
+    if (changed) {
+        const text = lines.join('\n');
+        quote.text = quote.text.slice(0, -paragraph.text.length) + text;
+        paragraph.raw = text;
+        paragraph.text = text;
+        pending.src = text;
+    }
+}
+
 export default function multilineBlockquoteExtension(enabled: boolean): MarkedExtension {
     return {
         tokenizer: {
@@ -32,8 +68,10 @@ export default function multilineBlockquoteExtension(enabled: boolean): MarkedEx
                 this.lexer.state = { ...outer, top: true, lastToken: undefined };
                 try {
                     const quote = Tokenizer.prototype.blockquote.call(this, src);
-                    if (quote)
+                    if (quote) {
+                        restoreLazyUnderline(this.lexer, quote);
                         resumeQuotedList(this.lexer, quote);
+                    }
                     return quote;
                 }
                 finally {

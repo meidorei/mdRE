@@ -16,7 +16,39 @@ function serialize(states: TState[]) {
     return new ExportMarkdown({ listIndentation: 1 }).generate(states);
 }
 
+function containsBlock(states: readonly TState[], name: TState['name']): boolean {
+    return states.some(block => block.name === name || ('children' in block && containsBlock(block.children, name)));
+}
+
 describe('list block boundaries', () => {
+    it.each([
+        '- <http://x>\n  ---\n- 下一项\n',
+        '- <http://x>\n   ---\n',
+        '1. <me@example.org>\n   ---\n2. 继续\n',
+        '1. <http://x>\n     ---\n- 下一项\n',
+        '> - <http://x>\n>   ---\n> - 下一项\n',
+        '- outer\n  - <http://x>\n    ---\n  - next\n- end\n',
+        '- first\n  <https://example.org/笔记>\n  ---\n- last\n',
+        '- a\u2028b\n  ---\n- next\n',
+    ])('keeps a tight list when dashes below the paragraph cannot form a Setext heading in %j', (input) => {
+        const initial = parse(input);
+        expect(containsBlock(initial, 'thematic-break')).toBe(true);
+        for (const listIndentation of [1, 2, 3, 4, 'dfm', 'tab']) {
+            const writer = new ExportMarkdown({ listIndentation });
+            const saved = writer.generate(initial);
+            const reopened = parse(saved);
+            expect(reopened, saved).toEqual(initial);
+            expect(writer.generate(reopened)).toBe(saved);
+        }
+    });
+
+    it.each(['<https://example.org>  ', '<u>text</u>', '<http://x> and text'])('keeps a Setext heading after %j', (text) => {
+        const initial = parse(`- ${text}\n  ---\n- next\n`);
+        expect(initial[0]).toMatchObject({ meta: { loose: false } });
+        expect(containsBlock(initial, 'setext-heading')).toBe(true);
+        expect(parse(serialize(initial))).toEqual(initial);
+    });
+
     it.each(['- a', '- [x] a', '1. a'])('preserves a tight item with a literal CR before a thematic break after %s', (first) => {
         const input = `${first}\r\n---\r\n# next\r\n`;
         const initial = parse(input);

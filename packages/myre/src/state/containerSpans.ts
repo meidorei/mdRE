@@ -4,7 +4,7 @@ import { parseFenceLine } from '../utils';
 import { indentationWidth } from '../utils/indentation';
 import { splitIntoRuns } from '../utils/marked/compatibleTaskList';
 import { buildListItemState, buildListState, buildTableState } from './containerState';
-import { buildCodeState, buildHeadingState } from './leafState';
+import { buildCodeState, buildHeadingState, isFenceClose } from './leafState';
 
 // Keep in sync with rust/src/blocks/containers.rs. Each container owns
 // its complete source span, including the markers outside its child text.
@@ -19,6 +19,7 @@ const ITEM_PARAGRAPH = 31;
 const ITEM_QUOTE = 32;
 const ITEM_FENCE = 33;
 const ITEM_HEADING = 34;
+const LAZY_ITEM_QUOTE = 35;
 const QUOTED_ITEM = 3;
 
 export function quoteState(raw: string, depth = 1): TState | undefined {
@@ -113,7 +114,8 @@ function itemFence(raw: string, level: IListLevel, column: number): TState | und
     const marker = fence.fenceChar.repeat(fence.fenceLength);
     const prefix = level.prefix + ' '.repeat(column);
     const lines = raw.split('\n');
-    if (lines.length < 2 || lines.pop() !== prefix + marker)
+    const close = lines.pop();
+    if (!lines.length || !close?.startsWith(prefix + marker) || !isFenceClose(close.slice(prefix.length), fence))
         return;
     const blank = level.prefix.trimEnd();
     for (let i = 1; i < lines.length; i++) {
@@ -188,7 +190,7 @@ function lineStart(text: string, cursor: number, prefix: string) {
     let next = from;
     while (text[next] === ' ' || text[next] === '\t')
         next++;
-    return { next, column: indentationWidth(text.slice(from, next)) };
+    return { next, column: indentationWidth(text.slice(from, next), prefix.length) };
 }
 
 function itemGap(text: string, cursor: number, end: number, prefix: string, empty = false) {
@@ -268,15 +270,31 @@ function startsItemParagraph(line: string) {
     return !/^(?:(?:[*+-]|\d{1,9}[.)]|#{1,6})(?:\s|$)|>|~{3}|`{3}|(?:-{3,}|\*{3,}|_{3,})$)|\s$/.test(line);
 }
 
+function validWrap(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, first: boolean) {
+    const previous = spans[i - 2];
+    const start = spans[i];
+    const lazy = spans[i + 2] === LAZY_CONTINUATION;
+    if (lazy && (level.depth !== 1 || (first && (!item.text || item.padding === 4))))
+        return false;
+    const indent = lineStart(text, previous + 1, level.prefix);
+    if (text[previous] !== '\n' || !indent)
+        return false;
+    if (!lazy || !indent.column)
+        return start === indent.next && indent.column === (lazy ? 0 : item.contentColumn);
+    // CommonMark 312 acquires a structural indent on export. In both
+    // spellings at least four literal spaces must remain in the paragraph.
+    const from = previous + 1 + level.prefix.length;
+    const skip = indent.column < item.contentColumn ? 0 : item.contentColumn;
+    return first && start === from + skip && indent.column >= skip + 4
+        && text.slice(from, start) === ' '.repeat(skip)
+        && /^ {4,}(?:[*+-]|\d{1,9}[.)]) \S/.test(text.slice(start, spans[i + 1]));
+}
+
 function paragraphLines(text: string, spans: Uint32Array, i: number, level: IListLevel, item: IListEntry, limit: number) {
     const lines: string[] = [];
     do {
-        const previous = spans[i - 2];
         const start = spans[i];
         const end = spans[i + 1];
-        const lazy = spans[i + 2] === LAZY_CONTINUATION;
-        if (lazy && (level.depth !== 1 || (!lines.length && (!item.text || item.padding === 4))))
-            return;
         if (start >= end || end > limit)
             return;
         const line = text.slice(start, end);
@@ -284,19 +302,37 @@ function paragraphLines(text: string, spans: Uint32Array, i: number, level: ILis
             return;
         // itemBlock checked the gap before an independent paragraph.
         // A soft wrap must start on the very next line.
-        if (spans[i + 2] !== ITEM_PARAGRAPH) {
-            const indent = lineStart(text, previous + 1, level.prefix);
-            if (text[previous] !== '\n' || !indent || start !== indent.next || indent.column !== (lazy ? 0 : item.contentColumn))
-                return;
-        }
+        if (spans[i + 2] !== ITEM_PARAGRAPH && !validWrap(text, spans, i, level, item, !lines.length))
+            return;
         lines.push(line);
         i += 3;
     } while (isContinuation(spans[i + 2]));
     return { next: i, text: lines.join('\n') };
 }
 
-// The first line may already be part of the item marker ("- > text").
-// Every further line must carry its own marker at the item's content column.
+function quoteLine(text: string, start: number, stop: number) {
+    const line = text.slice(start, stop);
+    if (line && !/^\s|[\n\t]/.test(line) && startsItemParagraph(line))
+        return line;
+}
+
+function explicitQuoteLine(text: string, start: number, stop: number, end: number) {
+    if (stop <= end && text.startsWith('> ', start))
+        return quoteLine(text, start + 2, stop);
+}
+
+function lazyQuoteLine(text: string, spans: Uint32Array, i: number, level: IListLevel, end: number) {
+    if (level.depth !== 1 || level.prefix !== '> ' || spans[i + 1] !== end)
+        return;
+    const start = spans[i];
+    const gap = text.slice(spans[i - 2], start);
+    if (gap !== '\n' && gap !== '\n> ')
+        return;
+    return quoteLine(text, start, end);
+}
+
+// A quote can begin in the marker ("- > text"). Only the final line
+// within a quoted list may omit the inner marker.
 function itemQuote(text: string, spans: Uint32Array, i: number, level: IListLevel, column: number, end: number, first = '') {
     if (level.depth >= 16 || (first && !startsItemParagraph(first)))
         return;
@@ -306,14 +342,19 @@ function itemQuote(text: string, spans: Uint32Array, i: number, level: IListLeve
         const gap = itemGap(text, spans[i - 2], end, level.prefix);
         const start = spans[i];
         const stop = spans[i + 1];
-        if (!gap || gap.column !== column || gap.next !== start || (gap.blank && lines.length)
-            || stop > end || start + 2 >= stop || !text.startsWith('> ', start)) {
+        if (!gap || gap.column !== column || gap.next !== start || (gap.blank && lines.length))
             return;
-        }
-        const line = text.slice(start + 2, stop);
-        if (/^\s|[\n\t]/.test(line) || !startsItemParagraph(line))
+        const line = explicitQuoteLine(text, start, stop, end);
+        if (!line)
             return;
         blank ||= gap.blank;
+        lines.push(line);
+        i += 3;
+    }
+    if (spans[i - 2] < end && spans[i + 2] === LAZY_ITEM_QUOTE) {
+        const line = lazyQuoteLine(text, spans, i, level, end);
+        if (!line || !lines.length)
+            return;
         lines.push(line);
         i += 3;
     }
@@ -379,6 +420,20 @@ export function listStates(text: string, spans: Uint32Array, i: number, prefix =
     return readList(text, spans, i, { prefix, trimCode, depth: 1, column: 0, parentColumn: 0 });
 }
 
+function siblingGap(text: string, cursor: number, end: number, level: IListLevel, item: IListEntry) {
+    const gap = itemGap(text, cursor, end, level.prefix, !item.text);
+    if (!gap)
+        return;
+    if (level.depth === 1) {
+        if (gap.column > 3 || gap.column >= item.contentColumn)
+            return;
+    }
+    else if (gap.column !== level.column) {
+        return;
+    }
+    return gap;
+}
+
 function readList(text: string, spans: Uint32Array, i: number, level: IListLevel): IListResult | undefined {
     const start = spans[i];
     const end = spans[i + 1];
@@ -387,6 +442,13 @@ function readList(text: string, spans: Uint32Array, i: number, level: IListLevel
     const loose = spans[i + 2] === LOOSE_LIST;
     const classified: Array<{ item: IListEntry; listItemType: IListEntry['listItemType'] }> = [];
     let cursor = start;
+    if (level.depth === 1 && text[start] === ' ') {
+        const first = lineStart(text, start, '');
+        if (!first || first.column > 3)
+            return;
+        cursor = first.next;
+        level.column = first.column;
+    }
     let delimiter = '';
     let foundGap = false;
     i += 3;
@@ -401,9 +463,10 @@ function readList(text: string, spans: Uint32Array, i: number, level: IListLevel
         i = entry.next;
         cursor = spans[i - 2];
         if (cursor < end) {
-            const gap = itemGap(text, cursor, end, level.prefix, !item.text);
-            if (!gap || gap.column !== level.column)
+            const gap = siblingGap(text, cursor, end, level, item);
+            if (!gap)
                 return;
+            level.column = gap.column;
             foundGap ||= gap.blank;
             cursor = gap.next;
         }
@@ -440,23 +503,31 @@ function tableCell(text: string, spans: Uint32Array, i: number, cursor: number, 
         return;
     const from = spans[i];
     const to = spans[i + 1];
-    if (from !== cursor || to < from || to >= end || text[to] !== '|')
+    if (from !== cursor || to < from || to > end || (to < end && text[to] !== '|' && text[to] !== '\n'))
         return;
     const raw = text.slice(from, to);
     if (raw.includes('\n') || raw.endsWith('\\') || (raw.includes('|') && /(?<!\\)\||\\\\\|/.test(raw)))
         return;
-    return { raw, next: to + 1, kind: spans[i + 2] };
+    return { raw, next: to + Number(to < end && text[to] === '|'), kind: spans[i + 2] };
+}
+
+function tableAlignment(raw: string, kind: number) {
+    const marker = /^ *(:?)-+(:?) *$/.exec(raw);
+    if (marker && kind === marker[1].length + 2 * marker[2].length)
+        return ALIGNMENT[kind];
 }
 
 export function tableState(text: string, spans: Uint32Array, i: number) {
-    let cursor = spans[i];
+    const start = spans[i];
+    let cursor = start;
     const end = spans[i + 1];
     const rows: { text: string }[][] = [];
     const align: (string | null)[] = [];
     i += 3;
     for (let line = 0; cursor < end; line++) {
-        if (text[cursor++] !== '|')
-            return;
+        const rowStart = cursor;
+        if (text[cursor] === '|')
+            cursor++;
         const row: { text: string }[] = [];
         for (;;) {
             const cell = tableCell(text, spans, i, cursor, end);
@@ -464,9 +535,10 @@ export function tableState(text: string, spans: Uint32Array, i: number) {
                 return;
             const { raw, kind } = cell;
             if (line === 1) {
-                if (kind >= ALIGNMENT.length || !/^ *:?-+:? *$/.test(raw))
+                const alignment = tableAlignment(raw, kind);
+                if (alignment === undefined)
                     return;
-                align.push(ALIGNMENT[kind]);
+                align.push(alignment);
             }
             else {
                 if (kind)
@@ -478,10 +550,23 @@ export function tableState(text: string, spans: Uint32Array, i: number) {
             if (cursor === end || text[cursor] === '\n')
                 break;
         }
-        if (line !== 1)
+        if (line === 1) {
+            if (align.length !== rows[0].length || !/[:|]/.test(text.slice(rowStart, cursor)))
+                return;
+        }
+        else {
+            // All real cell ranges have now been verified. GFM renders
+            // the header width; buildTableState also retains the raw tail.
+            if (line > 1) {
+                const width = rows[0].length;
+                if (line * width > 32_768)
+                    return;
+                row.length = Math.min(row.length, width);
+                while (row.length < width)
+                    row.push({ text: '' });
+            }
             rows.push(row);
-        if (line && (line === 1 ? align : row).length !== rows[0].length)
-            return;
+        }
         if (cursor < end) {
             cursor++;
             if (cursor === end)
@@ -491,5 +576,5 @@ export function tableState(text: string, spans: Uint32Array, i: number) {
     const [header, ...body] = rows;
     if (!header || !align.length)
         return;
-    return { next: i, state: buildTableState({ header, align, rows: body }) };
+    return { next: i, state: buildTableState({ raw: text.slice(start, end), header, align, rows: body }) };
 }

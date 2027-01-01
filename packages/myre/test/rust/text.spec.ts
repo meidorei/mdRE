@@ -371,9 +371,16 @@ describe('editor text operations compiled from Rust', () => {
         }
     });
 
+    it('keeps every space in a Setext underline between paragraphs', () => {
+        const markdown = '# heading\n\nbefore\n---   \n\nafter';
+        const spans = rustBlockSpans(markdown)!;
+        expect(spans).toEqual(Uint32Array.of(0, 9, 1, 11, 24, 7, 26, 31, 0));
+        expect(stateFromBlockSpans(markdown, spans)).toEqual(original(() => new MarkdownToState().generate(markdown)));
+    });
+
     it('falls back for the whole document if any block can depend on syntax options', () => {
         for (const block of [
-            '---   ',
+            '---   =',
             '2. x',
             'IV) item',
             '> [!NOTE]',

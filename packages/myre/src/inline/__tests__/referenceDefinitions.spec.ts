@@ -67,6 +67,35 @@ describe('reference definition collection cache', () => {
         }
     }
 
+    it.each([
+        ['[ref]:\n<my url>\n\'title\'', 'my url', 'title'],
+        ['[ref]: /url \'\ntitle\nline1\nline2\n\'', '/url', '\ntitle\nline1\nline2\n'],
+        ['[ref]:\n/url', '/url', ''],
+        ['[ref]: <../my file.md> "Title (📝)"', '../my file.md', 'Title (📝)'],
+    ])('uses raw UTF-16 positions for a definition with extended syntax in %j', (definition, href, title) => {
+        const source = `[link][ref] ![image][ref]\n\n${definition}\n\n[REF]: ./later.md\n`;
+        const states = new MarkdownToState().generate(source);
+        const { renderer } = makeRenderer(states);
+        const labels = renderer.collectReferenceDefinitions();
+        expect(labels.get('ref')).toEqual({ href, title });
+        const tokens = tokenizer(definition, { labels, profile: 'paragraph' });
+        expect(tokens).toMatchObject([{
+            raw: definition,
+            range: { start: 0, end: definition.length },
+            type: 'reference_definition',
+            href,
+            title,
+        }]);
+        for (const render of [getClipBoardHtml, getHighlightHtml]) {
+            const node = document.createElement('div');
+            node.innerHTML = render(source);
+            expect(decodeURI(node.querySelector('a')?.getAttribute('href') ?? '')).toBe(href);
+            expect(decodeURI(node.querySelector('img')?.getAttribute('src') ?? '')).toBe(href);
+            expect(node.querySelector('a')?.title).toBe(title);
+            expect(node.querySelector('img')?.title).toBe(title);
+        }
+    });
+
     it('preserves duplicate definitions through round-trips while resolving the first one', () => {
         const markdown = '[link][ref]\n\n[REF]: https://first.example "First"\n[ref]: https://second.example "Second"\n';
         const parser = new MarkdownToState({ frontMatter: false, texMathDollars: false });

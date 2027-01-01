@@ -1,3 +1,4 @@
+import type { MenuIcon } from '../formatIcons';
 import bulletListIcon from '../../assets/icons/bullet_list/2.png';
 import vegaIcon from '../../assets/icons/chart/2.png';
 import codeIcon from '../../assets/icons/code/2.png';
@@ -42,10 +43,12 @@ export interface IQuickInsertMenuItem {
         title: string;
         subTitle: string;
         label: string;
-        icon: string;
+        icon: MenuIcon;
         score?: number;
         i18nTitle?: string;
-        searchText?: string;
+        inline?: boolean;
+        template?: [before: string, after: string];
+        glyph?: string;
         shortCut?: string;
         shortKeyMap?: {
             altKey: boolean;

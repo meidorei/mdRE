@@ -1,16 +1,6 @@
 import type { ColorFormatType } from '../../utils/colorSpan';
-import codeIcon from '../../assets/icons/code/2.png';
-import clearIcon from '../../assets/icons/format_clear/2.png';
-import emphasisIcon from '../../assets/icons/format_emphasis/2.png';
-import imageIcon from '../../assets/icons/format_image/2.png';
-import linkIcon from '../../assets/icons/format_link/2.png';
-import mathIcon from '../../assets/icons/format_math/2.png';
-import strikeIcon from '../../assets/icons/format_strike/2.png';
-import strongIcon from '../../assets/icons/format_strong/2.png';
-import underlineIcon from '../../assets/icons/format_underline/2.png';
-import highlightIcon from '../../assets/icons/highlight/2.png';
-import textColorIcon from '../../assets/icons/text_color/2.png';
 import { isOsx } from '../../config';
+import { formatIcons } from '../formatIcons';
 
 const COMMAND_KEY = isOsx ? '⌘' : 'Ctrl';
 
@@ -19,68 +9,68 @@ const icons = [
         type: 'strong',
         tooltip: 'Emphasize',
         shortcut: `${COMMAND_KEY}+B`,
-        icon: strongIcon,
+        icon: formatIcons.strong,
     },
     {
         type: 'em',
         tooltip: 'Italic',
         shortcut: `${COMMAND_KEY}+I`,
-        icon: emphasisIcon,
+        icon: formatIcons.em,
     },
     {
         type: 'u',
         tooltip: 'Underline',
         shortcut: `${COMMAND_KEY}+U`,
-        icon: underlineIcon,
+        icon: formatIcons.u,
     },
     {
         type: 'del',
         tooltip: 'Strikethrough',
         shortcut: `${COMMAND_KEY}+D`,
-        icon: strikeIcon,
+        icon: formatIcons.del,
     },
     {
         type: 'mark',
         tooltip: 'Highlight',
         shortcut: `⇧+${COMMAND_KEY}+H`,
-        icon: highlightIcon,
+        icon: formatIcons.mark,
     },
     {
         type: 'color',
         tooltip: 'Text color',
         shortcut: '',
-        icon: textColorIcon,
+        icon: formatIcons.color,
     },
     {
         type: 'inline_code',
         tooltip: 'Inline Code',
         shortcut: isOsx ? '⌃+⌘+C' : 'Ctrl+`',
-        icon: codeIcon,
+        icon: formatIcons.inline_code,
     },
     {
         type: 'inline_math',
         tooltip: 'Inline Math',
         // Default keybinding is Shift+Cmd/Ctrl+M; was wrongly +E.
         shortcut: `⇧+${COMMAND_KEY}+M`,
-        icon: mathIcon,
+        icon: formatIcons.inline_math,
     },
     {
         type: 'link',
         tooltip: 'Link',
         shortcut: `${COMMAND_KEY}+L`,
-        icon: linkIcon,
+        icon: formatIcons.link,
     },
     {
         type: 'image',
         tooltip: 'Image',
         shortcut: `⇧+${COMMAND_KEY}+I`,
-        icon: imageIcon,
+        icon: formatIcons.image,
     },
     {
         type: 'clear',
         tooltip: 'Eliminate',
         shortcut: `⇧+${COMMAND_KEY}+R`,
-        icon: clearIcon,
+        icon: formatIcons.clear,
     },
 ];
 

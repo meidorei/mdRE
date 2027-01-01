@@ -5,6 +5,7 @@ import type Content from '../base/content';
 import type TreeNode from '../base/treeNode';
 import type { IConstructor, TBlockPath } from '../types';
 import { BLOCK_DOM_PROPERTY } from '../../config';
+import { normalizeReferenceLabel } from '../../inline/referenceLabel';
 import { ChangeSource } from '../../types';
 import { isHTMLElement, isMouseEvent } from '../../utils';
 import logger from '../../utils/logger';
@@ -153,16 +154,38 @@ export class ScrollPage extends Parent {
     updateRefLinkAndImage(label: string) {
         // Labels match case-insensitively with whitespace runs collapsed
         // (CommonMark), and may contain regex metacharacters such as `c++`.
-        const pattern = label
-            .trim()
-            .split(/\s+/)
+        const pattern = normalizeReferenceLabel(label)
+            .split(' ')
             .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
             .join('\\s+');
-        const REG = new RegExp(`\\[\\s*${pattern}\\s*\\](?!:)`, 'i');
+        const reference = new RegExp(`\\[\\s*${pattern}\\s*\\]`, 'i');
+        const matches = (text: string) => {
+            const match = reference.exec(text);
+            if (!match)
+                return false;
+            // While a label is being edited even an incomplete "[label]: url"
+            // can look like a definition. Ignore only that leading marker.
+            // A colon after a link or an image is ordinary punctuation.
+            const end = match.index + match[0].length;
+            if (text[end] !== ':' || match.index > 3 || text.slice(0, match.index).trim())
+                return true;
+            const rest = text.slice(end + 1);
+            return !/^[ \t]*\S/.test(rest) || reference.test(rest);
+        };
 
         this.breadthFirstTraverse((node) => {
-            if (node.isContent() && REG.test(node.text))
-                node.update();
+            if (!node.isContent() || !node.text.includes('['))
+                return;
+            // RegExp /i cannot expand one character into several (ß → ss).
+            // Keep the ordinary match cheap and fold only non-ASCII misses.
+            const text = node.text;
+            if (!matches(text) && (!/[\u0080-\uFFFF]/.test(text) || !matches(normalizeReferenceLabel(text))))
+                return;
+            // A literal [label] in a definition's URL or title is not a
+            // reference. Updating that paragraph would refresh its label again.
+            if (node.blockName === 'paragraph.content' && this.myRE.editor.inlineEngine.getLabelInfo(node).label)
+                return;
+            node.update();
         });
     }
 

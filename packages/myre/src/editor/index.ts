@@ -9,6 +9,7 @@ import type { ICompletedTransaction, ITransactionOptions } from './transactions'
 import * as otText from 'ot-text-unicode';
 import { fromEvent, merge } from 'rxjs';
 import { registerBlocks } from '../block';
+import { batchFoldVisibility } from '../block/folding';
 import { ScrollPage } from '../block/scrollPage';
 import Clipboard from '../clipboard';
 import { CLASS_NAMES, isFirefox } from '../config';
@@ -16,11 +17,13 @@ import History from '../history';
 import InlineEngine from '../inline';
 import { Search } from '../search';
 import Selection from '../selection';
+import { selectionAfterBatch } from '../selection/batch';
 import { findContentDOM } from '../selection/dom';
 import { createTextSelectionState, resolveTextSelectionEndpoints } from '../selection/state';
+import { SelectionType } from '../selection/types';
 import JSONState from '../state';
 import { createChangePayload } from '../state/changePayload';
-import { stateAtPath } from '../state/paths';
+import { isState, stateAtPath } from '../state/paths';
 import { ChangeSource } from '../types';
 import { deepClone, hasPick, isCompositionEndEvent, isHTMLElement } from '../utils';
 import { getBlock } from '../utils/dom';
@@ -33,6 +36,7 @@ import { attachLinkMouseHandlers } from './linkMouseEvents';
 import { findParagraphReplacement } from './paragraphReplacement';
 import { handleIndentShortcut, handleTabSelection, shouldHandleIndentation } from './tab';
 import { EditTransactions } from './transactions';
+import { previousDefinitionLabels } from './transactions/previousDefinitionLabels';
 
 const debug = logger('editor:');
 
@@ -124,8 +128,10 @@ function restore(
 
 // Phase 1: Pick. Returns updated subDocument.
 function pick(subDoc: BlockNode, descent: JSONOpList): BlockNode {
-    if (descent.includes('syntax'))
-        return subDoc;
+    // Syntax isn't a live Block. An enclosing block can still be picked.
+    const syntax = descent.indexOf('syntax');
+    if (syntax >= 0)
+        descent = descent.slice(0, syntax);
     const stack: BlockNode[] = [];
 
     const descended = descend(subDoc, descent, stack);
@@ -139,16 +145,32 @@ function pick(subDoc: BlockNode, descent: JSONOpList): BlockNode {
     return restore(subDoc, descent, stack, i);
 }
 
-function drop(root: BlockNode, descent: JSONOpList, myRE: MyRE, snapshot: () => TState[]): BlockNode {
-    const syntaxIndex = descent.indexOf('syntax');
-    if (syntaxIndex >= 0) {
-        const { subDoc: block } = descend(root, descent.slice(0, syntaxIndex), []);
-        const state = block?.path ? stateAtPath(snapshot(), block.path) : undefined;
-        if (!block?.setSyntax || !state || typeof state !== 'object' || !('syntax' in state))
-            throw new Error('Cannot project heading syntax onto this Block');
-        block.setSyntax(state.syntax);
-        return root;
+function applySyntax(block: BlockNode, snapshot: readonly TState[], descent: JSONOpList) {
+    // A heading's required underline can have its removal at the old
+    // position and its insertion on the moved heading at another path.
+    const field = descent.at(-1);
+    if (descent.at(-2) === 'underline' && typeof field === 'object' && !Array.isArray(field)
+        && field.r !== undefined && field.i === undefined) {
+        return;
     }
+    const state = block?.path ? stateAtPath(snapshot, block.path) : undefined;
+    if (!block?.setSyntax || !state || typeof state !== 'object' || !('syntax' in state))
+        throw new Error('Cannot project heading syntax onto this Block');
+    block.setSyntax(deepClone(state.syntax));
+}
+
+function movedState(parent: BlockNode, key: string | number, snapshot: readonly TState[]) {
+    const path = parent?.path;
+    if (!path || typeof key !== 'number')
+        throw new Error('Missing move destination');
+    const at = path.length && path.at(-1) !== 'children' ? [...path, 'children', key] : [...path, key];
+    const moved = stateAtPath(snapshot, at);
+    if (!isState(moved))
+        throw new Error('Missing moved block');
+    return deepClone(moved);
+}
+
+function drop(root: BlockNode, descent: JSONOpList, myRE: MyRE, snapshot: readonly TState[]): BlockNode {
     let subDoc = root;
     let i = 0; // For reading
     let m = 0;
@@ -255,11 +277,22 @@ function drop(root: BlockNode, descent: JSONOpList, myRE: MyRE, snapshot: () => 
         }
         else if (typeof d === 'object') {
             const comp = d as JSONOpComponent;
+            if (comp.d !== undefined) {
+                // A pick detached the old Block. Mount the final subtree once,
+                // including any nested edits that follow this drop in JSON1.
+                mut();
+                applyInsert({ i: movedState(container as BlockNode, key, snapshot) });
+                return rootContainer.root;
+            }
             if (comp.i !== undefined)
                 applyInsert(comp);
 
             if (comp.es)
                 applyTextEdit(comp.es);
+        }
+        else if (d === 'syntax') {
+            applySyntax(subDoc, snapshot, descent);
+            return rootContainer.root;
         }
         else {
             subDoc = subDoc != null ? subDoc.queryBlock?.([d]) : undefined;
@@ -301,11 +334,12 @@ export class Editor {
             () => _myRE.options,
             transaction => this._commitTransaction(transaction),
             () => _myRE.runDocumentUpdate(() => this.scrollPage?.updateState(this.jsonState.getState())),
-            (operation, options, preview) => this._updateBlocks(
+            (operation, options, preview, previous) => this._updateBlocks(
                 operation,
                 options.view ?? 'incremental',
                 options.selection ?? null,
-                () => deepClone(preview) as TState[],
+                preview,
+                previous,
             ),
             () => this.selection.getSelectionState(),
         );
@@ -629,7 +663,16 @@ export class Editor {
                 this.jsonState.apply(operation);
                 if (view === 'rebuild')
                     this._documentGeneration++;
-                this._updateBlocks(blockOperation, view, selection, () => this.jsonState.getState());
+                this._updateBlocks(blockOperation, view, selection, this.jsonState.rawState, replay ? undefined : before);
+                if (view !== 'rebuild' && this.scrollPage) {
+                    const labels = previousDefinitionLabels(before, operation);
+                    if (labels?.size) {
+                        const current = this.selection.getSelectionState();
+                        for (const label of labels.keys())
+                            this.scrollPage.updateRefLinkAndImage(label);
+                        this._restoreSelection(current);
+                    }
+                }
                 if (replay && !selection)
                     this.selection.clear();
                 debug.log(JSON.stringify(operation));
@@ -664,29 +707,46 @@ export class Editor {
         this.selection.notify(operation !== null);
     }
 
-    private _updateBlocks(operation: JSONOp, view: ICompletedTransaction['view'], selection: Nullable<TSelectionState>, recover: () => TState[]) {
+    private _updateBlocks(
+        operation: JSONOp,
+        view: ICompletedTransaction['view'],
+        selection: Nullable<TSelectionState>,
+        state: readonly TState[],
+        previous?: readonly TState[],
+    ) {
         if (view === 'rebuild') {
-            const state = recover();
-            if (!this._replaceSingleParagraph(state, selection))
-                this.scrollPage!.updateState(state);
+            const copy = deepClone(state) as TState[];
+            if (!this._replaceSingleParagraph(copy, selection))
+                this.scrollPage!.updateState(copy);
             this._restoreSelection(selection);
             return;
         }
         if (operation === null)
             return;
+        // Text follows the native range. Image and table selections cache
+        // a path, which becomes stale when siblings shift under an API edit.
+        const current = previous && view === 'incremental' && !selection && Array.isArray(operation.at(-1))
+            && this.selection.type && this.selection.type !== SelectionType.TEXT
+            ? this.selection.getSelectionState()
+            : null;
+        const projected = previous && current ? selectionAfterBatch(current, previous, operation) : undefined;
+        const destination = projected && projected !== current ? projected : selection;
         try {
-            let completed: TState[] | undefined;
-            const snapshot = pick(this.scrollPage as BlockNode, operation);
-            drop(snapshot, operation, this._myRE, () => completed ??= recover());
-            this._restoreSelection(selection);
+            batchFoldVisibility(this.scrollPage!, () => {
+                const snapshot = pick(this.scrollPage as BlockNode, operation);
+                drop(snapshot, operation, this._myRE, state);
+            });
+            this._restoreSelection(destination);
         }
         catch (error) {
             // A completed snapshot also recovers a provisional Block update;
             // neither path may publish a half-applied tree.
             debug.error(`updateContents incremental apply failed; rebuilding from state: ${String(error)}`);
-            this.scrollPage!.updateState(recover());
-            this._restoreSelection(selection);
+            this.scrollPage!.updateState(deepClone(state) as TState[]);
+            this._restoreSelection(destination);
         }
+        if (projected === null)
+            this.selection.clear();
     }
 
     // Source mode often changes only one paragraph. In-place rendering avoids

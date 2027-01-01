@@ -47,6 +47,39 @@ for (const separator of [' ', '    ', '\t', ' \t']) {
  */
 
 test.describe('reference link', () => {
+    test('shortcut labels and heading anchors survive an export and reopen', async ({ page }) => {
+        const input = [
+            '## [API 计划][FOO Bar]',
+            '[Foo   Bar]',
+            '[Foo   Bar]:   ./docs/guide.md  "指南 📝"\n[foo bar]: #later',
+        ].join('\n\n');
+        const render = (markdown: string) => page.evaluate(async (source) => {
+            const myRE = window.myRE!;
+            myRE.setContent(source);
+            myRE.flush();
+            const saved = myRE.getMarkdown();
+            const [heading] = myRE.getTOC();
+            const { html, headings } = await new window.MarkdownToHtml!(saved, myRE).renderHtmlWithHeadings();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            return {
+                saved,
+                outline: [heading.content, heading.githubSlug],
+                exported: [headings[0].content, headings[0].slug],
+                id: doc.querySelector('article h2')?.id,
+                links: [...doc.querySelectorAll('article a')].map(link => [link.getAttribute('href'), link.getAttribute('title')]),
+            };
+        }, markdown);
+
+        const result = await render(input);
+        await expect(page.locator(editor.referenceLink)).toHaveCount(2);
+        expect(result.outline).toEqual(['API 计划', 'api-计划']);
+        expect(result.exported).toEqual(result.outline);
+        expect(result.id).toBe('api-计划');
+        expect(result.links).toEqual([['./docs/guide.md', '指南 📝'], ['./docs/guide.md', '指南 📝']]);
+        expect(result.saved).toContain('[Foo   Bar]:   ./docs/guide.md  "指南 📝"');
+        expect(await render(result.saved)).toEqual(result);
+    });
+
     test('[label][ref] renders an anchor + round-trips the definition', async ({ page }) => {
         const source = 'See [label][ref] inline.\n\n[ref]: https://example.com "the title"\n';
         await page.evaluate((md) => {

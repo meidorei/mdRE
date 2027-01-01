@@ -24,6 +24,19 @@ function roundTrip(markdown: string) {
 }
 
 describe('markdown parser compatibility', () => {
+    it.each(['===', '  ==  ', '--', '   --'])('retains literal %j after a lazy quote line', (line) => {
+        const text = `首行📝\n后文\n${line}`;
+        const input = `> 首行📝\n后文\n${line}\n`;
+        expect(roundTrip(input)).toEqual([{ name: 'block-quote', children: [{ name: 'paragraph', text }] }]);
+        for (const render of [getClipBoardHtml, getHighlightHtml])
+            expect(render(input, options)).toContain(`<p>${text}</p>`);
+    });
+
+    it('keeps real spaces in an explicitly marked quote and recognizes an explicit underline', () => {
+        expect(roundTrip('> foo\nbar\n>     ===\n')[0]).toMatchObject({ children: [{ text: 'foo\nbar\n    ===' }] });
+        expect(roundTrip('> foo\n> ===\n')[0]).toMatchObject({ children: [{ name: 'setext-heading' }] });
+    });
+
     it.each(['===', '---'])('preserves a Setext heading with trailing tabs: %s', (underline) => {
         const markdown = `Heading\n${underline}\t\n`;
         expect(roundTrip(markdown)).toEqual([{

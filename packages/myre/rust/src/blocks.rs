@@ -11,6 +11,31 @@ const FRONT_MATTER: usize = 14;
 const MATH_FENCE: usize = 16;
 const MAX_BLOCKS: usize = 32_768;
 
+// First reason for discarding the entire index. Keep these optional
+// diagnostic codes in sync with test/rust/blockCoverage.spec.ts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(super) enum BlockFallback {
+    Normalization = 1,
+    FrontMatter = 2,
+    Limit = 3,
+    Footnote = 4,
+    Reference = 5,
+    IsolatedSection = 6,
+    List = 7,
+    Quote = 8,
+    Table = 9,
+    Math = 10,
+    FenceOpener = 11,
+    FenceCloser = 12,
+    Separator = 13,
+    BlockStart = 14,
+    Tab = 15,
+    Empty = 16,
+    #[cfg(target_arch = "wasm32")]
+    Encoding = 17,
+}
+
 mod containers;
 mod footnotes;
 mod isolated;
@@ -53,11 +78,39 @@ fn maybe_list(line: &str) -> bool {
             .all(|c| b"IVXLCDM".contains(&c.to_ascii_uppercase()))
 }
 
+// This only determines whether a bracket can open a block definition.
+// Literal whitespace before '(' and nested descriptions stay in the
+// paragraph. The inline scanner still decides whether there is a link.
+fn bracket_paragraph(line: &str) -> bool {
+    if line[1..].starts_with(['!', '^']) {
+        return false;
+    }
+    let mut depth = 1;
+    for (i, byte) in line.bytes().enumerate().skip(1) {
+        match byte {
+            b'\\' => return false,
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    let tail = &line[i + 1..];
+                    return tail.starts_with('[') || tail.trim_start_matches(' ').starts_with('(');
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 // Inline syntax remains verbatim in paragraph, quote and list-item text.
 // Exclude every spelling that could instead open a block at this position.
 fn inline_start(line: &str, first: u8) -> bool {
     match first {
         b'!' => line.starts_with("!["),
+        // Entity expansion happens after block parsing. Even an encoded
+        // heading or list marker cannot introduce a block at this point.
+        b'&' => true,
         // A leading emoji shortcode is inline text. Require a letter or
         // digit so GFM table delimiters such as ":---:" stay with the lexer.
         b':' => line[1..].split_once(':').is_some_and(|(name, _)| {
@@ -99,16 +152,7 @@ fn inline_start(line: &str, first: u8) -> bool {
                     | "small"
             ) && !content.trim_matches(' ').is_empty()
         }
-        b'[' => {
-            // A reference definition can continue onto the following line.
-            // Only an unescaped, closed inline link or reference is unambiguous.
-            let Some((label, rest)) = line[1..].split_once(']') else {
-                return false;
-            };
-            !label.starts_with(['!', '^'])
-                && !label.contains(['[', '\\'])
-                && rest.starts_with(['(', '['])
-        }
+        b'[' => bracket_paragraph(line),
         b'*' | b'_' => {
             // Asterisk bullets and spaced thematic breaks outrank emphasis.
             let body = &line[1..];
@@ -172,6 +216,24 @@ fn starts_adjacent_list(previous: Option<usize>, line: &str) -> bool {
     }
 }
 
+// Keep the original underline, including its optional indent and suffix.
+// Four leading spaces are content, not a heading delimiter.
+fn setext_marker(line: &str) -> Option<u8> {
+    let marker = line.trim_start_matches(' ');
+    if line.len() - marker.len() > 3 {
+        return None;
+    }
+    let marker = marker.trim_end_matches(' ');
+    // A dash with padding is also an unfinished list marker.
+    if marker == "-" && line.ends_with(' ') {
+        return None;
+    }
+    let &first @ (b'=' | b'-') = marker.as_bytes().first()? else {
+        return None;
+    };
+    marker.bytes().all(|b| b == first).then_some(first)
+}
+
 fn fence_marker(line: &str, options: BlockOptions) -> Option<(&str, usize)> {
     let first = line.as_bytes()[0];
     let width = line.bytes().take_while(|&b| b == first).count();
@@ -190,6 +252,16 @@ fn fence_marker(line: &str, options: BlockOptions) -> Option<(&str, usize)> {
         &line[..width],
         if info == "math" { MATH_FENCE } else { FENCE },
     ))
+}
+
+// The container checks indentation. The opener determines the marker and
+// minimum width, even when the closer is longer or ends in spaces.
+fn closes_fence(line: &str, marker: &str) -> bool {
+    line.strip_prefix(marker).is_some_and(|tail| {
+        tail.trim_end_matches(' ')
+            .bytes()
+            .all(|b| b == marker.as_bytes()[0])
+    })
 }
 
 // MyRE permits a closing marker inside a line. Only recognize a first,
@@ -217,8 +289,8 @@ pub fn block_spans(markdown: &str) -> Option<Vec<[usize; 3]>> {
     block_spans_with_options(markdown, BlockOptions::default())
 }
 
-// Only the top-level list scanner accounts for tab stops. Locate each tab
-// once, in source coordinates, without expanding or copying the document.
+// Locate each tab once in source coordinates. Only consume tabs where
+// the enclosing list has checked their physical columns.
 fn tab_offsets(markdown: &str) -> impl Iterator<Item = usize> {
     let mut offset = 0;
     markdown.split_inclusive('\t').map_while(move |chunk| {
@@ -231,17 +303,26 @@ fn tab_offsets(markdown: &str) -> impl Iterator<Item = usize> {
 /// Return [start, end, kind] for each block. A list or table is immediately
 /// followed by its item or cell ranges. All offsets are UTF-16 code units.
 pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option<Vec<[usize; 3]>> {
+    try_block_spans(markdown, options).ok()
+}
+
+pub(super) fn try_block_spans(
+    markdown: &str,
+    options: BlockOptions,
+) -> Result<Vec<[usize; 3]>, BlockFallback> {
+    use BlockFallback as Fallback;
+
     if markdown.contains(['\r', '\0', '\u{2028}', '\u{2029}']) {
-        return None; // possible lexer normalization
+        return Err(Fallback::Normalization);
     }
     let mut tabs = tab_offsets(markdown).peekable();
     let mut spans: Vec<[usize; 3]> = Vec::new();
-    let meta = metadata_end(markdown, options.front_matter)?;
+    let meta = metadata_end(markdown, options.front_matter).ok_or(Fallback::FrontMatter)?;
     let mut offset = markdown[..meta].encode_utf16().count();
     if meta > 0 {
         spans.push([0, offset, FRONT_MATTER]);
     }
-    // Remember only top-level text, ATX headings and solid rules. The last
+    // Remember top-level text, ATX headings, solid rules and tables. The last
     // raw span can instead be a child item or a table cell with the same kind.
     let mut previous_leaf = None;
     let mut has_pipe = false;
@@ -270,11 +351,10 @@ pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option
         }
 
         if let Some((marker, opening, kind)) = fence {
-            if line.trim_start_matches(' ').starts_with(marker) {
-                // A mismatched length, indentation or trailing text may
-                // change where marked closes the block.
-                if line != marker {
-                    return None;
+            let code = line.trim_start_matches(' ');
+            if code.starts_with(marker) {
+                if line.len() - code.len() > 3 || !closes_fence(code, marker) {
+                    return Err(Fallback::FenceCloser);
                 }
                 spans.push([opening, end, kind]);
                 fence = None;
@@ -285,29 +365,71 @@ pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option
             continue;
         }
         if spans.len() == MAX_BLOCKS {
-            return None;
+            return Err(Fallback::Limit);
         }
         if options.footnotes && line.starts_with("[^") {
-            previous_end = Some(footnotes::parse(current, &mut lines, &mut spans)?);
+            previous_end =
+                Some(footnotes::parse(current, &mut lines, &mut spans).ok_or(Fallback::Footnote)?);
             continue;
         }
         if separated && let Some(section) = isolated::opening(line) {
-            let block = section.parse(current, &mut lines)?;
+            let reason = match section {
+                isolated::Section::References | isolated::Section::MultilineReference => {
+                    Fallback::Reference
+                }
+                _ => Fallback::IsolatedSection,
+            };
+            let block = section.parse(current, &mut lines).ok_or(reason)?;
             previous_end = Some(block[1]);
             spans.push(block);
             continue;
         }
-        if let Some(kind) = containers::opening(line, options)
+        let opening = containers::opening(line, options).or_else(|| {
+            (separated
+                && line.contains('|')
+                && containers::plain(line)
+                && lines
+                    .peek()
+                    .is_some_and(|next| containers::table_separator(next.text)))
+            .then_some(containers::Opening::Table)
+        });
+        if let Some(kind) = opening
             && (separated
+                || (previous == Some(containers::TABLE)
+                    && matches!(
+                        kind,
+                        containers::Opening::Quote | containers::Opening::Alert
+                    ))
                 || (matches!(kind, containers::Opening::List(_))
                     && starts_adjacent_list(previous, line)))
         {
             let list = matches!(kind, containers::Opening::List(_));
-            let end = containers::parse(kind, current, &mut lines, &mut spans)?;
+            let quote = matches!(kind, containers::Opening::Quote);
+            if matches!(kind, containers::Opening::Table) {
+                previous_leaf = Some(containers::TABLE);
+            }
+            let reason = match kind {
+                containers::Opening::List(_) => Fallback::List,
+                containers::Opening::Table => Fallback::Table,
+                containers::Opening::Math => Fallback::Math,
+                _ => Fallback::Quote,
+            };
+            let first_span = spans.len();
+            let end = containers::parse(kind, current, &mut lines, &mut spans).ok_or(reason)?;
+            if quote && tabs.peek().is_some_and(|&tab| tab < end) {
+                // Only an explicitly repeated quote inside a list item
+                // accounts for tabs after the outer quote prefix.
+                for pair in spans[first_span..].windows(2) {
+                    if pair[1][2] == containers::ITEM_QUOTE {
+                        let gap = pair[0][1] + 3..pair[1][0]; // newline and "> "
+                        while tabs.next_if(|tab| gap.contains(tab)).is_some() {}
+                    }
+                }
+            }
             if list {
                 while let Some(tab) = tabs.next_if(|&tab| tab < end) {
                     if tab < start {
-                        return None;
+                        return Err(Fallback::Tab);
                     }
                 }
             }
@@ -316,42 +438,104 @@ pub fn block_spans_with_options(markdown: &str, options: BlockOptions) -> Option
         }
         let first = line.as_bytes()[0];
         if line.starts_with("```") || line.starts_with("~~~") {
-            let (marker, kind) = fence_marker(line, options)?;
+            let (marker, kind) = fence_marker(line, options).ok_or(Fallback::FenceOpener)?;
             fence = Some((marker, start, kind));
             continue;
         }
+        if continued && let Some(marker) = setext_marker(line) {
+            // A single-column GFM table may also have a dash separator.
+            if marker == b'-' && has_pipe {
+                return Err(Fallback::Separator);
+            }
+            let last = spans.last_mut().ok_or(Fallback::Separator)?;
+            last[1] = end;
+            last[2] = SETEXT;
+            continue;
+        }
         if matches!(first, b'-' | b'=' | b'*' | b'_') && line.bytes().all(|b| b == first) {
-            if continued && matches!(first, b'-' | b'=') {
-                // A single-column GFM table may also have a dash separator.
-                if first == b'-' && has_pipe {
-                    return None;
-                }
-                let last = spans.last_mut()?;
-                last[1] = end;
-                last[2] = SETEXT;
-            } else if first != b'=' && line.len() >= 3 {
+            if first != b'=' && line.len() >= 3 {
                 spans.push([start, end, RULE]);
                 previous_leaf = Some(RULE);
             } else {
-                return None;
+                return Err(Fallback::Separator);
             }
             continue;
         }
-        let level = paragraph_or_heading(line)?;
+        // Up to three spaces before a link title can be literal paragraph
+        // text. Preserve them as well as the indentation of Setext text.
+        let body = line.trim_start_matches(' ');
+        let level = paragraph_or_heading(line)
+            .or_else(|| {
+                (first == b' '
+                    && line.len() - body.len() <= 3
+                    && ((paragraph_or_heading(body) == Some(PARAGRAPH)
+                        && lines
+                            .peek()
+                            .is_some_and(|next| setext_marker(next.text).is_some()))
+                        || (continued && body.starts_with(['"', '\'']) && body.ends_with(')'))))
+                .then_some(PARAGRAPH)
+            })
+            .ok_or_else(|| {
+                if line.contains('\t') {
+                    Fallback::Tab
+                } else if line.starts_with('[') && line.contains("]:") {
+                    Fallback::Reference
+                } else {
+                    Fallback::BlockStart
+                }
+            })?;
         has_pipe = (continued && has_pipe) || line.contains('|');
         if continued && level == PARAGRAPH {
-            spans.last_mut()?[1] = end;
+            spans.last_mut().ok_or(Fallback::BlockStart)?[1] = end;
         } else {
             spans.push([start, end, level]);
         }
         previous_leaf = Some(level);
     }
-    (fence.is_none() && !spans.is_empty() && tabs.next().is_none()).then_some(spans)
+    if fence.is_some() {
+        Err(Fallback::FenceCloser)
+    } else if tabs.next().is_some() {
+        Err(Fallback::Tab)
+    } else if spans.is_empty() {
+        Err(Fallback::Empty)
+    } else {
+        Ok(spans)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_the_first_rejected_boundary_and_discards_the_prefix() {
+        use BlockFallback::*;
+        for (input, reason) in [
+            ("a\rb", Normalization),
+            ("---\nkey: value\n---\n", FrontMatter),
+            ("plain\n\n[a]: ./note.md\ncontinuation", Reference),
+            ("[a]: ./note.md \"open", Reference),
+            ("    indented\ntext", IsolatedSection),
+            ("- item\n  > quote\nlazy", List),
+            ("> quote\nlazy", Quote),
+            ("~~~rust {#id}\nx\n~~~", FenceOpener),
+            ("body\n\n~~~\nx\n~~~~x\n\n[a]:", FenceCloser),
+            ("~~~\nx", FenceCloser),
+            ("==", Separator),
+            ("plain\n\n  ambiguous", BlockStart),
+            ("a\tb", Tab),
+            ("\n\n", Empty),
+        ] {
+            assert_eq!(
+                try_block_spans(input, BlockOptions::default()),
+                Err(reason),
+                "{input:?}"
+            );
+            assert!(block_spans(input).is_none());
+        }
+        let long = "# h\n".repeat(MAX_BLOCKS + 1);
+        assert_eq!(try_block_spans(&long, BlockOptions::default()), Err(Limit));
+    }
 
     #[test]
     fn keeps_soft_breaks_raw_titles_and_utf16_boundaries() {
@@ -379,13 +563,28 @@ mod tests {
 
     #[test]
     fn keeps_setext_rules_and_literal_fence_contents_separate() {
+        for marker in ["===   ", "---   ", "  ===", "   ----      "] {
+            let md = format!("first\n\nsecond\n{marker}\n\nlast");
+            let end = 14 + marker.len();
+            assert_eq!(
+                block_spans(&md).unwrap(),
+                [
+                    [0, 5, PARAGRAPH],
+                    [7, end, SETEXT],
+                    [end + 2, end + 6, PARAGRAPH],
+                ]
+            );
+        }
         for (input, kind) in [
             ("Title\n===", SETEXT),
             ("first\nsecond\n---", SETEXT),
             ("***", RULE),
             ("___", RULE),
             ("~~~rust\n# heading\n\n---\n~~~", FENCE),
+            ("~~~\nx\n~~~~", FENCE),
+            ("~~~rust\n📝\n   ~~~~~  ", FENCE),
             ("````js\n```\n````", FENCE),
+            ("````js\n```\n``````", FENCE),
             ("Hello. World!", PARAGRAPH),
             ("#not-a-heading", PARAGRAPH),
             ("####### x", PARAGRAPH),
@@ -527,8 +726,8 @@ mod tests {
             "- ",
             "* ",
             "[link]: url",
-            "===   ",
-            "---   ",
+            "===   =",
+            "---   =",
             "| -- |",
             ":---",
             "<p>",
@@ -559,7 +758,9 @@ mod tests {
             "```math\nx\n```",
             "```rust {#id}\ntext\n```",
             "~~~\nx\n ~~~\n~~~",
-            "~~~\nx\n~~~~",
+            "~~~\nx\n    ~~~~",
+            "~~~\nx\n~~~ ~",
+            "~~~\nx\n~~~`",
             "~~~\nx\n",
         ] {
             assert!(block_spans(input).is_none(), "{input:?}");

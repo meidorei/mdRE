@@ -9,7 +9,7 @@ export class LinkedList<T extends ILinkedNode> {
     length: number = 0;
 
     // Caret and section-boundary lookups usually ask for nearby siblings.
-    // Cache only the last position until a mutation.
+    // Keep the last position only while its index is known.
     private _last?: { node: T; index: number };
 
     * iterator(curNode = this.head, length = this.length) {
@@ -38,7 +38,14 @@ export class LinkedList<T extends ILinkedNode> {
     insertBefore(node: T, refNode: T | null = null) {
         if (!node)
             return;
-        this._last = undefined;
+        // A run of inserts looks up the same right-hand sibling at each
+        // successive index. Appends leave every existing index untouched.
+        if (refNode && this._last) {
+            if (this._last.node === refNode)
+                this._last.index++;
+            else
+                this._last = undefined;
+        }
         node.next = refNode;
         if (refNode !== null) {
             node.prev = refNode.prev;
@@ -103,7 +110,15 @@ export class LinkedList<T extends ILinkedNode> {
     remove(node: T) {
         if (!this.contains(node))
             return;
-        this._last = undefined;
+        // JSON1 removes siblings in reverse order. The previous sibling
+        // survives at its original index, ready for the next lookup.
+        if (this._last?.node === node && node.prev) {
+            this._last.node = node.prev as T;
+            this._last.index--;
+        }
+        else {
+            this._last = undefined;
+        }
         if (node.prev)
             node.prev.next = node.next;
 

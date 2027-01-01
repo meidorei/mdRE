@@ -193,6 +193,8 @@ class Table extends Parent {
             return outsideContent ?? null;
         }
 
+        if (offset === 0)
+            survivor.promoteToHeader();
         row.remove();
         return (survivor.firstChild as TableBodyCell).firstChild as TableCellContent;
     }

@@ -26,6 +26,28 @@ describe('eventCenter', () => {
     });
 
     describe('emit() — bug 2 fix (once-listener iteration)', () => {
+        it('consumes one-shot listeners once across nested notifications', () => {
+            const ec = new EventCenter();
+            const nested = vi.fn(() => ec.emit('foo'));
+            const next = vi.fn();
+            ec.once('foo', nested);
+            ec.once('foo', next);
+            ec.emit('foo');
+            expect(nested).toHaveBeenCalledOnce();
+            expect(next).toHaveBeenCalledOnce();
+        });
+
+        it('does not detach a persistent registration of the same callback', () => {
+            const ec = new EventCenter();
+            const handler = vi.fn();
+            ec.on('foo', handler);
+            ec.once('foo', handler);
+            ec.emit('foo');
+            ec.emit('foo');
+            ec.emit('foo');
+            expect(handler).toHaveBeenCalledTimes(4);
+        });
+
         it('does not skip listeners when an earlier once-listener removes itself', () => {
             const ec = new EventCenter();
             const a = vi.fn();

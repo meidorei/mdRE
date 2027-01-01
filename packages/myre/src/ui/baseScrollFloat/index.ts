@@ -40,11 +40,12 @@ abstract class BaseScrollFloat extends BaseFloat {
                 return;
             switch (event.key) {
                 case EVENT_KEYS.ArrowUp:
-                    this.step('previous');
+                    this.step('previous', event);
                     break;
 
                 case EVENT_KEYS.ArrowDown:
-                    // // falls through
+                    this.step('next', event);
+                    break;
 
                 case EVENT_KEYS.Tab:
                     this.step('next');
@@ -81,7 +82,7 @@ abstract class BaseScrollFloat extends BaseFloat {
         super.show(reference, cb);
     }
 
-    step(direction: 'previous' | 'next') {
+    step(direction: 'previous' | 'next', _event?: KeyboardEvent) {
         let index = this.renderArray.findIndex((item) => {
             return item === this.activeItem;
         });

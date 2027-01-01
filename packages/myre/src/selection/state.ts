@@ -4,6 +4,23 @@ import type { MyRE } from '../myre';
 import type { IAnchorFocusInfo, ISelectionEndpoint, ISelectionEndpoints, ITextSelectionState, TSelectionState } from './types';
 import { SelectionType } from './types';
 
+export function selectionPaths(selection: TSelectionState) {
+    return selection.kind === SelectionType.TEXT
+        ? [selection.anchor.path, selection.focus.path]
+        : [selection.kind === SelectionType.TABLE ? selection.tablePath : selection.path];
+}
+
+export function withSelectionPaths(selection: TSelectionState, [first, second]: TBlockPath[]): TSelectionState {
+    switch (selection.kind) {
+        case SelectionType.TEXT:
+            return { ...selection, anchor: { ...selection.anchor, path: first }, focus: { ...selection.focus, path: second } };
+        case SelectionType.IMAGE:
+            return { ...selection, path: first };
+        case SelectionType.TABLE:
+            return { ...selection, tablePath: first };
+    }
+}
+
 export function comparePaths(a: readonly (string | number)[], b: readonly (string | number)[]): number {
     for (let i = 0; i < Math.min(a.length, b.length); i++) {
         if (a[i] === b[i])

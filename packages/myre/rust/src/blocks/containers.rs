@@ -8,7 +8,7 @@ mod quotes;
 const QUOTE: usize = 10;
 const LIST: usize = 11;
 const LOOSE_LIST: usize = 12;
-const TABLE: usize = 13;
+pub(super) const TABLE: usize = 13;
 const DOLLAR_MATH: usize = 15;
 const ALERT: usize = 17;
 const FENCED_QUOTE: usize = 18;
@@ -20,11 +20,14 @@ const EMPTY_ITEM: usize = 30;
 // First line after an item-internal blank or block, distinct from a soft wrap.
 const ITEM_PARAGRAPH: usize = 31;
 // Includes the explicit "> " so the decoder can verify it on every line.
-const ITEM_QUOTE: usize = 32;
+pub(super) const ITEM_QUOTE: usize = 32;
 // A first fence uses the plain item span itself.
 // Subsequent fences have one span each, including both delimiters.
 const ITEM_FENCE: usize = 33;
 const ITEM_HEADING: usize = 34;
+// A final paragraph line in a quote inside a quoted list item. It can
+// omit the outer marker, the item's indentation and the inner marker.
+const LAZY_ITEM_QUOTE: usize = 35;
 const MAX_DEPTH: usize = 16;
 
 pub(super) enum Opening {
@@ -64,7 +67,13 @@ pub(super) fn opening(line: &str, options: BlockOptions) -> Option<Opening> {
         b'>' => Some(Opening::Quote),
         b'$' if options.dollar_math && matches!(line, "$" | "$$") => Some(Opening::Math),
         b'|' => Some(Opening::Table),
-        b'*' | b'+' | b'-' | b'0'..=b'9' => Some(Opening::List(list_marker(line)?.1)),
+        b' ' | b'*' | b'+' | b'-' | b'0'..=b'9' => {
+            let marker = line.trim_start_matches(' ');
+            if line.len() - marker.len() > 3 {
+                return None;
+            }
+            Some(Opening::List(list_marker(marker)?.1))
+        }
         _ => None,
     }
 }
@@ -164,7 +173,7 @@ fn fence_end<'a>(
         }
         let code = &line.text[column..];
         if code.trim_start_matches(' ').starts_with(marker) {
-            return (code == marker).then_some(line.end);
+            return super::closes_fence(code, marker).then_some(line.end);
         }
     }
     None
@@ -270,15 +279,15 @@ fn list<'a>(
     delimiter: u8,
     depth: usize,
     parent_column: usize,
+    quoted: bool,
     lines: &mut Peekable<impl Iterator<Item = Line<'a>>>,
     spans: &mut Vec<[usize; 3]>,
 ) -> Option<ListEnd> {
     if depth > MAX_DEPTH || spans.len() >= MAX_BLOCKS {
         return None;
     }
-    let (mut line, indent) = indented(first);
-    let relative_indent = indent.checked_sub(parent_column)?;
-    if relative_indent > 3 {
+    let (mut line, mut indent) = indented(first);
+    if indent.checked_sub(parent_column)? > 3 {
         return None;
     }
     // Marked's Setext lookahead stops at "- " but not "-\t". With
@@ -286,14 +295,17 @@ fn list<'a>(
     // underline for the entire paragraph instead of an empty sibling.
     let possible_underline = depth > 1 && line.text.starts_with("-\t");
     let index = spans.len();
-    spans.push([line.start, line.end, LIST]);
+    // The outer range owns any leading spaces. A nested list starts at
+    // its marker; its indentation is already owned by the parent item.
+    let start = if depth == 1 { first.start } else { line.start };
+    spans.push([start, line.end, LIST]);
     let mut loose = false;
     let mut end;
     loop {
         if spans.len() >= MAX_BLOCKS {
             return None;
         }
-        let mut entry = item(line, delimiter, relative_indent)?;
+        let mut entry = item(line, delimiter, indent - parent_column)?;
         let content_column = indent + entry.width;
         let first = &line.text[entry.span[0] - line.start..];
         let mut current = match entry.span[2] {
@@ -320,7 +332,19 @@ fn list<'a>(
         // determines its indent, including in task lists (the checkbox does
         // not add four columns). A child list may follow the last wrap.
         while let Some(child) = lines.peek().copied() {
-            let (body, column) = indented(child);
+            let (body, mut column) = indented(child);
+            if quoted && child.text[..body.start - child.start].contains('\t') {
+                // The outer "> " is gone from the body, but it determined
+                // the physical tab stops written by the Markdown exporter.
+                if depth != 1
+                    || current != ItemBody::Quote
+                    || end.blank
+                    || !body.text.starts_with("> ")
+                {
+                    return None;
+                }
+                column = spacing(child.text, 2).1;
+            }
             if body.text.is_empty() {
                 // Two blanks after an empty marker may end the list.
                 if current == ItemBody::Empty && end.blank {
@@ -329,6 +353,19 @@ fn list<'a>(
                 end.blank = true;
                 end.padded |= !child.text.is_empty();
                 lines.next();
+                continue;
+            }
+            if quoted && depth == 1 && current == ItemBody::Quote && !end.blank && plain(child.text)
+            {
+                if entry.padding == 4 || spans.len() >= MAX_BLOCKS {
+                    return None;
+                }
+                lines.next();
+                if lines.peek().is_some() {
+                    return None;
+                }
+                spans.push([child.start, child.end, LAZY_ITEM_QUOTE]);
+                end.offset = child.end;
                 continue;
             }
             if depth == 1 && current == ItemBody::Paragraph && !end.blank && plain(child.text) {
@@ -350,7 +387,41 @@ fn list<'a>(
                 end.offset = child.end;
                 continue;
             }
-            if column <= indent {
+            if depth == 1 && column > 3 && (column < content_column || column >= content_column + 4)
+            {
+                // Four literal spaces prevent a marker from interrupting a
+                // paragraph. On reopen its line may also include the item
+                // indent. Strip that indent only when it is fully present.
+                if end.blank {
+                    if column < content_column {
+                        break;
+                    }
+                    return None;
+                }
+                if current != ItemBody::Paragraph
+                    || end.offset != line.end
+                    || entry.padding == 4
+                    || child.text.contains('\t')
+                    || list_marker(body.text)?.1 != delimiter
+                    || !plain(body.text.split_once(' ')?.1)
+                    || spans.len() >= MAX_BLOCKS
+                {
+                    return None;
+                }
+                lines.next();
+                if lines.peek().is_none_or(|next| !next.text.is_empty()) {
+                    return None;
+                }
+                let skip = if column < content_column {
+                    0
+                } else {
+                    content_column
+                };
+                spans.push([child.start + skip, child.end, LAZY_CONTINUATION]);
+                end.offset = child.end;
+                continue;
+            }
+            if column <= indent || (depth == 1 && column < content_column) {
                 break;
             }
             lines.next();
@@ -382,7 +453,15 @@ fn list<'a>(
             // A blank before a child belongs to the parent. Blanks inside
             // the child are accounted for recursively at their own depth.
             loose |= end.blank;
-            end = list(child, suffix, depth + 1, content_column, lines, spans)?;
+            end = list(
+                child,
+                suffix,
+                depth + 1,
+                content_column,
+                quoted,
+                lines,
+                spans,
+            )?;
             // A paragraph after the child belongs to this item only at
             // its exact content column. Do not absorb a new marker here.
             if !end.blank
@@ -403,18 +482,26 @@ fn list<'a>(
         let (next_line, column) = indented(next);
         // The child's marker can be flush with its parent's text. Leave
         // the blank for the parent instead of making this child loose.
-        if column < indent
-            || (depth > 1 && end.blank && column == parent_column && plain(next_line.text))
+        if depth > 1
+            && (column < indent || (end.blank && column == parent_column && plain(next_line.text)))
         {
             break;
         }
-        if column != indent {
+        if depth > 1 && column != indent {
             return None;
         }
         if depth == 1 {
+            // A dedent from a nested list can still be inside this item.
+            // Never reinterpret it as a sibling at the outer level.
+            if column >= content_column {
+                return None;
+            }
+            if column > 3 && end.blank && !end.padded {
+                break;
+            }
             // Changing the marker at the left margin starts another list.
             // Spaces are only allowed in a gap *within* the current list.
-            if let Some((_, suffix)) = list_marker(next.text) {
+            if let Some((_, suffix)) = list_marker(next_line.text) {
                 if suffix != delimiter {
                     if end.padded {
                         return None;
@@ -428,6 +515,14 @@ fn list<'a>(
             }
         }
         lines.next();
+        if indent != column {
+            // Do not guess at an unfinished shift of a marker, or at
+            // the tab stops of a nested list.
+            if column > 3 || lines.peek().is_none() || next.text.starts_with('\t') {
+                return None;
+            }
+            indent = column;
+        }
         loose |= end.blank;
         line = next_line;
     }
@@ -448,9 +543,24 @@ fn alignment(cell: &str) -> Option<usize> {
     (trimmed.len() == dashes.len() + align.count_ones() as usize).then_some(align)
 }
 
+pub(super) fn table_separator(line: &str) -> bool {
+    line.contains(['|', ':'])
+        && line.contains('-')
+        && line
+            .bytes()
+            .all(|byte| matches!(byte, b'|' | b' ' | b':' | b'-'))
+}
+
 fn row(line: Line, separator: bool, spans: &mut Vec<[usize; 3]>) -> Option<usize> {
-    let cells = line.text.strip_prefix('|')?.strip_suffix('|')?;
-    let mut start = line.start + 1;
+    // The leading and trailing pipes are independent. Leave whitespace
+    // outside a possible edge pipe to the full parser.
+    let raw = line.text;
+    if raw.starts_with(' ') || raw.ends_with(' ') || raw == "|" {
+        return None;
+    }
+    let inner = raw.strip_prefix('|').unwrap_or(raw);
+    let cells = inner.strip_suffix('|').unwrap_or(inner);
+    let mut start = line.start + (raw.len() - inner.len());
     let mut cursor = 0;
     let before = spans.len();
     for stop in cells
@@ -517,16 +627,16 @@ pub(super) fn parse<'a>(
             if math { DOLLAR_MATH } else { FENCED_QUOTE }
         }
         Opening::List(delimiter) => {
-            let mut tail = list(first, delimiter, 1, 0, lines, spans)?;
+            let mut tail = list(first, delimiter, 1, 0, false, lines, spans)?;
             // Leave an interrupting heading or rule for the outer parser.
             // Consume the sequence here, without recursing per sibling.
             while !tail.blank
                 && let Some(next) = lines.peek().copied()
                 && !super::interrupts_list(next.text)
             {
-                let (_, suffix) = list_marker(next.text)?;
+                let (_, suffix) = list_marker(indented(next).0.text)?;
                 lines.next();
-                tail = list(next, suffix, 1, 0, lines, spans)?;
+                tail = list(next, suffix, 1, 0, false, lines, spans)?;
             }
             return Some(tail.offset);
         }
@@ -535,12 +645,29 @@ pub(super) fn parse<'a>(
             spans.push([first.start, first.end, TABLE]);
             let width = row(first, false, spans)?;
             let separator = lines.next()?;
-            if row(separator, true, spans)? != width {
+            if !table_separator(separator.text)
+                || (!separator.text.ends_with('|') && lines.peek().is_none())
+                || row(separator, true, spans)? != width
+            {
                 return None;
             }
             end = separator.end;
-            while let Some(line) = lines.next_if(|next| !next.text.is_empty()) {
-                if row(line, false, spans)? != width {
+            let mut cells = width;
+            while let Some(line) =
+                lines.next_if(|next| !next.text.is_empty() && !next.text.starts_with("> "))
+            {
+                if !line.text.starts_with('|') && !plain(line.text) {
+                    return None;
+                }
+                // Count implicit padding too: a narrow body in a wide
+                // table must not expand past the document budget.
+                cells += width;
+                // An unfinished unpiped or ragged line at EOF can still
+                // acquire columns. A newline bounds the final cell.
+                if cells > MAX_BLOCKS
+                    || ((row(line, false, spans)? != width || !line.text.ends_with('|'))
+                        && lines.peek().is_none())
+                {
                     return None;
                 }
                 end = line.end;
@@ -557,6 +684,65 @@ pub(super) fn parse<'a>(
 mod tests {
     use super::*;
     use crate::block_spans;
+
+    #[test]
+    fn first_marker_column_and_padding_determine_the_following_block() {
+        assert_eq!(
+            block_spans(" -    甲📝\n\n     乙\n").unwrap(),
+            [[0, 9, LIST], [6, 9, 0], [11, 17, 19]]
+        );
+        assert_eq!(
+            block_spans(" -    甲📝\n\n      乙\n").unwrap(),
+            [[0, 18, LOOSE_LIST], [6, 9, 0], [17, 18, ITEM_PARAGRAPH]]
+        );
+        let stepped = "- a\n - b\n  - c\n   - d\n    - e\n";
+        let spans = block_spans(stepped).unwrap();
+        assert_eq!(spans.len(), 6);
+        assert_eq!(spans.last(), Some(&[22, 29, LAZY_CONTINUATION]));
+    }
+
+    #[test]
+    fn saved_item_wraps_keep_literal_spaces_and_use_physical_tab_stops() {
+        let stepped = "- a\n- b\n- c\n- d\n      - e\n";
+        let spans = block_spans(stepped).unwrap();
+        assert_eq!(spans.last(), Some(&[18, 25, LAZY_CONTINUATION]));
+        let quoted = "> 1. > 引用📝\n> \t > 末段📝\n";
+        let spans = block_spans(quoted).unwrap();
+        assert_eq!(spans.last(), Some(&[16, 22, ITEM_QUOTE]));
+        for ambiguous in [
+            "> 1. > 引用\n> \t> 未对齐\n",
+            "> 1. > 引用\n> \t > 正\t文\n",
+            "> 1. > 引用\n> \t > 正文\n\n另\t一段\n",
+            "- d\n      - e",
+            "- d\n      - e\n  继续\n",
+        ] {
+            assert!(block_spans(ambiguous).is_none(), "{ambiguous:?}");
+        }
+    }
+
+    #[test]
+    fn lazy_line_of_a_quoted_item_is_always_the_final_span() {
+        for prefix in ["> ", ""] {
+            let source = format!("> 1. > 引用📝\n{prefix}末段📝\n");
+            let spans = block_spans(&source).unwrap();
+            let end = source.encode_utf16().count() - 1;
+            assert_eq!(spans.last(), Some(&[end - 4, end, LAZY_ITEM_QUOTE]));
+            assert_eq!(spans[2], [7, 11, QUOTED_ITEM]);
+        }
+    }
+
+    #[test]
+    fn irregular_rows_index_real_cells_and_bound_implicit_padding() {
+        let source = "A | B\n:-: | ---:\n短行\n甲 | 乙 | 余📝\n";
+        let spans = block_spans(source).unwrap();
+        let end = source.encode_utf16().count() - 1;
+        assert_eq!(spans[0], [0, end, TABLE]);
+        assert_eq!(spans.len(), 9);
+        assert_eq!(spans.last(), Some(&[end - 4, end, 0]));
+        assert!(block_spans("a | b\n---\nshort\n").is_none_or(|s| s[0][2] != TABLE));
+        let header = format!("{}|\n{}|\n", "| a ".repeat(256), "| --- ".repeat(256));
+        assert!(block_spans(&(header + &"x\n".repeat(129))).is_none());
+    }
 
     #[test]
     fn preserves_item_text_checkbox_state_and_list_boundaries() {
@@ -923,13 +1109,17 @@ mod tests {
                 [23, 24, 0]
             ]
         );
+        assert_eq!(
+            block_spans("- a\n  ```\n  x\n  ````").unwrap(),
+            [[0, 20, LIST], [2, 3, 0], [6, 20, ITEM_FENCE]]
+        );
         for text in [
             "- ```\n  text",
             "- [x] ~~~~txt\n    x  \n  ~~~~\n- [ ] done",
             "- parent\n  -\t```js\n      x\n      ```\n- 末",
             "- ```\n x\n  ```",
             "- a\n  ```\n  x\n   ```",
-            "- a\n  ```\n  x\n  ````",
+            "- a\n  ```\n  x\n  ````~",
             "- a\n  ```\n  x\n  ``` end\n  ```",
             "- a\n  ~~~math\n  x\n  ~~~",
             "- a\n  ~~~\n  \tpass\n  ~~~",

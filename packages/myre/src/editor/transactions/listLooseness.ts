@@ -3,7 +3,7 @@ import type { IBulletListState, IOrderListState, ITaskListState, TState } from '
 import type { IMyREOptions } from '../../types';
 import { type as json1, replaceOp } from 'ot-json1';
 import { MarkdownToState } from '../../state/markdownToState';
-import { stateAtPath as atPath } from '../../state/paths';
+import { stateAtPath as atPath, isState } from '../../state/paths';
 import ExportMarkdown from '../../state/stateToMarkdown';
 import { isAnyListState, markdownListMarker } from '../../state/types';
 
@@ -13,10 +13,6 @@ interface IListLocation {
     siblings: readonly TState[];
     index: number;
     parentPath: Path;
-}
-
-function isState(value: unknown): value is TState {
-    return !!value && typeof value === 'object' && 'name' in value;
 }
 
 function changesLayout(previous: readonly TState[], root: readonly TState[], path: Path): boolean {

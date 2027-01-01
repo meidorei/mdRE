@@ -10,6 +10,7 @@ import { asDoc } from '../state';
 import { getPreviousDoc, getRecordSelection, isHistorySuppressed } from '../state/changePayload';
 import { ChangeSource } from '../types';
 import { deepClone } from '../utils';
+import { historyInverse } from './inverse';
 
 interface IOptions {
     delay: number;
@@ -136,12 +137,13 @@ class History {
         if (this._stack[source].length === 0)
             return;
 
-        const entry = this._stack[source].pop()!;
+        const entry = this._stack[source].at(-1)!;
         const { operation, selection, rebuild } = entry;
-        const inverseOperation = json1.type.invertWithDoc(
-            operation,
-            asDoc(this._myRE.editor.jsonState.getState()),
-        );
+        // Both inverters read the old root and own their result. Cloning
+        // every unaffected paragraph on each undo or redo is unnecessary.
+        const state = this._myRE.editor.jsonState;
+        const revision = state.revision;
+        const inverseOperation = historyInverse(operation, state.rawState);
 
         const inverse = {
             operation: inverseOperation as JSONOpList,
@@ -149,11 +151,26 @@ class History {
             rebuild,
         };
         copyPosition(this._stack, inverse);
+        this._stack[source].pop();
         this._stack[dest].push(inverse);
         copyPosition(entry, this._stack);
 
+        const recorded = this._lastRecorded;
         this._lastRecorded = 0;
-        this._myRE.editor.replayContents(operation, selection, rebuild);
+        try {
+            this._myRE.editor.replayContents(operation, selection, rebuild);
+        }
+        catch (error) {
+            // A listener can also throw after commit. Only rewind the stacks
+            // if replay left the document and the destination untouched.
+            if (state.revision === revision && this._stack[dest].at(-1) === inverse) {
+                this._stack[dest].pop();
+                this._stack[source].push(entry);
+                copyPosition(inverse, this._stack);
+                this._lastRecorded = recorded;
+            }
+            throw error;
+        }
 
         this._lastSelection = this._selection.getSelectionState();
     }
@@ -235,7 +252,7 @@ class History {
             this._lastRecorded = 0;
         this._lastSelection = this._selection.getSelectionState();
         this._stack.redo = [];
-        let undoOperation = json1.type.invertWithDoc(op, asDoc(doc));
+        let undoOperation = historyInverse(op, doc);
 
         let destination: IOperation | IStack = this._stack;
         const timestamp = Date.now();

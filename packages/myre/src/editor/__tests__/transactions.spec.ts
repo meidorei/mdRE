@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import History from '../../history';
 import { ImageResources } from '../../inline/resources/images';
 import { MyRE } from '../../myre';
+import { SelectionType } from '../../selection/types';
 import JSONState, { asDoc } from '../../state';
 import { MarkdownToState } from '../../state/markdownToState';
 import { ChangeSource } from '../../types';
@@ -51,6 +52,124 @@ function expectConsistent(myRE: MyRE, loose: boolean) {
 }
 
 describe('completed edit transactions', () => {
+    it('appends only independent ordered text edits and composes intervening operations', () => {
+        const { transactions, jsonState } = boot('甲\n\n乙\n\n丙\n\n丁\n').editor;
+        const original = jsonState.rawState;
+        const compose = vi.spyOn(json1.type, 'compose');
+        transactions.editOperation([0, 'text'], [1, '1']);
+        const first = transactions.candidateState;
+        const diff = [1, '2'];
+        transactions.editOperation([2, 'text'], diff);
+        diff[1] = 'mutated';
+        expect(compose).toHaveBeenCalledOnce();
+        expect(first[2]).toEqual({ name: 'paragraph', text: '丙' });
+        expect(transactions.candidateState[2]).toEqual({ name: 'paragraph', text: '丙2' });
+        transactions.editOperation([2, 'text'], [2, '3']);
+        transactions.editOperation([1, 'text'], [1, '4']);
+        transactions.insertValueOperation([1], asDoc({ name: 'paragraph', text: '新' }));
+        transactions.editOperation([3, 'text'], [3, '5']);
+        expect(transactions.candidateState).toEqual(
+            ['甲1', '新', '乙4', '丙235', '丁'].map(text => ({ name: 'paragraph', text })),
+        );
+        transactions.cancel();
+        expect(transactions.candidateState).toBe(original);
+        transactions.moveOperation([3], [0]);
+        transactions.editOperation([2, 'text'], [1, '6']);
+        expect(transactions.candidateState[2]).toEqual({ name: 'paragraph', text: '乙6' });
+        transactions.cancel();
+    });
+
+    it('projects a move at its destination without rebuilding unrelated blocks', () => {
+        const myRE = boot('一\n\n二\n\n三\n');
+        const page = myRE.editor.scrollPage!;
+        const untouched = page.find(1);
+        myRE.editor.updateContents(json1.moveOp([2], [0]), null, ChangeSource.User);
+        expect(myRE.getMarkdown()).toBe('三\n\n一\n\n二\n');
+        expect(liveState(myRE)).toEqual(myRE.getState());
+        expect(page.find(2)).toBe(untouched);
+        myRE.undo();
+        expect(liveState(myRE)).toEqual(myRE.getState());
+        expect(page.find(1)).toBe(untouched);
+    });
+
+    it.each([false, true])('keeps a moved subtree and its nested edits in sync on replay (scoped: %s)', (scoped) => {
+        const myRE = boot('> 甲📝\n>\n> 乙\n\n尾\n');
+        const before = myRE.getState();
+        const selection = myRE.getSelectionState();
+        const seam = { path: [1, 'children', 0, 'text'], offset: 2 };
+        const next = { kind: SelectionType.TEXT, anchor: seam, focus: seam } as const;
+        const op = json1.type.compose(
+            json1.moveOp([0], [1]),
+            json1.editOp([1, 'children', 0, 'text'], 'text-unicode', [1, '新']),
+        );
+        const changes = vi.fn();
+        myRE.on('json-change', changes);
+        const move = () => myRE.editor.updateContents(op, next, ChangeSource.User);
+        if (scoped)
+            myRE.transact(move);
+        else
+            move();
+        const after = myRE.getState();
+        expect(after).toEqual(json1.type.apply(asDoc(before), op));
+        expect(liveState(myRE)).toEqual(after);
+        expect(myRE.getSelectionState()).toEqual(next);
+        expect(myRE.getHistory().stack.undo).toHaveLength(1);
+        myRE.undo();
+        expect(liveState(myRE)).toEqual(before);
+        expect(myRE.getState()).toEqual(before);
+        expect(myRE.getSelectionState()).toEqual(selection);
+        myRE.redo();
+        expect(liveState(myRE)).toEqual(after);
+        expect(myRE.getState()).toEqual(after);
+        expect(myRE.getSelectionState()).toEqual(next);
+        expect(changes).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([
+        {
+            label: 'cross-quote move',
+            markdown: '> 甲\n>\n> 乙📝\n\n中\n\n> 丙\n',
+            op: json1.moveOp([0, 'children', 1], [2, 'children', 0]),
+        },
+        {
+            label: 'row with hidden cells',
+            markdown: '| 名 | 字 |\n| --- | --- |\n| a | b | 保留 |\n| c | d |\n',
+            op: json1.moveOp([0, 'children', 1], [0, 'children', 2]),
+        },
+        {
+            label: 'heading with a changed underline',
+            markdown: '标题\n===\n\n尾\n',
+            op: json1.type.compose(json1.moveOp([0], [1]), json1.replaceOp([1, 'syntax', 'underline'], '===', '=====')),
+        },
+    ])('replays a $label without rebuilding neighbouring blocks', ({ markdown, op }) => {
+        const myRE = boot(markdown);
+        const page = myRE.editor.scrollPage!;
+        const rebuild = vi.spyOn(page, 'updateState');
+        const before = myRE.getState();
+        const after = json1.type.apply(asDoc(before), op);
+        myRE.editor.updateContents(op, null, ChangeSource.User);
+        expect(liveState(myRE)).toEqual(after);
+        expect(myRE.getState()).toEqual(after);
+        myRE.undo();
+        expect(liveState(myRE)).toEqual(before);
+        expect(myRE.getState()).toEqual(before);
+        myRE.redo();
+        expect(liveState(myRE)).toEqual(after);
+        expect(rebuild).not.toHaveBeenCalled();
+    });
+
+    it('recomputes the winning reference definition after moving a block', () => {
+        const myRE = boot('[r]: ./one.md\n\n[r]: ./two.md\n\n[文档][r]\n');
+        const href = () => myRE.domNode.querySelector('.mu-reference-link')?.getAttribute('href');
+        expect(href()).toBe('./one.md');
+        myRE.editor.updateContents(json1.moveOp([0], [1]), null, ChangeSource.User);
+        expect(href()).toBe('./two.md');
+        myRE.undo();
+        expect(href()).toBe('./one.md');
+        myRE.redo();
+        expect(href()).toBe('./two.md');
+    });
+
     it.each([false, true])('renders inserted reference links against their document (scoped: %s)', (scoped) => {
         const myRE = boot('seed\n');
         const operation = json1.type.compose(

@@ -9,6 +9,38 @@ import { rustBlockSpans } from '../../src/utils/rustText';
 import { checkRoundTrip, original } from './reference';
 
 describe('inline markup at block boundaries', () => {
+    it('leaves entity decoding and angle addresses to the inline parser', () => {
+        const parser = new MarkdownToState();
+        const writer = new ExportMarkdown();
+        for (const source of [
+            '&nbsp; &copy; 📝\n&#35; not a heading\n&#x2D; not a list',
+            '&amp; **标题**\n---',
+            '&unknown;\n\n&#42; foo\n\n* foo',
+            '前文📝\n\n<https://example.org/笔记?a=1&b=2>\n\n末尾',
+            '<foo+special@Bar.example.org>',
+            '<MAILTO:FOO@BAR.EXAMPLE>\n\n<irc://example.org:2233/notes>',
+        ]) {
+            const spans = rustBlockSpans(source);
+            expect(spans, source).toBeDefined();
+            expect(stateFromBlockSpans(source, spans!), source).toEqual(original(() => parser.generate(source)));
+            checkRoundTrip(parser, writer, source, source);
+        }
+    });
+
+    it('keeps HTML, multiline addresses and ambiguous underlines on the full lexer', () => {
+        for (const source of [
+            '<a href="https://example.org">',
+            '<script src="a:b">',
+            '<https://example.org>\n---',
+            '<foo@bar.example>\ncontinuation',
+            '<https://foo\nbar>',
+            '<https://foo> <bar@foo.example>',
+            '<!--a:b',
+            '&amp; | foo\n---',
+        ])
+            expect(rustBlockSpans(source), source).toBeUndefined();
+    });
+
     it('keeps leading shortcodes verbatim around definitions, headings and containers', () => {
         const parser = new MarkdownToState();
         const writer = new ExportMarkdown();
