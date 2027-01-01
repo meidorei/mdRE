@@ -6,7 +6,9 @@ test.describe('Application menu wiring', () => {
   let app: ElectronApplication
 
   test.beforeAll(async() => {
-    const { app: electronApp } = await launchElectron()
+    const { app: electronApp } = await launchElectron([], {
+      preferences: { theme: 'dracula', followSystemTheme: false }
+    })
     app = electronApp
     await waitForMenuReady(app)
   })
@@ -51,10 +53,15 @@ test.describe('Application menu wiring', () => {
       'autoSaveMenuItem',
       'dark',
       'light',
-      'dracula',
-      'nord'
+      'follow-system-theme'
     ]
     const menu = await readApplicationMenu(app)
+    const themeMenu = menu.getMenuItemById('themeMenu')?.submenu
+    expect(themeMenu?.filter(item => item.type === 'radio').map(item => item.id)).toEqual(['light', 'dark'])
+    expect(menu.getMenuItemById('dark')).toMatchObject({ checked: true, enabled: true, label: 'Dark' })
+    expect(menu.getMenuItemById('light')).toMatchObject({ checked: false, enabled: true, label: 'Light' })
+    expect(menu.getMenuItemById('dracula')).toBeUndefined()
+    expect(menu.getMenuItemById('nord')).toBeUndefined()
     const present = expected.map((id) => !!menu.getMenuItemById(id))
     expected.forEach((id, idx) => {
       expect(present[idx], `menu id "${id}" should exist`).toBe(true)

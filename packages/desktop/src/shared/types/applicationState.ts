@@ -54,13 +54,14 @@ export interface WindowLayoutState {
   sidebar: {
     visible: boolean
     activeView: 'files' | 'search'
+    filesExpanded?: boolean
     // Remembered CSS-pixel width, including while the sidebar is hidden.
     preferredWidthPx: number
     openedFiles: { expanded: boolean; preferredHeightPx: number }
   }
   outline: {
     visible: boolean
-    position: 'left' | 'right'
+    position: 'sidebar' | 'left' | 'right'
     preferredWidthPx: number
   }
   tabBar: { visible: boolean }

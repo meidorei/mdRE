@@ -107,6 +107,8 @@ test('command palette exposes both actions without default shortcuts', async() =
 })
 
 test('floating toolbar stays inside the card and supports keyboard activation', async() => {
+  await sendIpcToRenderer(app, 'mt::user-preference', { tocPosition: 'left' })
+  await expect(page.locator('.outline-resizer')).toBeVisible()
   await sizeEditor(app, page, 850, 800)
   await clickMenuById(app, 'tocMenuItem')
   await page.mouse.move(800, 500)

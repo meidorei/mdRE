@@ -2,6 +2,7 @@ import { computed, ref, watch, onScopeDispose } from 'vue'
 import { defineStore } from 'pinia'
 import bus from '../bus'
 import { usePreferencesStore } from './preferences'
+import { MIN_EDITOR_WIDTH } from '../util/editorLayout'
 import type { WindowLayoutState } from '@shared/types/applicationState'
 import { createDefaultLayout } from '@shared/applicationState/defaults'
 
@@ -33,6 +34,14 @@ export const useLayoutStore = defineStore('layout', () => {
   const showToc = outlineVisible
   const rightColumn = ref(defaultLayout.sidebar.activeView)
   const showSideBar = ref(defaultLayout.sidebar.visible)
+  const filesExpanded = ref(true)
+  const outlineInSidebar = computed(() => outlinePosition.value === 'sidebar')
+  const filesVisible = computed(() =>
+    showSideBar.value && rightColumn.value === 'files' && (!outlineInSidebar.value || filesExpanded.value)
+  )
+  const tocVisible = computed(() =>
+    showToc.value && (!outlineInSidebar.value || (showSideBar.value && rightColumn.value === 'files'))
+  )
   const showTabBar = ref(defaultLayout.tabBar.visible)
   const sideBarWidth = ref(defaultLayout.sidebar.preferredWidthPx)
   const viewportWidth = ref(window.innerWidth)
@@ -42,7 +51,7 @@ export const useLayoutStore = defineStore('layout', () => {
   window.addEventListener('resize', updateViewport)
   onScopeDispose(() => window.removeEventListener('resize', updateViewport))
   const sideBarMaximumWidth = computed(() =>
-    Math.max(220, viewportWidth.value - 320)
+    Math.max(220, viewportWidth.value - MIN_EDITOR_WIDTH)
   )
 
   const effectiveSideBarWidth = computed<number>(() => {
@@ -55,14 +64,21 @@ export const useLayoutStore = defineStore('layout', () => {
     if (layout.rightColumn !== undefined)
       rightColumn.value = layout.rightColumn === 'search' ? 'search' : 'files'
     if (layout.showSideBar !== undefined) showSideBar.value = !!layout.showSideBar
+    if (layout.showSideBar && layout.rightColumn === 'files') filesExpanded.value = true
     if (layout.showTabBar !== undefined) showTabBar.value = !!layout.showTabBar
     if (layout.sideBarWidth !== undefined)
       sideBarWidth.value = normalizeSideBarWidth(layout.sideBarWidth)
   }
 
   function TOGGLE_LAYOUT_ENTRY(entryName: 'showSideBar' | 'showTabBar' | 'showToc'): void {
-    if (entryName === 'showToc') outlineVisible.value = !outlineVisible.value
-    else if (entryName === 'showSideBar') showSideBar.value = !showSideBar.value
+    if (entryName === 'showToc') {
+      const reveal = !tocVisible.value
+      if (reveal && outlineInSidebar.value) {
+        showSideBar.value = true
+        rightColumn.value = 'files'
+      }
+      outlineVisible.value = reveal
+    } else if (entryName === 'showSideBar') showSideBar.value = !showSideBar.value
     else showTabBar.value = !showTabBar.value
   }
 
@@ -95,22 +111,14 @@ export const useLayoutStore = defineStore('layout', () => {
     bus.on('view:toggle-layout-entry', (entryName: unknown) => {
       const name = entryName as 'showSideBar' | 'showTabBar' | 'showToc'
       TOGGLE_LAYOUT_ENTRY(name)
-      const { windowId } = window.marktext?.env ?? {}
-      window.electron.ipcRenderer.send('mt::view-layout-changed', Number(windowId), {
-        [name]:
-          name === 'showSideBar'
-            ? showSideBar.value
-            : name === 'showToc'
-              ? showToc.value
-              : showTabBar.value
-      })
+      DISPATCH_LAYOUT_MENU_ITEMS()
     })
   }
 
   function DISPATCH_LAYOUT_MENU_ITEMS(): void {
     const { windowId } = window.marktext?.env ?? {}
     window.electron.ipcRenderer.send('mt::view-layout-changed', Number(windowId), {
-      showToc: showToc.value,
+      showToc: tocVisible.value,
       showTabBar: showTabBar.value,
       showSideBar: showSideBar.value
     })
@@ -120,6 +128,7 @@ export const useLayoutStore = defineStore('layout', () => {
     initializing = true
     const state = structuredClone(layout)
     showSideBar.value = state.sidebar.visible
+    filesExpanded.value = state.sidebar.filesExpanded ?? true
     rightColumn.value = state.sidebar.activeView
     sideBarWidth.value = normalizeSideBarWidth(state.sidebar.preferredWidthPx)
     showTabBar.value = state.tabBar.visible
@@ -139,6 +148,7 @@ export const useLayoutStore = defineStore('layout', () => {
     return {
       sidebar: {
         visible: showSideBar.value,
+        ...(outlineInSidebar.value ? { filesExpanded: filesExpanded.value } : {}),
         activeView: rightColumn.value,
         preferredWidthPx: sideBarWidth.value,
         openedFiles: {
@@ -174,6 +184,7 @@ export const useLayoutStore = defineStore('layout', () => {
     () => [
       rightColumn.value,
       showSideBar.value,
+      filesExpanded.value,
       showTabBar.value,
       sideBarWidth.value,
       outlineVisible.value,
@@ -193,14 +204,21 @@ export const useLayoutStore = defineStore('layout', () => {
 
   watch(
     () => preferencesStore.tocPosition,
-    (position) => { outlinePosition.value = position },
+    (position) => {
+      outlinePosition.value = position
+      if (position === 'sidebar' && showToc.value) showSideBar.value = true
+    },
     { flush: 'sync' }
   )
 
-  watch(showToc, DISPATCH_LAYOUT_MENU_ITEMS)
+  watch([tocVisible, showSideBar], DISPATCH_LAYOUT_MENU_ITEMS)
 
   return {
     outlinePosition,
+    outlineInSidebar,
+    tocVisible,
+    filesVisible,
+    filesExpanded,
     outlineWidth,
     openedFilesExpanded,
     openedFilesHeight,

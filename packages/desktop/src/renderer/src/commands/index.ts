@@ -1,3 +1,5 @@
+import { applicationThemes, themeModeKey } from 'common/theme'
+import { usePreferencesStore } from '@/store/preferences'
 import bus from '../bus'
 import { delay, isMac } from '@/util'
 import getCommandDescriptionById from './descriptions'
@@ -530,40 +532,13 @@ const commands: CommandDescriptor[] = [
 
   {
     id: 'window.change-theme',
-    subcommands: [
-      {
-        id: 'window.change-theme-light',
-        description: 'Cadmium Light',
-        value: 'light'
-      },
-      {
-        id: 'window.change-theme-dark',
-        description: 'Dark',
-        value: 'dark'
-      },
-      {
-        id: 'window.change-theme-graphite',
-        description: 'Graphite',
-        value: 'graphite'
-      },
-      {
-        id: 'window.change-theme-material-dark',
-        description: 'Material Dark',
-        value: 'material-dark'
-      },
-      {
-        id: 'window.change-theme-one-dark',
-        description: 'One Dark',
-        value: 'one-dark'
-      },
-      {
-        id: 'window.change-theme-ulysses',
-        description: 'Ulysses',
-        value: 'ulysses'
-      }
-    ],
+    subcommands: applicationThemes.map(value => ({
+      id: `window.change-theme-${value}`,
+      value
+    })),
     executeSubcommand: async(_, theme) => {
-      window.electron.ipcRenderer.send('mt::set-user-preference', { theme })
+      const key = usePreferencesStore().followSystemTheme ? themeModeKey(theme) : 'theme'
+      window.electron.ipcRenderer.send('mt::set-user-preference', { [key]: theme })
     }
   },
 
@@ -688,20 +663,7 @@ export const getCommandsWithDescriptions = async(): Promise<CommandDescriptor[]>
 
       if (id === 'window.change-theme' && subcommands && Array.isArray(subcommands)) {
         for (const subcommand of subcommands) {
-          const { value } = subcommand
-          if (value === 'light') {
-            subcommand.description = t('menu.theme.cadmiumLight')
-          } else if (value === 'dark') {
-            subcommand.description = t('menu.theme.dark')
-          } else if (value === 'graphite') {
-            subcommand.description = t('menu.theme.graphiteLight')
-          } else if (value === 'material-dark') {
-            subcommand.description = t('menu.theme.materialDark')
-          } else if (value === 'one-dark') {
-            subcommand.description = t('menu.theme.oneDark')
-          } else if (value === 'ulysses') {
-            subcommand.description = t('menu.theme.ulyssesLight')
-          }
+          subcommand.description = t(`preferences.theme.filter.${subcommand.value}`)
         }
       } else if (subcommands && Array.isArray(subcommands)) {
         updateDescriptions(subcommands)

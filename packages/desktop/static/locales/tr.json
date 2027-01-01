@@ -2,7 +2,7 @@
   "updates": {
     "check": "Güncellemeleri denetle",
     "whatsNew": "Yenilikler",
-    "highlights": "Ekleme komutlarını aramak için paragrafta / yazın. Bir bağlantının hangi başlığa, belgeye veya web sitesine yönlendirdiğini görmek için fareyi üzerine getirin.\n\nUzun belgelerde tüm eşleşmeleri değiştirmek ve çok sayıda paragraf yapıştırdıktan sonra işlemi geri alıp yinelemek artık daha hızlı. Listeye ilk kez yapıştırırken ve bir paragrafın taşınmasını geri alırken yaşanan gecikmeler azaldı.\n\nKaynak modunda, belge anahattından bir satıra giderken pencereyi yeniden boyutlandırsanız bile hedef satır görünür kalır.",
+    "highlights": "Soldaki içindekiler artık dosya kenar çubuğunda. İki bölümü ayrı ayrı daraltabilirsiniz. Sağdaki içindekiler yerinde kalır. Konumu Tercihler → Genel bölümünden değiştirebilirsiniz.\n\nSol üstteki menüden yeni bir sekme açabilir veya belgeyi dışa aktarabilirsiniz. Sol altta tercihler ve kaynak kodu modu, sağ altta belge istatistikleri yer alır.\n\nTercihlerde açık ve koyu temaları önizleyebilir veya sistem görünümünü takip edebilirsiniz.",
     "automatic": "Güncellemeleri otomatik olarak denetle ve indir",
     "notify": "GitHub güncellemelerini otomatik denetle",
     "checking": "GitHub denetleniyor…",
@@ -485,6 +485,7 @@
         "title": "Kenar çubuğu ve içindekiler",
         "wrapTextInToc": "İçindekilerde metni kaydır",
         "tocPosition": "İçindekilerin konumu",
+        "tocSidebar": "Dosya kenar çubuğu",
         "tocLeft": "Sol",
         "tocRight": "Sağ",
         "showOpenedFiles": "Açık dosyaları göster",

@@ -370,7 +370,8 @@ export const preferenceDefinitions: Record<string, PreferenceDefinition> = {
   },
   "theme": {
     "category": "appearance",
-    "label": "preferences.theme.title"
+    "label": "preferences.theme.title",
+    "fallback": "followSystemTheme"
   },
   "customCss": {
     "category": "appearance",

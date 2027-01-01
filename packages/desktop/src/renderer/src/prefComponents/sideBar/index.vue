@@ -168,6 +168,7 @@ onUnmounted(() => {
     cursor: pointer;
     position: relative;
     user-select: none;
+    transition: background-color var(--ui-feedback), color var(--ui-feedback);
   }
 }
 .pref-sidebar .item > svg {
@@ -178,12 +179,15 @@ onUnmounted(() => {
   color: inherit;
 }
 .pref-sidebar .item:hover {
-  background: var(--sideBarItemHoverBgColor);
+  background: var(--ui-rest);
 }
 .pref-sidebar .item.active {
   background: var(--pref-highlight);
   color: var(--pref-heading);
   font-weight: 600;
+}
+.pref-sidebar .item.active > svg {
+  color: var(--ui-focus);
 }
 .pref-sidebar .item:focus-visible {
   outline: 2px solid var(--sideBarTitleColor);

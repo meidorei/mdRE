@@ -1,14 +1,35 @@
 <template>
   <div
     v-show="showSideBar"
+    id="editor-sidebar"
     class="side-bar"
+    :class="{ 'has-outline': merged }"
     :style="{ width: `${finalSideBarWidth}px` }"
   >
     <div
       v-if="rightColumn === 'files'"
       class="sidebar-header"
     >
-      <span class="sidebar-title">{{ t('sideBar.icons.files') }}</span>
+      <button
+        v-if="merged"
+        class="plain-button sidebar-disclosure files-toggle"
+        type="button"
+        :aria-expanded="filesExpanded"
+        aria-controls="sidebar-files"
+        @click="filesExpanded = !filesExpanded"
+      >
+        <svg
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="m6 3.5 4.5 4.5L6 12.5" />
+        </svg>
+        {{ t('sideBar.icons.files') }}
+      </button>
+      <span
+        v-else
+        class="sidebar-title"
+      >{{ t('sideBar.icons.files') }}</span>
       <icon-tooltip :content="t('sideBar.icons.search')">
         <button
           ref="searchButton"
@@ -21,27 +42,29 @@
         </button>
       </icon-tooltip>
     </div>
-    <div class="sidebar-content">
-      <tree
-        v-if="rightColumn === 'files'"
-        :tabs="tabs"
-      />
-      <side-bar-search
-        v-else-if="rightColumn === 'search'"
-        @back="returnToFiles"
+    <div class="sidebar-panels">
+      <div
+        v-show="!merged || filesExpanded || rightColumn === 'search'"
+        id="sidebar-files"
+        class="sidebar-content"
+        :class="{ 'shares-space': merged && showToc && rightColumn === 'files' }"
+      >
+        <tree
+          v-if="rightColumn === 'files'"
+          :tabs="tabs"
+        />
+        <side-bar-search
+          v-else-if="rightColumn === 'search'"
+          @back="returnToFiles"
+        />
+      </div>
+      <document-outline
+        v-if="merged"
+        v-show="rightColumn === 'files'"
       />
     </div>
     <div class="sidebar-footer">
-      <icon-tooltip :content="t('sideBar.icons.settings')">
-        <button
-          type="button"
-          class="plain-button settings-button"
-          :aria-label="t('sideBar.icons.settings')"
-          @click="projectStore.OPEN_SETTING_WINDOW()"
-        >
-          <Setting aria-hidden="true" />
-        </button>
-      </icon-tooltip>
+      <editor-actions v-if="showSideBar" />
       <icon-tooltip :content="t('menu.file.addFolder')">
         <button
           type="button"
@@ -56,6 +79,14 @@
     <div
       ref="dragBar"
       class="drag-bar"
+      role="separator"
+      aria-orientation="vertical"
+      :aria-label="t('sideBar.icons.files')"
+      :aria-valuenow="finalSideBarWidth"
+      :aria-valuemin="220"
+      :aria-valuemax="layoutStore.sideBarMaximumWidth"
+      tabindex="0"
+      @keydown="resizeWithKeyboard"
     />
   </div>
 </template>
@@ -66,7 +97,9 @@ import { useLayoutStore } from '@/store/layout'
 import { useProjectStore } from '@/store/project'
 import { useEditorStore } from '@/store/editor'
 
-import { Search, Setting, Plus } from '@element-plus/icons-vue'
+import { Search, Plus } from '@element-plus/icons-vue'
+import EditorActions from '@/components/editorActions.vue'
+import DocumentOutline from '@/components/editorWithTabs/outline.vue'
 import { useI18n } from 'vue-i18n'
 import Tree from './tree.vue'
 import SideBarSearch from './search.vue'
@@ -83,9 +116,10 @@ const dragBar = ref<HTMLDivElement | null>(null)
 
 const sideBarViewWidth = ref(280)
 
-const { rightColumn, showSideBar, sideBarWidth } = storeToRefs(layoutStore)
+const { rightColumn, showSideBar, sideBarWidth, filesExpanded, showToc } = storeToRefs(layoutStore)
 
 const { tabs } = storeToRefs(editorStore)
+const merged = computed(() => layoutStore.outlineInSidebar && !!editorStore.currentFile)
 
 watch(sideBarWidth, (width) => {
   sideBarViewWidth.value = Number(width)
@@ -97,6 +131,17 @@ const finalSideBarWidth = computed<number>(() => {
 })
 
 let stopDragging: (() => void) | undefined
+
+const resizeWithKeyboard = (event: KeyboardEvent): void => {
+  const width = finalSideBarWidth.value
+  const max = layoutStore.sideBarMaximumWidth
+  if (event.key === 'ArrowLeft') layoutStore.SET_SIDE_BAR_WIDTH(width - 10)
+  else if (event.key === 'ArrowRight') layoutStore.SET_SIDE_BAR_WIDTH(Math.min(max, width + 10))
+  else if (event.key === 'Home') layoutStore.SET_SIDE_BAR_WIDTH(220)
+  else if (event.key === 'End') layoutStore.SET_SIDE_BAR_WIDTH(max)
+  else return
+  event.preventDefault()
+}
 
 onUnmounted(() => stopDragging?.())
 
@@ -118,13 +163,14 @@ onMounted(() => {
 
     const mouseMoveHandler = (event: MouseEvent): void => {
       const offset = event.clientX - startX
-      currentSideBarWidth = startWidth + offset
+      currentSideBarWidth = Math.min(layoutStore.sideBarMaximumWidth, Math.max(220, startWidth + offset))
       sideBarViewWidth.value = currentSideBarWidth
     }
 
     const mouseDownHandler = (event: MouseEvent): void => {
       startX = event.clientX
-      startWidth = +sideBarWidth.value
+      startWidth = finalSideBarWidth.value
+      currentSideBarWidth = startWidth
       document.addEventListener('mousemove', mouseMoveHandler, false)
       document.addEventListener('mouseup', mouseUpHandler, false)
     }
@@ -173,7 +219,11 @@ const returnToFiles = (restoreFocus = true): void => {
 }
 
 .sidebar-header { padding: 12px 12px 9px; }
-.sidebar-footer { padding: 8px 12px 12px; }
+.sidebar-footer { margin-top: auto; }
+.has-outline .sidebar-header {
+  padding: 12px 9px 4px;
+  gap: 4px;
+}
 
 .add-folder-button {
   margin-left: auto;
@@ -187,7 +237,7 @@ const returnToFiles = (restoreFocus = true): void => {
   font-weight: 600;
 }
 
-.sidebar-header button,
+.sidebar-header .search-button,
 .sidebar-footer button {
   display: flex;
   align-items: center;
@@ -198,22 +248,71 @@ const returnToFiles = (restoreFocus = true): void => {
   color: var(--ui-secondary);
 }
 
-.sidebar-header button:hover,
+.sidebar-header .search-button:hover,
 .sidebar-footer button:hover {
   background: var(--ui-rest);
   color: var(--ui-ink);
 }
 
-.sidebar-header svg,
+.sidebar-header .search-button svg,
 .sidebar-footer svg {
   width: 18px;
   height: 18px;
 }
 
+.sidebar-panels {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
 .sidebar-content {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+.sidebar-content.shares-space {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  max-height: max(210px, 55vh);
+  margin-bottom: 7px;
+}
+.shares-space :deep(.tree-view) {
+  min-height: 0;
+  height: auto;
+}
+.shares-space :deep(.project-trees) {
+  flex: 1 1 auto;
+}
+.shares-space:has(.opened-files-resize) {
+  /* Keep the project tree and one open file accessible in a short window.
+     The panels can scroll together while the footer stays within reach. */
+  height: clamp(212px, 100% - 34px, 68vh);
+  max-height: none;
+}
+.shares-space:has(.opened-files-resize) :deep(.tree-view) {
+  flex: 1;
+}
+.has-outline :deep(.open-project) {
+  flex: none;
+  padding: 4px 9px;
+  align-items: flex-start;
+}
+.side-bar.has-outline .sidebar-content :deep(.open-project .el-button.is-text.is-has-bg) {
+  padding: 0 10px;
+  margin: 0;
+  height: 30px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ui-secondary);
+  background: transparent;
+  border-radius: 7px;
+}
+.side-bar.has-outline .sidebar-content :deep(.open-project .el-button.is-text.is-has-bg:hover) {
+  color: var(--ui-ink);
+  background: var(--ui-rest);
 }
 
 .drag-bar {
@@ -227,7 +326,38 @@ const returnToFiles = (restoreFocus = true): void => {
   -webkit-app-region: no-drag;
 }
 
-.drag-bar:hover {
+.drag-bar:hover,
+.drag-bar:focus-visible {
   border-right: 2px solid var(--iconColor);
 }
+</style>
+
+<style>
+.side-bar .sidebar-disclosure {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 1;
+  min-width: 0;
+  gap: 7px;
+  height: 34px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-ink);
+}
+.side-bar .sidebar-disclosure:hover { background: var(--ui-rest); }
+.side-bar .sidebar-disclosure svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: var(--ui-secondary);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--ui-feedback);
+}
+.side-bar .sidebar-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
 </style>

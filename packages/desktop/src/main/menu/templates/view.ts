@@ -6,6 +6,7 @@ import type Keybindings from '../../keyboard/shortcutHandler'
 export default function(keybindings: Keybindings): MenuItemConstructorOptions {
   const submenu: MenuItemConstructorOptions[] = [
     {
+      id: 'commandPaletteMenuItem',
       label: t('menu.view.commandPalette'),
       accelerator: keybindings.getAccelerator('view.command-palette') ?? undefined,
       click(_menuItem, focusedWindow) {
@@ -97,6 +98,7 @@ export default function(keybindings: Keybindings): MenuItemConstructorOptions {
   ]
 
   const viewMenu: MenuItemConstructorOptions = {
+    id: 'viewMenu',
     label: t('menu.view.view'),
     submenu
   }

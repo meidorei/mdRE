@@ -49,14 +49,19 @@
           </span>
         </span>
       </div>
-      <div :class="showCustomTitleBar ? 'left-toolbar title-no-drag' : 'right-toolbar'">
+      <div class="left-toolbar title-no-drag">
         <button
           v-if="showCustomTitleBar"
+          ref="menuButton"
           type="button"
           class="plain-button frameless-titlebar-menu title-no-drag"
           aria-haspopup="menu"
+          :aria-expanded="menuOpen"
           :aria-label="t('titleBar.applicationMenu')"
-          @click.stop="handleMenuClick"
+          @mousedown.prevent
+          @click.stop="menuOpen = !menuOpen"
+          @keydown.down.prevent="menuOpen = true"
+          @contextmenu.stop.prevent
         >
           <svg
             width="16"
@@ -71,16 +76,50 @@
             <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
           </svg>
         </button>
-        <document-statistics
-          v-if="wordCount"
-          :pathname="pathname"
-          :word-count="wordCount"
-          :selection-word-count="selectionWordCount"
-          :is-saved="isSaved"
-          :read-only="!!currentFile?.readOnly"
-          :mode-changing="!!currentFile?.modeChanging"
-          @toggle-reading="setReadingMode"
+        <quick-menu
+          v-if="showCustomTitleBar && menuOpen && menuButton"
+          :anchor="menuButton"
+          @close="menuOpen = false"
         />
+        <icon-tooltip :content="t('menu.view.toggleSidebar')">
+          <span>
+            <button
+              type="button"
+              class="plain-button sidebar-toggle"
+              :aria-label="t('menu.view.toggleSidebar')"
+              :aria-expanded="layoutStore.showSideBar"
+              aria-controls="editor-sidebar"
+              @mousedown.prevent
+              @click="layoutStore.TOGGLE_LAYOUT_ENTRY('showSideBar')"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                aria-hidden="true"
+              >
+                <rect
+                  x="3"
+                  y="4"
+                  width="18"
+                  height="16"
+                  rx="2.8"
+                />
+                <path d="M9.5 4v16" />
+                <path
+                  v-if="layoutStore.showSideBar"
+                  d="M3 4h6v16H3Z"
+                  fill="currentColor"
+                  stroke="none"
+                  opacity=".24"
+                />
+              </svg>
+            </button>
+          </span>
+        </icon-tooltip>
       </div>
       <div
         v-if="titleBarStyle === 'custom' && !isFullScreen && !isOsx"
@@ -168,8 +207,7 @@ import { useEditorStore } from '@/store/editor'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight } from '@element-plus/icons-vue'
 import IconTooltip from '@/components/iconTooltip/index.vue'
-import DocumentStatistics from './documentStatistics.vue'
-import type { FileWordCount } from '@shared/types/files'
+import QuickMenu from './quickMenu.vue'
 
 interface ProjectInfo {
   name?: string
@@ -180,8 +218,6 @@ const props = defineProps<{
   filename?: string
   pathname?: string
   active?: boolean
-  wordCount?: FileWordCount | null
-  selectionWordCount?: FileWordCount | null
   platform?: string
   isSaved?: boolean
 }>()
@@ -189,10 +225,6 @@ const props = defineProps<{
 const preferencesStore = usePreferencesStore()
 const layoutStore = useLayoutStore()
 const editorStore = useEditorStore()
-const { currentFile } = storeToRefs(editorStore)
-const setReadingMode = (readOnly: boolean): void => {
-  if (currentFile.value) void editorStore.SET_READ_ONLY(currentFile.value.id, readOnly)
-}
 const { t } = useI18n()
 
 const isOsx = isOsxPlatform
@@ -261,9 +293,8 @@ const handleMinimizeClick = () => {
   window.electron.windowControl.minimize()
 }
 
-const handleMenuClick = () => {
-  window.electron.windowControl.popupApplicationMenu({ x: 23, y: 20 })
-}
+const menuButton = ref<HTMLButtonElement>()
+const menuOpen = ref(false)
 
 const rename = () => {
   if (props.platform === 'darwin') {
@@ -416,10 +447,12 @@ div.title > span > .path > bdi > span {
   display: flex;
   align-items: center;
   padding-inline: 8px;
+  gap: 3px;
   width: auto;
   max-width: 180px;
 }
-.frameless-titlebar-menu {
+.frameless-titlebar-menu,
+.sidebar-toggle {
   display: grid;
   place-items: center;
   width: 32px;
@@ -427,10 +460,9 @@ div.title > span > .path > bdi > span {
   border-radius: 7px;
   color: var(--ui-secondary);
 }
-.left-toolbar :deep(.document-statistics-trigger.el-button) {
-  padding-left: 2px;
-}
-.frameless-titlebar-menu:hover {
+.sidebar-toggle:hover,
+.frameless-titlebar-menu:hover,
+.frameless-titlebar-menu[aria-expanded="true"] {
   color: var(--ui-ink);
   background: var(--ui-rest);
 }

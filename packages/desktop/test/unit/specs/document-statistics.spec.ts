@@ -19,6 +19,12 @@ describe('document statistics persistence', () => {
     expect(loadStatMetric()).toBe('word')
   })
 
+  it('uses characters in Chinese until the user selects another metric', () => {
+    expect(loadStatMetric('zh-CN')).toBe('character')
+    saveStatMetric('paragraph')
+    expect(loadStatMetric('zh-CN')).toBe('paragraph')
+  })
+
   it('round-trips the selected metric through localStorage', () => {
     saveStatMetric('character')
     expect(localStorage.getItem(DOCUMENT_STATISTICS_METRIC_STORAGE_KEY)).toBe('character')

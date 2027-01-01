@@ -2,7 +2,7 @@
   "updates": {
     "check": "Zoeken naar updates",
     "whatsNew": "Wat is er nieuw",
-    "highlights": "Typ / in een alinea om invoegopdrachten te zoeken. Beweeg de muis over een link om te zien naar welke kop, welk document of welke website de link verwijst.\n\nAlles vervangen gaat sneller in lange documenten. Ook ongedaan maken en opnieuw uitvoeren na het plakken van veel alinea’s gaat sneller. De vertraging bij de eerste keer plakken in een lijst en bij het ongedaan maken van een alineaverplaatsing is verminderd.\n\nIn de bronmodus blijft de doelregel zichtbaar als je het venster tijdens een sprong vanuit het overzicht vergroot of verkleint.",
+    "highlights": "De inhoudsopgave aan de linkerkant staat nu in de zijbalk met bestanden. Je kunt beide onderdelen apart inklappen. Een inhoudsopgave aan de rechterkant blijft daar staan. Wijzig de positie via Voorkeuren → Algemeen.\n\nOpen een nieuw tabblad of exporteer een document via het menu linksboven. Linksonder vind je de voorkeuren en de broncodemodus, rechtsonder de documentstatistieken.\n\nBekijk in de voorkeuren een voorbeeld van het lichte en donkere thema of volg de systeeminstellingen.",
     "automatic": "Automatisch naar updates zoeken en deze downloaden",
     "notify": "Automatisch op GitHub naar updates zoeken",
     "checking": "GitHub controleren…",
@@ -485,6 +485,7 @@
         "title": "Zijbalk en inhoudsopgave",
         "wrapTextInToc": "Tekstterugloop in inhoudsopgave",
         "tocPosition": "Positie van de inhoudsopgave",
+        "tocSidebar": "Bestandszijbalk",
         "tocLeft": "Links",
         "tocRight": "Rechts",
         "showOpenedFiles": "Geopende bestanden tonen",

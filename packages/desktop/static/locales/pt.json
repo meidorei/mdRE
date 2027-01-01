@@ -2,7 +2,7 @@
   "updates": {
     "check": "Verificar atualizações",
     "whatsNew": "Novidades",
-    "highlights": "Digite / em um parágrafo para procurar comandos de inserção. Passe o ponteiro sobre um link para ver o título, documento ou site de destino.\n\nSubstituir tudo ficou mais rápido em documentos longos. Desfazer e refazer após colar muitos parágrafos também ficou mais rápido. Reduzimos a demora ao colar em uma lista pela primeira vez e ao desfazer a movimentação de um parágrafo.\n\nNo modo de código-fonte, a linha escolhida na estrutura permanece visível mesmo se você redimensionar a janela durante a navegação.",
+    "highlights": "O índice à esquerda agora fica na barra lateral de arquivos. Você pode recolher cada seção separadamente. Se o índice estava à direita, ele permanece lá. Altere a posição em Preferências → Geral.\n\nUse o menu superior esquerdo para abrir uma nova aba ou exportar o documento. As preferências e o modo de código-fonte ficam no canto inferior esquerdo e as estatísticas, no canto inferior direito.\n\nNas preferências, visualize os temas claro e escuro ou siga a aparência do sistema.",
     "automatic": "Verificar e baixar atualizações automaticamente",
     "notify": "Verificar automaticamente atualizações no GitHub",
     "checking": "Consultando o GitHub…",
@@ -485,6 +485,7 @@
         "title": "Barra lateral e índice",
         "wrapTextInToc": "Quebrar texto no índice",
         "tocPosition": "Posição do índice",
+        "tocSidebar": "Barra lateral de arquivos",
         "tocLeft": "Esquerda",
         "tocRight": "Direita",
         "showOpenedFiles": "Mostrar arquivos abertos",

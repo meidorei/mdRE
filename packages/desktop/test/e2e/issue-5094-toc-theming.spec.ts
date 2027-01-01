@@ -29,7 +29,7 @@ test.describe('#5094 TOC follows the active theme', () => {
   test.beforeAll(async() => {
     const launched = await launchWithMarkdown(DOC, {
       windowLayout: { showSideBar: true },
-      preferences: { theme: 'dark', followSystemTheme: false }
+      preferences: { theme: 'dark', followSystemTheme: false, tocPosition: 'left' }
     })
     app = launched.app
     page = launched.page
@@ -48,7 +48,7 @@ test.describe('#5094 TOC follows the active theme', () => {
     await expect(tree.locator('.is-current > .el-tree-node__content')).toHaveText('C')
     const seen: string[] = []
 
-    for (const theme of ['material-dark', 'light']) {
+    for (const theme of ['dark', 'light']) {
       await clickMenuById(app, theme)
       await expect(page.locator('#ag-theme')).toHaveAttribute('data-theme', theme)
       const colors = await themeColors(page)
@@ -115,7 +115,7 @@ test.describe('#5094 TOC follows the active theme', () => {
 test('keyboard navigation continues after the first scroll in a new theme', async() => {
   const body = 'A paragraph for scrolling.\n\n'.repeat(36)
   const { app, page } = await launchWithMarkdown(`# A\n\n${body}## B\n\n## C\n\n${body}`, {
-    preferences: { theme: 'dark', followSystemTheme: false }
+    preferences: { theme: 'dark', followSystemTheme: false, tocPosition: 'left' }
   })
   try {
     await makeRoomForOutline(app, page)

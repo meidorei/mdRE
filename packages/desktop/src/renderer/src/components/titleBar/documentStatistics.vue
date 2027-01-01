@@ -2,7 +2,7 @@
   <el-popover
     v-model:visible="visible"
     trigger="hover"
-    placement="bottom-end"
+    placement="top-end"
     :persistent="hasOpened"
     :width="280"
     :show-arrow="false"
@@ -159,7 +159,7 @@ const retainPanel = (): void => {
   hasOpened.value = true
 }
 
-const activeMetric = ref<StatMetric>(loadStatMetric())
+const activeMetric = ref<StatMetric>(loadStatMetric(locale.value))
 const fileInfo = ref<{ createdAt: number | null; modifiedAt: number | null } | null>(null)
 let fileInfoRequest = 0
 
@@ -240,12 +240,13 @@ watch(
 <style scoped>
 .document-statistics-trigger.el-button {
   -webkit-app-region: no-drag;
-  padding: 0 7px;
+  padding: 0 9px;
+  margin-left: auto;
   border-radius: 6px;
   color: var(--ui-secondary);
   margin-right: 0;
   font-variant-numeric: tabular-nums;
-  height: 26px;
+  height: 30px;
   font-weight: 400;
   font-size: 13px;
   line-height: 24px;
@@ -422,9 +423,9 @@ watch(
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.8'%3E%3Crect x='3.8' y='8.2' width='12.4' height='9' rx='2.4'/%3E%3Cpath d='M6 8V6a4 4 0 0 1 8 0v2M10 11v3'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 @media (max-width: 685px) {
-  .editor-container .title-bar .document-statistics-trigger.el-button { padding-inline: 3px; font-size: 12px; }
-  .editor-container .title-bar .document-statistics-trigger__label { margin-right: 3px; }
-  .editor-container .title-bar .document-statistics-trigger__value {
+  .editor-footer .document-statistics-trigger.el-button { padding-inline: 3px; font-size: 12px; }
+  .editor-footer .document-statistics-trigger__label { margin-right: 3px; }
+  .editor-footer .document-statistics-trigger__value {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 84px;

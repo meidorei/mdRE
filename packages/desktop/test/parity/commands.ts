@@ -1,4 +1,4 @@
-// Use actual Windows menus and file pickers. All automation is bound to the
+// Use the title-bar menu and actual Windows file pickers. All automation is bound to the
 // child PID, and all saves go to new filenames under this run's test folder.
 import { strict as assert } from 'node:assert'
 import { execFile } from 'node:child_process'
@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import { launchWindows, markWindowsProfile } from './webview'
+import { chooseTitleMenu, launchWindows, markWindowsProfile } from './webview'
 import { until as waitForEditor } from './editor'
 
 const until = async(check: () => boolean, label: string): Promise<void> => {
@@ -60,8 +60,7 @@ const main = async(): Promise<void> => {
     await page.bringToFront()
     await page.waitForFunction(() => document.hasFocus() && !document.querySelector('.print-container'))
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
-    await page.locator('.frameless-titlebar-menu').click()
-    await run('menu', items.join('|'))
+    await chooseTitleMenu(page, ...items)
   }
   const save = async(name: string, cancel = false) => {
     await run('dialog', dir, name, ...(cancel ? ['-Cancel'] : []))
@@ -118,7 +117,7 @@ const main = async(): Promise<void> => {
     assert.equal(tool.native, true)
     const labels = JSON.parse(readFileSync(resolve('static/locales/zh-CN.json'), 'utf8'))
     const conversion = JSON.parse(readFileSync(resolve('src-tauri/conversion-locales.json'), 'utf8'))
-    await menu('文件', conversion['zh-CN'].title, 'Word (.docx)')
+    await menu('导出', 'Word (.docx)')
     await save('转换.docx')
     assert.equal(readFileSync(file('转换.docx')).subarray(0, 2).toString(), 'PK')
     const wordBytes = readFileSync(file('转换.docx'))
@@ -201,12 +200,12 @@ const main = async(): Promise<void> => {
     for (const markdown of [loose, tight]) {
       await item.click()
       await page.keyboard.press('End')
-      await menu(labels.menu.paragraph.title, labels.menu.paragraph.looseListItem)
+      await menu(labels.menu.edit.edit, labels.menu.paragraph.title, labels.menu.paragraph.looseListItem)
       await waitForEditor(page, 'changed list spacing', s => s.dirty && s.text.replaceAll('\r\n', '\n') === markdown)
       await page.keyboard.press('Control+s')
       await until(() => readFileSync(list, 'utf8').replaceAll('\r\n', '\n') === markdown, 'list spacing')
     }
-    console.log('PASS loose and tight list round trip through native menu')
+    console.log('PASS loose and tight list round trip through title-bar menu')
     await page.keyboard.press('Control+w')
     await page.waitForFunction(() => document.querySelector('.filename')?.textContent?.includes('测试标题.md'))
 

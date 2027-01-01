@@ -18,6 +18,8 @@ const COMMAND_KEY_MAP: Record<string, string> = {
   'file.save': 'commands.file.save',
   'file.save-as': 'commands.file.saveAs',
   'file.export-file': 'commands.file.exportFile',
+  'file.export-file-html': 'menu.file.exportHtml',
+  'file.export-file-pdf': 'menu.file.exportPdf',
   'file.export-file.pdf': 'commands.file.exportFilePdf',
 
   'file.move-file': 'commands.file.moveFile',

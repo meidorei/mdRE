@@ -1,5 +1,6 @@
 import { onUnmounted, watch, type Ref } from 'vue'
 import type { ThemeOrigin } from '@shared/types/ipc'
+import { resolveApplicationTheme } from 'common/theme'
 import { THEME_STYLE_ID } from '@/config'
 import { addThemeStyle } from './theme'
 
@@ -32,7 +33,7 @@ export const useThemeTransition = (theme: Ref<string>): void => {
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
   const stop = window.electron.ipcRenderer.on('mt::user-preference', (_event, patch, point) => {
     const next = (patch as { theme?: string }).theme
-    if (next && next !== theme.value) origin = point ?? null
+    if (next && resolveApplicationTheme(next) !== theme.value) origin = point ?? null
   })
   const clear = (): void => {
     // A resize can end the transition while WebView2 is still animating its

@@ -4,7 +4,7 @@ import { windowsSession } from '../parity/specHost'
 import type { ElectronApplication, Page } from 'playwright'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { expectNoRendererErrors, launchWithMarkdown, profilePath } from './helpers'
+import { expectNoRendererErrors, launchWithMarkdown, profilePath, sendIpcToRenderer } from './helpers'
 
 const openSettings = async(app: ElectronApplication, editor: Page): Promise<Page> => {
   const opened = app.waitForEvent('window')
@@ -166,36 +166,103 @@ test('shortcut conflict notices name and reveal the command occupying the bindin
   }
 })
 
-test('theme picker keeps fixed and system theme choices separate and preserves custom CSS', async() => {
+test('theme previews keep the two system choices independent and preserve legacy settings until selected', async() => {
   const { app, page } = await launchWithMarkdown('# Theme choices\n', {
     preferences: {
-      language: 'en', theme: 'light', followSystemTheme: false,
-      lightModeTheme: 'light', darkModeTheme: 'dark', customCss: '/* retained */'
+      language: 'en', theme: 'graphite', followSystemTheme: false,
+      lightModeTheme: 'solarized-light', darkModeTheme: 'nord', customCss: '/* retained */'
     }, suppressErrorDialog: true
   })
   try {
     const settings = await openSettings(app, page)
     await settings.getByRole('button', { name: 'Appearance', exact: true }).click()
-    await settings.locator('#setting-theme .selected-theme').click()
-    await expect(settings.locator('.theme-option')).toHaveCount(33)
-    await settings.getByRole('textbox', { name: 'Search themes', exact: true }).fill('Dracula')
-    await expect(settings.locator('.theme-option')).toHaveCount(1)
-    await settings.getByRole('button', { name: 'Dracula', exact: true }).click()
-    await expect.poll(async() => (await preferences(app)).theme).toBe('dracula')
+    const choices = settings.locator('#setting-theme')
+    const style = page.locator('#ag-theme')
+    await expect(choices.locator('.theme-preview')).toHaveCount(2)
+    await expect(style).toHaveAttribute('data-theme', 'light')
+    expect((await preferences(app)).theme).toBe('graphite')
+    await expect(choices.getByRole('button')).toHaveCount(2)
+    await expect(settings.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await settings.getByRole('button', { name: 'Dark', exact: true }).click()
+    await expect.poll(async() => (await preferences(app)).theme).toBe('dark')
     await expect(page.locator('body')).toHaveClass(/dark/)
-    await settings.getByRole('switch', { name: 'Follow system appearance', exact: true }).locator('..').click()
-    await settings.locator('#setting-lightModeTheme .selected-theme').click()
-    await expect(settings.getByRole('button', { name: 'Dracula', exact: true })).toHaveCount(0)
-    await settings.getByRole('button', { name: 'Solarized Light', exact: true }).click()
-    await expect.poll(() => preferences(app)).toMatchObject({ lightModeTheme: 'solarized-light', darkModeTheme: 'dark' })
-    await settings.locator('#setting-darkModeTheme .selected-theme').click()
-    await expect(settings.getByRole('button', { name: 'Solarized Light', exact: true })).toHaveCount(0)
-    await settings.getByRole('button', { name: 'Nord', exact: true }).click()
-    await expect.poll(() => preferences(app)).toMatchObject({ lightModeTheme: 'solarized-light', darkModeTheme: 'nord' })
+    await expect(style).toHaveAttribute('data-theme', 'dark')
+    const follow = settings.getByRole('switch', { name: 'Follow system appearance', exact: true })
+    await follow.locator('..').click()
+    await expect(choices.locator('.theme-preview')).toHaveCount(2)
+    const light = choices.getByRole('combobox', { name: 'Light mode theme' })
+    const dark = choices.getByRole('combobox', { name: 'Dark mode theme' })
+    await expect(light).toBeEnabled()
+    await expect(dark).toBeEnabled()
+    await expect.poll(() => preferences(app)).toMatchObject({
+      followSystemTheme: true, lightModeTheme: 'solarized-light', darkModeTheme: 'nord'
+    })
+    const systemTheme = (await preferences(app)).theme
+    expect(['solarized-light', 'nord']).toContain(systemTheme)
+    const active = systemTheme === 'nord' ? 'dark' : 'light'
+    await expect(style).toHaveAttribute('data-theme', active)
+    await expect(settings.locator('#ag-theme')).toHaveAttribute('data-theme', active)
+    await settings.locator('.pref-sidebar input').fill('lightModeTheme')
+    await settings.locator('.pref-autocomplete li').first().click()
+    await expect(settings.locator('#setting-lightModeTheme')).toBeFocused()
+    await settings.keyboard.press('Tab')
+    await expect(light).toBeFocused()
+    await light.press('Enter')
+    await expect(settings.getByRole('option')).toHaveText(['Light'])
+    await settings.getByRole('option', { name: 'Light', exact: true }).click()
+    await expect.poll(() => preferences(app)).toMatchObject({
+      followSystemTheme: true, lightModeTheme: 'light', darkModeTheme: 'nord',
+      theme: active === 'dark' ? 'nord' : 'light'
+    })
+    await expect(style).toHaveAttribute('data-theme', active)
+    await settings.locator('#setting-darkModeTheme .theme-preview').click()
+    await expect(dark).toHaveAttribute('aria-expanded', 'true')
+    await expect(settings.getByRole('option')).toHaveText(['Dark'])
+    await settings.getByRole('option', { name: 'Dark', exact: true }).click()
+    await expect.poll(() => preferences(app)).toMatchObject({
+      followSystemTheme: true, lightModeTheme: 'light', darkModeTheme: 'dark', theme: active
+    })
+    await expect(style).toHaveAttribute('data-theme', active)
+    await expect(settings.locator('#ag-theme')).toHaveAttribute('data-theme', active)
+    await follow.locator('..').click()
+    await expect(choices.getByRole('button', { pressed: true })).toHaveAccessibleName(active === 'dark' ? 'Dark' : 'Light')
+    await expect.poll(() => preferences(app)).toMatchObject({
+      followSystemTheme: false, lightModeTheme: 'light', darkModeTheme: 'dark'
+    })
     await settings.locator('.pref-sidebar input').fill('customCss')
     await settings.locator('.pref-autocomplete li').first().click()
     await expect(settings.locator('#setting-customCss')).toHaveAttribute('open', '')
     await expect(settings.locator('.custom-css-input')).toHaveValue('/* retained */')
+    await expectNoRendererErrors(app)
+  } finally {
+    await app.close()
+  }
+})
+
+test('changing the inactive theme from the palette keeps the system appearance and the other choice', async() => {
+  const { app, page } = await launchWithMarkdown('Theme shortcuts\n', {
+    preferences: {
+      language: 'en', followSystemTheme: true, theme: 'solarized-light',
+      lightModeTheme: 'solarized-light', darkModeTheme: 'nord'
+    }, suppressErrorDialog: true
+  })
+  try {
+    const theme = (await preferences(app)).theme
+    const dark = theme === 'nord'
+    const style = page.locator('#ag-theme')
+    await expect(style).toHaveAttribute('data-theme', dark ? 'dark' : 'light')
+    await sendIpcToRenderer(app, 'mt::show-command-palette')
+    const commands = page.locator('.command-palette')
+    await commands.getByText('Change Theme', { exact: true }).click()
+    const choice = commands.locator('.command-item').filter({ hasText: dark ? 'Light' : 'Dark' })
+    await expect(choice).toContainText(dark ? 'Light mode theme' : 'Dark mode theme')
+    await choice.click()
+    await expect.poll(() => preferences(app)).toMatchObject({
+      theme, followSystemTheme: true,
+      lightModeTheme: dark ? 'light' : 'solarized-light',
+      darkModeTheme: dark ? 'nord' : 'dark'
+    })
+    await expect(style).toHaveAttribute('data-theme', dark ? 'dark' : 'light')
     await expectNoRendererErrors(app)
   } finally {
     await app.close()

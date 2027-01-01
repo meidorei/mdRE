@@ -2,13 +2,13 @@ import { SessionLifecycle } from '../types/applicationState'
 import type { ApplicationState, WindowLayoutState } from '../types/applicationState'
 
 export const createDefaultLayout = (
-  preferences: { tocPosition: 'left' | 'right'; sourceCodeModeEnabled: boolean } = {
+  preferences: { tocPosition: WindowLayoutState['outline']['position']; sourceCodeModeEnabled: boolean } = {
     tocPosition: 'left',
     sourceCodeModeEnabled: false
   }
 ): WindowLayoutState => ({
   sidebar: {
-    visible: false,
+    visible: preferences.tocPosition === 'sidebar',
     activeView: 'files',
     preferredWidthPx: 280,
     openedFiles: { expanded: true, preferredHeightPx: 112 }

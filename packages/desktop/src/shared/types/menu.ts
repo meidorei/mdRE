@@ -4,6 +4,7 @@
 
 export interface MenuTemplateItem {
   id?: string
+  commandId?: number
   label?: string
   type?: 'normal' | 'separator' | 'submenu' | 'checkbox' | 'radio'
   accelerator?: string

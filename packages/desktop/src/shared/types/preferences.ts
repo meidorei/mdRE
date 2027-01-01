@@ -35,7 +35,7 @@ export interface UserPreferences extends RecoveryPreferences {
   zoom: number
   hideScrollbar: boolean
   wordWrapInToc: boolean
-  tocPosition: 'left' | 'right'
+  tocPosition: 'sidebar' | 'left' | 'right'
   treePathExcludePatterns: string[]
   fileSortBy: 'modified' | 'created' | 'title'
   fileSortOrder: 'asc' | 'desc'

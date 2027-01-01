@@ -2,7 +2,7 @@
   "updates": {
     "check": "Sprawdź aktualizacje",
     "whatsNew": "Co nowego",
-    "highlights": "Wpisz / w akapicie, aby wyszukać polecenia wstawiania. Najedź kursorem na łącze, aby zobaczyć, do którego nagłówka, dokumentu lub serwisu prowadzi.\n\nZamiana wszystkich wystąpień w długich dokumentach oraz cofanie i ponawianie po wklejeniu wielu akapitów działają szybciej. Skrócono też opóźnienia przy pierwszym wklejaniu do listy i cofaniu przeniesienia akapitu.\n\nW trybie źródłowym wiersz wybrany w konspekcie pozostaje widoczny, nawet gdy zmienisz rozmiar okna podczas przewijania.",
+    "highlights": "Spis treści po lewej stronie znajduje się teraz na pasku bocznym plików. Obie sekcje można zwijać osobno. Spis treści po prawej pozostaje na miejscu. Pozycję zmienisz w sekcji Preferencje → Ogólne.\n\nW menu u góry po lewej otworzysz nową kartę lub wyeksportujesz dokument. Na dole po lewej znajdziesz preferencje i tryb kodu źródłowego, a po prawej statystyki dokumentu.\n\nW preferencjach możesz podejrzeć jasny i ciemny motyw lub dostosować wygląd do ustawień systemu.",
     "automatic": "Automatycznie sprawdzaj i pobieraj aktualizacje",
     "notify": "Automatycznie sprawdzaj aktualizacje na GitHubie",
     "checking": "Sprawdzanie wydań…",
@@ -485,6 +485,7 @@
         "title": "Pasek boczny i spis treści",
         "wrapTextInToc": "Zawijaj tekst w spisie treści",
         "tocPosition": "Domyślne położenie spisu treści",
+        "tocSidebar": "Panel boczny plików",
         "tocLeft": "Z lewej",
         "tocRight": "Z prawej",
         "showOpenedFiles": "Pokaż otwarte pliki",

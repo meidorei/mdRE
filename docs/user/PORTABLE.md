@@ -50,9 +50,9 @@ Linux 解压版可用以下命令。
 
 ## 内置格式转换
 
-Windows x64 Tauri 版已内置文档转换，解压后即可使用，无需下载或配置 Pandoc。新配置默认显示“文件 → 格式转换”，已有配置保留原来的开关。要重新显示菜单，请在“偏好设置 → 图片与导出”开启“显示格式转换菜单”。
+Windows x64 Tauri 版已内置文档转换，解压后即可使用，无需下载或配置 Pandoc。新配置默认显示格式转换选项，已有配置保留原来的开关。要重新显示这些选项，请在“偏好设置 → 图片与导出”开启“显示格式转换菜单”。
 
-- 在“文件 → 格式转换”选择 Word、OpenDocument、RTF、EPUB、LaTeX、reStructuredText、Org mode、MediaWiki 或 Textile。导出使用编辑器里的最新内容，原稿的未保存状态保持不变。HTML 和 PDF 仍从“文件 → 导出”生成。
+- 单击左上角菜单中的“导出”，可选择 PDF、HTML、Word、OpenDocument、RTF、EPUB、LaTeX、reStructuredText、Org mode、MediaWiki 或 Textile。使用系统菜单栏时，HTML 和 PDF 位于“文件 → 导出”，其余格式位于“文件 → 格式转换”。导出使用编辑器里的最新内容，原稿的未保存状态保持不变。
 - 在“文件 → 导入”选取 `.docx`、`.odt`、`.epub`、`.html`、`.opml`、`.tex`、`.latex`、`.ltx`、`.rst`、`.rest`、`.org`、`.wiki`、`.dokuwiki` 或 `.textile` 文件。检查新草稿后另存为 Markdown，原文件保留。
 - 文本格式可能引用旁边的图片文件，分享时请一并复制。导出 LaTeX 时，SVG 等图片会保留原图，并另存一份 PNG 供排版使用。如果图片来自网络，离线前请先另存成本地图片。
 - 普通表格可以直接编辑。含合并单元格、列宽、表题或多层表头的表格可能在草稿中显示为 HTML，可在源代码模式检查。Org mode 的合并表格用网格边框记录跨度。旧版 mdRE 写在表格旁的合并注释仍可读入。

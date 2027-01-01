@@ -127,6 +127,7 @@
           :description="preferenceLabel('tocPosition')"
           :value="tocPosition"
           :options="[
+            { label: t('preferences.general.sidebar.tocSidebar'), value: 'sidebar' },
             { label: t('preferences.general.sidebar.tocLeft'), value: 'left' },
             { label: t('preferences.general.sidebar.tocRight'), value: 'right' }
           ]"

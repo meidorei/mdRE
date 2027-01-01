@@ -249,6 +249,7 @@ const dumpKeyboardInformation = (): void => {
 .shortcut-accelerator:not(.is-unbound) kbd {
   padding: 4px 9px;
   background: var(--pref-control-fill);
+  box-shadow: var(--ui-key-shadow);
   border-radius: 5px;
 }
 .shortcut-accelerator.is-unbound { color: var(--pref-text-muted); }

@@ -17,6 +17,7 @@ export default function(
   const { autoSave, showPandocConvert } = userPreference.getAll()
   const submenu: MenuItemConstructorOptions[] = [
     {
+      id: 'fileNewTabMenuItem',
       label: t('menu.file.newTab'),
       accelerator: keybindings.getAccelerator('file.new-tab') ?? undefined,
       click(_menuItem, browserWindow) {
@@ -34,6 +35,7 @@ export default function(
       type: 'separator'
     },
     {
+      id: 'fileOpenMenuItem',
       label: t('menu.file.openFile'),
       accelerator: keybindings.getAccelerator('file.open-file') ?? undefined,
       click(_menuItem, browserWindow) {
@@ -56,6 +58,7 @@ export default function(
   ]
 
   const fileMenu: MenuItemConstructorOptions = {
+    id: 'fileMenu',
     label: t('menu.file.file'),
     submenu
   }
@@ -161,15 +164,18 @@ export default function(
       }
     },
     {
+      id: 'fileExportMenuItem',
       label: t('menu.file.export'),
       submenu: [
         {
+          id: 'fileExportHtmlMenuItem',
           label: t('menu.file.exportHtml'),
           click(_menuItem, browserWindow) {
             actions.exportFile(browserWindow as BrowserWindow | undefined, 'styledHtml')
           }
         },
         {
+          id: 'fileExportPdfMenuItem',
           label: t('menu.file.exportPdf'),
           accelerator: keybindings.getAccelerator('file.export-file.pdf') ?? undefined,
           click(_menuItem, browserWindow) {
@@ -179,6 +185,7 @@ export default function(
       ]
     },
     {
+      id: 'fileConvertMenuItem',
       label: t('menu.file.convertWithPandoc'),
       visible: !!showPandocConvert,
       submenu: PANDOC_EXPORT_FORMATS.map((format) => ({
@@ -200,6 +207,7 @@ export default function(
       visible: !isOsx
     },
     {
+      id: 'filePreferencesMenuItem',
       label: t('menu.file.preferences'),
       accelerator: keybindings.getAccelerator('file.preferences') ?? undefined,
       visible: !isOsx,

@@ -2,7 +2,7 @@
   "updates": {
     "check": "Nach Updates suchen",
     "whatsNew": "Neu in dieser Version",
-    "highlights": "Gib / in einem Absatz ein, um nach Einfügebefehlen zu suchen. Wenn du den Mauszeiger über einen Link bewegst, siehst du die Zielüberschrift, das Dokument oder die Website.\n\n„Alle ersetzen“ ist in langen Dokumenten schneller. Auch das Rückgängigmachen und Wiederholen nach dem Einfügen vieler Absätze geht schneller. Beim ersten Einfügen in eine Liste und beim Rückgängigmachen einer Absatzverschiebung gibt es weniger Verzögerungen.\n\nIm Quelltextmodus bleibt die Zielzeile beim Sprung über die Gliederung sichtbar, auch wenn du die Fenstergröße änderst.",
+    "highlights": "Das linke Inhaltsverzeichnis ist jetzt in der Dateiseitenleiste. Beide Bereiche lassen sich einzeln einklappen. Ein rechts platziertes Inhaltsverzeichnis bleibt dort. Die Position lässt sich unter Einstellungen → Allgemein ändern.\n\nIm Menü oben links können Sie neue Tabs öffnen und Dokumente exportieren. Einstellungen und Quelltextmodus finden Sie unten links, die Dokumentstatistik unten rechts.\n\nIn den Einstellungen können Sie helle und dunkle Designs vorab ansehen oder das Systemdesign übernehmen.",
     "automatic": "Automatisch nach Updates suchen und sie herunterladen",
     "notify": "Automatisch auf GitHub nach Updates suchen",
     "checking": "GitHub wird geprüft…",
@@ -485,6 +485,7 @@
         "title": "Seitenleiste und Inhaltsverzeichnis",
         "wrapTextInToc": "Text im Inhaltsverzeichnis umbrechen",
         "tocPosition": "Position des Inhaltsverzeichnisses",
+        "tocSidebar": "Datei-Seitenleiste",
         "tocLeft": "Links",
         "tocRight": "Rechts",
         "showOpenedFiles": "Geöffnete Dateien anzeigen",

@@ -82,7 +82,7 @@ export const execute = (id: string, dispatch: Dispatch): void => {
   event('mt::execute-command-by-id', id)
 }
 
-export const installShortcuts = (dispatch: Dispatch): void => {
+export const installShortcuts = (dispatch: Dispatch, initial: Readonly<Record<string, string>>): void => {
   let keys: Array<{ id: string; event: KeyEvent }> = []
   const query = new URLSearchParams(location.search)
   const settings = query.get('type') !== 'editor'
@@ -98,11 +98,13 @@ export const installShortcuts = (dispatch: Dispatch): void => {
   window.addEventListener('focus', refresh)
   window.addEventListener('languagechange', refresh)
   const clipboardKeys = new Map([['edit.copy', 'KeyC'], ['edit.cut', 'KeyX'], ['edit.paste', 'KeyV']])
-  window.electron.ipcRenderer.on('mt::keybindings-response', (_, bindings) => {
+  const applyBindings = (bindings: Readonly<Record<string, string>>): void => {
     keys = Object.entries(bindings)
       .filter(([, key]) => key && isValidAccelerator(key, 'win32'))
       .map(([id, key]) => ({ id, event: toKeyEvent(key, 'win32') }))
-  })
+  }
+  applyBindings(initial)
+  window.electron.ipcRenderer.on('mt::keybindings-response', (_, bindings) => applyBindings(bindings))
   if (settings) window.electron.ipcRenderer.send('mt::request-keybindings')
   // A desktop shortcut may move focus from CodeMirror into MyRE before
   // the key is released. Do not turn its keyup into an editor gesture.

@@ -1,4 +1,5 @@
 import { applyReadingMenu } from './readingMode'
+import { resolveApplicationTheme } from '../../common/theme'
 import path from 'path'
 import { app, Menu, ipcMain, BrowserWindow } from 'electron'
 import log from 'electron-log'
@@ -13,10 +14,35 @@ import { setLanguage } from '../i18n.js'
 import type Preference from '../preferences'
 import type Keybindings from '../keyboard/shortcutHandler'
 import type { UserPreferencesPatch } from '@shared/types/preferences'
+import type { MenuTemplate } from '@shared/types/menu'
 import { RecentDocumentsStore, type RecentDocument } from './recentDocuments'
 import type { ResourceMove } from 'common/filesystem/resourceMove'
 
 const RECENTLY_USED_DOCUMENTS_FILE_NAME = 'recently-used-documents.json'
+
+// Use the owning window's live menu for both the snapshot and the click.
+// A rebuilt menu has fresh command IDs, so an old row cannot run a new action.
+const describeMenu = (menu: Menu): MenuTemplate => menu.items.filter(item => item.visible).map(item => ({
+  id: item.id,
+  commandId: item.commandId,
+  type: item.type === 'header' || item.type === 'palette' ? 'normal' : item.type,
+  label: item.label,
+  accelerator: item.accelerator ?? undefined,
+  enabled: item.enabled,
+  checked: item.checked,
+  submenu: item.submenu && describeMenu(item.submenu)
+}))
+
+const activateItem = (menu: Menu, commandId: number, win: BrowserWindow): void => {
+  for (const item of menu.items) {
+    if (!item.visible || !item.enabled || item.type === 'separator') continue
+    if (item.submenu) activateItem(item.submenu, commandId, win)
+    else if (item.commandId === commandId) {
+      item.click(undefined, win, win.webContents)
+      return
+    }
+  }
+}
 
 export const MenuType = {
   DEFAULT: 0,
@@ -305,9 +331,7 @@ class AppMenu {
         }
 
         if (item.type === 'radio' && typeof theme !== 'undefined') {
-          item.checked = item.id === theme
-        } else if (item.id && item.id === theme) {
-          item.checked = true
+          item.checked = item.id === resolveApplicationTheme(theme)
         }
       })
     })
@@ -403,6 +427,17 @@ class AppMenu {
   }
 
   _listenForIpcMain(): void {
+    ipcMain.handle('mt::menu::application-items', event => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      const entry = win && this.windowMenus.get(win.id)
+      return entry?.type === MenuType.EDITOR && entry.menu ? describeMenu(entry.menu) : []
+    })
+    ipcMain.on('mt::menu::activate-item', (event, commandId: number) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win || !win.isFocused() || !Number.isInteger(commandId)) return
+      const entry = this.windowMenus.get(win.id)
+      if (entry?.type === MenuType.EDITOR && entry.menu) activateItem(entry.menu, commandId, win)
+    })
     ipcMain.on('mt::update-document-mode', (event, readOnly: boolean, hasDocument = true) => {
       const win = BrowserWindow.fromWebContents(event.sender)
       if (!win) return

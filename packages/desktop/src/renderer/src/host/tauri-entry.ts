@@ -12,6 +12,12 @@ interface TauriCore {
   }) => Promise<T>
 }
 
+interface WindowsBoot extends BootInfo {
+  browserSettings?: Record<string, string>
+  spelling: SpellingState
+  keybindings: Readonly<Record<string, string>>
+}
+
 // Only a case-only difference in a normalized path needs a synchronous OS check.
 // A case-sensitive NTFS directory can contain two distinct names for these.
 const sameFile = (a: string, b: string): boolean => {
@@ -40,7 +46,7 @@ const start = async(): Promise<void> => {
     }
     events.dispatch(message)
   })
-  const boot = await core.invoke<BootInfo & { browserSettings?: Record<string, string>; spelling: SpellingState }>('desktop_boot', { messages })
+  const boot = await core.invoke<WindowsBoot>('desktop_boot', { messages })
   try {
     if (boot.browserSettings && !localStorage.getItem('mdre-windows-migrated')) {
       for (const key of ['export-settings', 'document-statistics-metric']) {
@@ -54,8 +60,10 @@ const start = async(): Promise<void> => {
     console.warn('Unable to restore local editor settings. Will retry on next launch.')
   }
   const menu = new MenuState(events.dispatch)
+  menu.bindings = boot.keybindings
   events.subscribe('mt::keybindings-response', (_, bindings) => { menu.bindings = bindings }, false)
   const transport = createTransport(boot, events, async(command, payload) => {
+    if (command === 'desktop_invoke' && payload.channel === 'mt::menu::application-items') return menu.applicationItems()
     if (command === 'desktop_send' && menu.handle(String(payload.channel), payload.args as unknown[])) return
     if (command === 'desktop_send' && payload.channel === 'mt::ask-for-image-auto-path') {
       const [{ id }] = payload.args as [{ id: string }]
@@ -117,7 +125,7 @@ const start = async(): Promise<void> => {
     await new Promise<void>(resolve => window.addEventListener('load', () => resolve(), { once: true }))
   }
   const { installShortcuts } = await import('./shortcuts')
-  installShortcuts(events.dispatch)
+  installShortcuts(events.dispatch, menu.bindings)
   if (editor) {
     document.documentElement.setAttribute('data-webview2', '')
     menu.installEditorMenu(boot.spelling)

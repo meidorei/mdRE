@@ -240,6 +240,21 @@ impl Settings {
     pub fn prefs(&self) -> &Value {
         &self.prefs.value
     }
+
+    /// Only the old default changes. Do not materialize other defaults or
+    /// replace unknown preference fields while upgrading the profile.
+    pub(crate) fn migrate_outline_default(&mut self) -> Result<()> {
+        if self.prefs.value["tocPosition"] != "left" {
+            return Ok(());
+        }
+        let mut raw = self.prefs.raw.clone();
+        raw["tocPosition"] = json!("sidebar");
+        write_json(&self.prefs.path, &raw).map_err(|_| "storage-unavailable".to_string())?;
+        self.prefs.raw = raw;
+        self.prefs.value["tocPosition"] = json!("sidebar");
+        Ok(())
+    }
+
     pub fn data(&self) -> &Value {
         &self.data.value
     }
@@ -303,6 +318,7 @@ impl Settings {
     pub fn layout(&self) -> Value {
         let mut layout = DEFAULTS["layout"].clone();
         layout["outline"]["position"] = self.prefs()["tocPosition"].clone();
+        layout["sidebar"]["visible"] = json!(self.prefs()["tocPosition"] == "sidebar");
         layout["modes"]["sourceCode"] = self.prefs()["sourceCodeModeEnabled"].clone();
         layout
     }

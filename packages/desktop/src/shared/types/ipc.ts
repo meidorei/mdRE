@@ -119,6 +119,7 @@ export interface IpcInvokeChannels extends StateIpcInvokeChannels {
   'mt::spellchecker-switch-language': { args: [language: string]; ret: void }
   'mt::uploader::upload': { args: [req: unknown]; ret: unknown }
   'mt::menu::set-bar': { args: [items: MenuTemplate]; ret: void }
+  'mt::menu::application-items': { args: []; ret: MenuTemplate }
   'mt::win::is-always-on-top': { args: []; ret: boolean }
   'mt::win::is-fullscreen': { args: []; ret: boolean }
   'mt::win::is-maximized': { args: []; ret: boolean }
@@ -172,6 +173,7 @@ export interface IpcSendChannels {
   'mt::make-screenshot': []
   'mt::menu::popup': [template: MenuTemplate, position?: MenuPopupPosition]
   'mt::menu::popup-application': [position?: MenuPopupPosition]
+  'mt::menu::activate-item': [commandId: number]
   'mt::open-file': [filePath: string, options?: SidebarOpenOptions]
   'mt::open-file-by-window-id': [windowId: number, filePath: string, options?: unknown]
   'mt::open-directory-by-window-id': [windowId: number, dirPath: string]

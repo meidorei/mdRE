@@ -31,6 +31,16 @@ export const isDarkThemeId = (theme: unknown): theme is string => {
   )
 }
 
+export const applicationThemes = ['light', 'dark'] as const
+export type ApplicationTheme = (typeof applicationThemes)[number]
+
+// Resolve legacy IDs only for display. The saved theme and per-mode choices stay intact.
+export const resolveApplicationTheme = (theme: unknown): ApplicationTheme =>
+  isDarkThemeId(theme) ? 'dark' : 'light'
+
+export const themeModeKey = (theme: unknown): 'lightModeTheme' | 'darkModeTheme' =>
+  isDarkThemeId(theme) ? 'darkModeTheme' : 'lightModeTheme'
+
 export const resolveMermaidTheme = (
   theme: unknown,
   lightTheme: string,
@@ -87,3 +97,6 @@ export const getThemeBackgroundColor = (theme: string | undefined): string => {
   if (exact) return exact
   return isDarkThemeId(theme) ? DARK_FALLBACK_BACKGROUND : LIGHT_FALLBACK_BACKGROUND
 }
+
+export const getApplicationBackgroundColor = (theme: string | undefined): string =>
+  getThemeBackgroundColor(resolveApplicationTheme(theme))

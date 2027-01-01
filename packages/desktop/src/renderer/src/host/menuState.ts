@@ -1,7 +1,6 @@
 import type { SelectionState } from '../../../main/menu/actions/paragraph'
-import type { MenuPopupPosition } from '@shared/types/menu'
+import type { MenuPopupPosition, MenuTemplate } from '@shared/types/menu'
 import type { ContextMenuItem } from '@/contextMenu/popupMenu'
-import type { MenuTemplate } from '@shared/types/menu'
 import type { NativeMessage } from './transport'
 import type { EditorContext } from './applicationMenu'
 
@@ -36,8 +35,27 @@ export class MenuState {
   lineEnding = 'crlf'
 
   private invalidateBar?: () => void
+  private nextCommand = 0
+  private choices = new Map<number, () => void>()
 
   constructor(private readonly dispatch: (message: NativeMessage) => void) {}
+
+  async applicationItems(): Promise<MenuTemplate> {
+    const choices = new Map<number, () => void>()
+    this.choices = choices
+    const { items } = await import('./applicationMenu')
+    const describe = (entries: ContextMenuItem[], enabled = true): MenuTemplate => entries.map(entry => {
+      const commandId = ++this.nextCommand
+      const available = enabled && entry.enabled !== false
+      if (available && entry.click && !entry.submenu) choices.set(commandId, entry.click)
+      return {
+        commandId, id: entry.id, label: entry.label, accelerator: entry.accelerator,
+        type: entry.type as MenuTemplate[number]['type'], enabled: available, checked: entry.checked,
+        submenu: entry.submenu && describe(entry.submenu, available)
+      }
+    })
+    return describe(await items(this, this.dispatch))
+  }
 
   installMenuBar(): void {
     const ipc = window.electron.ipcRenderer
@@ -170,6 +188,14 @@ export class MenuState {
         this.readOnly = !!first
         this.document = value !== false
         break
+      case 'mt::menu::activate-item': {
+        const action = this.choices.get(first as number)
+        if (action) {
+          this.choices.clear()
+          action()
+        }
+        break
+      }
       case 'mt::menu::popup-application':
         void import('./applicationMenu').then(({ popup }) => popup(this, first as MenuPopupPosition, this.dispatch))
         break

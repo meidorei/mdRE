@@ -295,8 +295,7 @@ const {
     () =>
       openedFilesInSidebar.value &&
       showOpenedFiles.value &&
-      layoutStore.showSideBar &&
-      layoutStore.rightColumn === 'files'
+      layoutStore.filesVisible
   ),
   {
         preferredHeight: computed({
@@ -431,7 +430,7 @@ const revealPath = async (
     projectStore.SET_FOLDER_COLLAPSED(root.tree, false)
   }
   // Hidden views have no visible row to scroll into view.
-  if (!layoutStore.showSideBar || layoutStore.rightColumn !== 'files') return
+  if (!layoutStore.filesVisible) return
   if (node !== root.tree && !projectStore.REVEAL_PATH(pathname)) return
   if (select) projectStore.CHANGE_ACTIVE_ITEM(node)
 
@@ -571,7 +570,7 @@ watch(
 // The tree stays mounted while the side bar is hidden, so a switch made then
 // never scrolled; reveal again as soon as the file list is visible.
 watch(
-  () => layoutStore.showSideBar && layoutStore.rightColumn === 'files',
+  () => layoutStore.filesVisible,
   (visible) => {
     if (visible) revealPath(editorStore.currentFile?.pathname)
   },

@@ -26,10 +26,10 @@ fn crash_restore_keeps_unsaved_body_and_conflicting_disk_version_separate() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("周记.md");
     fs::write(&path, "原文\r\n").unwrap();
-    let prefs = Settings::load(dir.path(), false, false, false);
+    let mut prefs = Settings::load(dir.path(), false, false, false);
     let mut host = Session::start(
         dir.path(),
-        &prefs,
+        &mut prefs,
         std::slice::from_ref(&path),
         false,
         false,
@@ -42,7 +42,7 @@ fn crash_restore_keeps_unsaved_body_and_conflicting_disk_version_separate() {
     assert!(!fs::read_to_string(&file).unwrap().contains("未保存"));
     drop(host);
     fs::write(&path, "外部改写").unwrap();
-    let mut restored = Session::start(dir.path(), &prefs, &[], false, false);
+    let mut restored = Session::start(dir.path(), &mut prefs, &[], false, false);
     let doc = &restored.editor(&label).unwrap().docs[0];
     assert_eq!(doc.body.as_ref(), "未保存\n");
     assert!(doc.disk_conflict);
@@ -67,7 +67,7 @@ fn cli_read_only_applies_to_matching_workspace_tabs_in_all_window_groups() {
         fs::write(&other, "second\n").unwrap();
         let mut prefs = Settings::load(dir.path(), false, false, false);
         let initial = [folder.clone(), note.clone(), other.clone()];
-        let mut first = Session::start(dir.path(), &prefs, &initial, false, true);
+        let mut first = Session::start(dir.path(), &mut prefs, &initial, false, true);
         let label = first.active.clone().unwrap();
         first.persist(&label, false).unwrap();
         drop(first);
@@ -76,7 +76,7 @@ fn cli_read_only_applies_to_matching_workspace_tabs_in_all_window_groups() {
             .patch(&json!({"openFilesInNewWindow": separate}))
             .unwrap();
         let request = [folder, note.clone()];
-        let restored = Session::start(dir.path(), &prefs, &request, true, false);
+        let restored = Session::start(dir.path(), &mut prefs, &request, true, false);
         let expected = if separate { 2 } else { 1 };
         assert_eq!(restored.windows.len(), expected);
         let mut locked = 0;
@@ -99,10 +99,203 @@ fn cli_read_only_applies_to_matching_workspace_tabs_in_all_window_groups() {
 }
 
 #[test]
+fn outline_upgrade_covers_saved_layouts_without_changing_drafts_or_other_preferences() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let file = path.join("preferences.json");
+    let original = json!({"tocPosition": "left", "autoSave": false, "future": {"a": 3}});
+    fs::write(&file, original.to_string()).unwrap();
+    let mut prefs = Settings::load(path, false, false, false);
+    let mut session = Session::start(path, &mut prefs, &[], false, false);
+    let label = session.active.clone().unwrap();
+    let mut draft = checkpoint(session.editor(&label).unwrap(), 1, 1, "未保存的草稿");
+    draft["layout"]["sidebar"]["preferredWidthPx"] = json!(366);
+    draft["layout"]["sidebar"]["visible"] = json!(false);
+    draft["layout"]["sidebar"]["openedFiles"]["expanded"] = json!(false);
+    draft["layout"]["outline"]["preferredWidthPx"] = json!(245);
+    draft["layout"]["tabBar"]["visible"] = json!(true);
+    session.checkpoint(&label, draft).unwrap();
+    let folder = path.join("workspace");
+    fs::create_dir(&folder).unwrap();
+    let other = session.new_window(&prefs, std::slice::from_ref(&folder), None);
+    let mut second = checkpoint(session.editor(&other).unwrap(), 1, 1, "另一个窗口");
+    second["layout"]["outline"]["visible"] = json!(false);
+    second["layout"]["sidebar"]["visible"] = json!(false);
+    session.checkpoint(&other, second).unwrap();
+    drop(session);
+
+    let state = path.join("state/application-state.json");
+    let read_state = || serde_json::from_slice::<Value>(&fs::read(&state).unwrap()).unwrap();
+    let mut meta = read_state();
+    meta.as_object_mut().unwrap().remove("outlineLayoutVersion");
+    meta["session"]["lastWindow"] = meta["session"]["windows"][0].take();
+    meta["session"]["deferred"] = json!([meta["session"]["windows"][1].take()]);
+    meta["session"]["windows"] = json!([]);
+    fs::write(&state, meta.to_string()).unwrap();
+
+    let mut upgraded = Session::start(path, &mut prefs, &[], false, false);
+    assert!(upgraded.writable);
+    assert_eq!(prefs.prefs()["tocPosition"], "sidebar");
+    let mut expected = original;
+    expected["tocPosition"] = json!("sidebar");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(file).unwrap()).unwrap(),
+        expected
+    );
+    let first = upgraded.editor(&label).unwrap();
+    assert_eq!(first.docs[0].body.as_ref(), "未保存的草稿");
+    assert!(first.docs[0].snapshot.dirty());
+    assert_eq!(first.data.layout["sidebar"]["visible"], true);
+    assert_eq!(first.data.layout["sidebar"]["preferredWidthPx"], 366.0);
+    assert_eq!(
+        first.data.layout["sidebar"]["openedFiles"]["expanded"],
+        false
+    );
+    assert_eq!(first.data.layout["outline"]["preferredWidthPx"], 245.0);
+    assert_eq!(first.data.layout["tabBar"]["visible"], true);
+    assert_eq!(first.data.layout["outline"]["position"], "sidebar");
+    let second = upgraded.editor(&other).unwrap();
+    assert_eq!(second.docs[0].body.as_ref(), "另一个窗口");
+    assert_eq!(second.data.layout["outline"]["position"], "sidebar");
+    assert_eq!(second.data.layout["outline"]["visible"], false);
+    assert_eq!(second.data.layout["sidebar"]["visible"], false);
+    assert_eq!(
+        upgraded.recent[0]["layout"]["outline"]["position"],
+        "sidebar"
+    );
+    let empty = upgraded.new_window(&prefs, &[], None);
+    assert_eq!(
+        upgraded.editor(&empty).unwrap().data.layout["sidebar"]["preferredWidthPx"],
+        366.0
+    );
+    assert_eq!(
+        upgraded.editor(&empty).unwrap().data.layout["outline"]["position"],
+        "sidebar"
+    );
+    upgraded.persist(&label, false).unwrap();
+    assert_eq!(read_state()["outlineLayoutVersion"], 1);
+}
+
+#[test]
+fn old_right_placement_and_manually_chosen_left_survive_restart() {
+    for (position, legacy) in [("right", true), ("left", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let raw = json!({"tocPosition": position}).to_string();
+        fs::write(path.join("preferences.json"), &raw).unwrap();
+        let mut prefs = Settings::load(path, false, false, false);
+        let mut session = Session::start(path, &mut prefs, &[], false, false);
+        let label = session.active.clone().unwrap();
+        session.persist(&label, false).unwrap();
+        drop(session);
+        if legacy {
+            let state = path.join("state/application-state.json");
+            let mut meta: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+            meta.as_object_mut().unwrap().remove("outlineLayoutVersion");
+            fs::write(state, meta.to_string()).unwrap();
+        }
+        let restored = Session::start(path, &mut prefs, &[], false, false);
+        assert_eq!(
+            restored.editor(&label).unwrap().data.layout["outline"]["position"],
+            position
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("preferences.json")).unwrap(),
+            raw
+        );
+    }
+}
+
+#[test]
+fn outline_upgrade_retries_a_failed_preference_write_without_blocking_recovery() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let file = path.join("preferences.json");
+    fs::write(&file, r#"{"tocPosition":"left"}"#).unwrap();
+    let mut prefs = Settings::load(path, false, false, false);
+    let mut session = Session::start(path, &mut prefs, &[], false, false);
+    let label = session.active.clone().unwrap();
+    let draft = checkpoint(session.editor(&label).unwrap(), 1, 1, "保留草稿");
+    session.checkpoint(&label, draft).unwrap();
+    drop(session);
+
+    let state = path.join("state/application-state.json");
+    let read_state = || serde_json::from_slice::<Value>(&fs::read(&state).unwrap()).unwrap();
+    let mut meta = read_state();
+    meta.as_object_mut().unwrap().remove("outlineLayoutVersion");
+    fs::write(&state, meta.to_string()).unwrap();
+
+    let previous = file.with_extension("original");
+    fs::rename(&file, &previous).unwrap();
+    fs::create_dir(&file).unwrap();
+    let mut blocked = Session::start(path, &mut prefs, &[], false, false);
+    assert_eq!(prefs.prefs()["tocPosition"], "left");
+    assert_eq!(
+        blocked.editor(&label).unwrap().docs[0].body.as_ref(),
+        "保留草稿"
+    );
+    blocked.persist(&label, false).unwrap();
+    assert_eq!(read_state()["outlineLayoutVersion"], 0);
+    drop(blocked);
+
+    fs::remove_dir(&file).unwrap();
+    fs::rename(&previous, &file).unwrap();
+    let mut retry = Session::start(path, &mut prefs, &[], false, false);
+    let editor = retry.editor(&label).unwrap();
+    assert_eq!(editor.docs[0].body.as_ref(), "保留草稿");
+    assert_eq!(editor.data.layout["outline"]["position"], "sidebar");
+    assert_eq!(prefs.prefs()["tocPosition"], "sidebar");
+    retry.persist(&label, false).unwrap();
+    assert_eq!(read_state()["outlineLayoutVersion"], 1);
+}
+
+#[test]
+fn opening_a_file_reuses_the_sidebar_but_not_search_or_editor_modes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let mut prefs = Settings::load(path, false, false, false);
+    let mut session = Session::start(path, &mut prefs, &[], false, false);
+    let label = session.active.clone().unwrap();
+    let saved = &mut session.editor_mut(&label).unwrap().data.layout;
+    saved["sidebar"]["visible"] = json!(false);
+    saved["sidebar"]["filesExpanded"] = json!(false);
+    saved["sidebar"]["activeView"] = json!("search");
+    saved["outline"]["visible"] = json!(false);
+    saved["modes"]["sourceCode"] = json!(true);
+    session.persist(&label, false).unwrap();
+    drop(session);
+
+    let target = path.join("单独打开.md");
+    fs::write(&target, "opened directly").unwrap();
+    for restore in [true, false] {
+        prefs
+            .patch(&json!({"restoreLayoutState": restore}))
+            .unwrap();
+        let reopened = Session::start(
+            path,
+            &mut prefs,
+            std::slice::from_ref(&target),
+            false,
+            false,
+        );
+        let editor = reopened.editor(&label).unwrap();
+        let layout = &editor.data.layout;
+        assert_eq!(editor.docs[0].body.as_ref(), "opened directly");
+        assert_eq!(layout["sidebar"]["activeView"], "files");
+        assert_eq!(layout["modes"]["sourceCode"], false);
+        assert_eq!(layout["sidebar"]["visible"], !restore);
+        assert_eq!(layout["outline"]["visible"], !restore);
+        if restore {
+            assert_eq!(layout["sidebar"]["filesExpanded"], false);
+        }
+    }
+}
+
+#[test]
 fn invalid_window_geometry_does_not_discard_a_draft_or_its_layout() {
     let dir = tempfile::tempdir().unwrap();
-    let prefs = Settings::load(dir.path(), false, false, false);
-    let mut session = Session::start(dir.path(), &prefs, &[], false, false);
+    let mut prefs = Settings::load(dir.path(), false, false, false);
+    let mut session = Session::start(dir.path(), &mut prefs, &[], false, false);
     let label = session.active.clone().unwrap();
     let default_geometry = session.editor(&label).unwrap().data.geometry.clone();
     let mut edit = checkpoint(session.editor(&label).unwrap(), 1, 1, "unfinished");
@@ -113,7 +306,7 @@ fn invalid_window_geometry_does_not_discard_a_draft_or_its_layout() {
     let mut meta: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     meta["session"]["windows"][0]["geometry"] = json!("damaged");
     fs::write(file, meta.to_string()).unwrap();
-    let restored = Session::start(dir.path(), &prefs, &[], false, false);
+    let restored = Session::start(dir.path(), &mut prefs, &[], false, false);
     let editor = restored.editor(&label).unwrap();
     assert!(restored.writable);
     assert!(!editor.geometry_restored);
@@ -126,8 +319,8 @@ fn invalid_window_geometry_does_not_discard_a_draft_or_its_layout() {
 #[test]
 fn rejected_membership_and_revision_updates_have_no_partial_effects() {
     let dir = tempfile::tempdir().unwrap();
-    let prefs = Settings::load(dir.path(), false, false, false);
-    let mut session = Session::start(dir.path(), &prefs, &[], false, false);
+    let mut prefs = Settings::load(dir.path(), false, false, false);
+    let mut session = Session::start(dir.path(), &mut prefs, &[], false, false);
     let label = session.active.clone().unwrap();
     let first = checkpoint(session.editor(&label).unwrap(), 1, 1, "first");
     session.checkpoint(&label, first).unwrap();
@@ -154,8 +347,8 @@ fn rejected_membership_and_revision_updates_have_no_partial_effects() {
 #[test]
 fn late_save_does_not_mark_newer_text_clean() {
     let dir = tempfile::tempdir().unwrap();
-    let prefs = Settings::load(dir.path(), false, false, false);
-    let mut session = Session::start(dir.path(), &prefs, &[], false, false);
+    let mut prefs = Settings::load(dir.path(), false, false, false);
+    let mut session = Session::start(dir.path(), &mut prefs, &[], false, false);
     let label = session.active.clone().unwrap();
     let first = checkpoint(session.editor(&label).unwrap(), 1, 1, "captured");
     session.checkpoint(&label, first).unwrap();
@@ -171,7 +364,7 @@ fn late_save_does_not_mark_newer_text_clean() {
     assert_eq!(doc.body.as_ref(), "newer");
     session.persist(&label, false).unwrap();
     drop(session);
-    let restored = Session::start(dir.path(), &prefs, &[], false, false);
+    let restored = Session::start(dir.path(), &mut prefs, &[], false, false);
     let doc = &restored.editor(&label).unwrap().docs[0];
     assert_eq!(doc.body.as_ref(), "newer");
     assert!(!doc.disk_conflict);
@@ -184,8 +377,8 @@ fn late_save_does_not_mark_newer_text_clean() {
 #[test]
 fn deliberate_discard_cannot_resurrect_a_draft() {
     let dir = tempfile::tempdir().unwrap();
-    let prefs = Settings::load(dir.path(), false, false, false);
-    let mut session = Session::start(dir.path(), &prefs, &[], false, false);
+    let mut prefs = Settings::load(dir.path(), false, false, false);
+    let mut session = Session::start(dir.path(), &mut prefs, &[], false, false);
     let label = session.active.clone().unwrap();
     let req = checkpoint(session.editor(&label).unwrap(), 1, 1, "draft");
     session.checkpoint(&label, req).unwrap();
@@ -193,7 +386,7 @@ fn deliberate_discard_cannot_resurrect_a_draft() {
     assert!(session.end_documents(&label, &ids, false, || true).is_err());
     session.end_documents(&label, &ids, true, || true).unwrap();
     drop(session);
-    let restored = Session::start(dir.path(), &prefs, &[], false, false);
+    let restored = Session::start(dir.path(), &mut prefs, &[], false, false);
     assert!(restored.editor(&label).unwrap().docs[0].body.is_empty());
 }
 
@@ -202,10 +395,10 @@ fn malformed_or_future_state_is_read_only() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("state")).unwrap();
     let file = dir.path().join("state/application-state.json");
-    let prefs = Settings::load(dir.path(), false, false, false);
+    let mut prefs = Settings::load(dir.path(), false, false, false);
     for value in ["{", r#"{"schemaVersion":42}"#] {
         fs::write(&file, value).unwrap();
-        let mut session = Session::start(dir.path(), &prefs, &[], false, false);
+        let mut session = Session::start(dir.path(), &mut prefs, &[], false, false);
         let label = session.active.clone().unwrap();
         assert!(!session.writable);
         let req = checkpoint(session.editor(&label).unwrap(), 1, 1, "draft");
@@ -227,8 +420,8 @@ fn two_migrated_drafts_survive_an_explicit_open_before_restore_all() {
         r#"{"startUpAction":"restoreAll"}"#,
     )
     .unwrap();
-    let prefs = Settings::load(&old, false, false, false);
-    let mut original = Session::start(&old, &prefs, &[], false, false);
+    let mut prefs = Settings::load(&old, false, false, false);
+    let mut original = Session::start(&old, &mut prefs, &[], false, false);
     let first = original.active.clone().unwrap();
     let second = original.new_window(&prefs, &[], None);
     for (label, draft) in [(&first, "草稿一"), (&second, "草稿二")] {
@@ -240,11 +433,12 @@ fn two_migrated_drafts_survive_an_explicit_open_before_restore_all() {
     let profile = mdre::profile::Profile::resolve(Some(&old)).unwrap();
     profile.prepare().unwrap();
     let new = &profile.directory;
-    let prefs = Settings::load(new, false, false, false);
+    let mut prefs = Settings::load(new, false, false, false);
     let path = dir.path().join("opened.md");
     fs::write(&path, "Explicit").unwrap();
     for _ in 0..2 {
-        let mut explicit = Session::start(new, &prefs, std::slice::from_ref(&path), false, false);
+        let mut explicit =
+            Session::start(new, &mut prefs, std::slice::from_ref(&path), false, false);
         assert!(explicit.writable);
         assert_eq!(explicit.windows.len(), 1);
         let active = explicit.active.clone().unwrap();
@@ -260,7 +454,7 @@ fn two_migrated_drafts_survive_an_explicit_open_before_restore_all() {
             .unwrap();
     }
     for _ in 0..2 {
-        let mut restored = Session::start(new, &prefs, &[], false, false);
+        let mut restored = Session::start(new, &mut prefs, &[], false, false);
         assert!(restored.writable);
         let mut drafts = restored
             .windows
@@ -286,8 +480,8 @@ fn closing_rolls_back_on_a_queued_edit_even_if_the_edit_never_commits() {
     for quit in [false, true] {
         for cancel_at in 1..=4 {
             let dir = tempfile::tempdir().unwrap();
-            let prefs = Settings::load(dir.path(), false, false, false);
-            let mut session = Session::start(dir.path(), &prefs, &[], false, false);
+            let mut prefs = Settings::load(dir.path(), false, false, false);
+            let mut session = Session::start(dir.path(), &mut prefs, &[], false, false);
             let label = session.active.clone().unwrap();
             let draft = checkpoint(session.editor(&label).unwrap(), 1, 1, "draft before close");
             session.checkpoint(&label, draft).unwrap();
@@ -306,7 +500,7 @@ fn closing_rolls_back_on_a_queued_edit_even_if_the_edit_never_commits() {
             assert_eq!(result.unwrap_err(), "canceled");
             assert_eq!(checks.get(), cancel_at);
             // Simulate a crash before the waiting edit gets the session lock.
-            let restart = Session::start(dir.path(), &prefs, &[], false, false);
+            let restart = Session::start(dir.path(), &mut prefs, &[], false, false);
             for state in [&session, &restart] {
                 let doc = &state.editor(&label).unwrap().docs[0];
                 assert_eq!(doc.snapshot.id, id);
@@ -316,7 +510,7 @@ fn closing_rolls_back_on_a_queued_edit_even_if_the_edit_never_commits() {
             assert_eq!(restart.revision, session.revision);
             let next = checkpoint(session.editor(&label).unwrap(), 2, 2, "later draft");
             session.checkpoint(&label, next).unwrap();
-            let next = Session::start(dir.path(), &prefs, &[], false, false);
+            let next = Session::start(dir.path(), &mut prefs, &[], false, false);
             assert_eq!(
                 next.editor(&label).unwrap().docs[0].body.as_ref(),
                 "later draft"
@@ -328,8 +522,8 @@ fn closing_rolls_back_on_a_queued_edit_even_if_the_edit_never_commits() {
 #[test]
 fn quit_rolls_back_every_discard_on_metadata_failure_then_allows_retry() {
     let dir = tempfile::tempdir().unwrap();
-    let prefs = Settings::load(dir.path(), false, false, false);
-    let mut session = Session::start(dir.path(), &prefs, &[], false, false);
+    let mut prefs = Settings::load(dir.path(), false, false, false);
+    let mut session = Session::start(dir.path(), &mut prefs, &[], false, false);
     let first = session.active.clone().unwrap();
     let second = session.new_window(&prefs, &[], None);
     let labels = [
@@ -364,7 +558,7 @@ fn quit_rolls_back_every_discard_on_metadata_failure_then_allows_retry() {
     fs::remove_dir(&file).unwrap();
     fs::rename(&previous, &file).unwrap();
     // A restart immediately after the failed quit must also recover both bodies.
-    let restored = Session::start(dir.path(), &prefs, &[], false, false);
+    let restored = Session::start(dir.path(), &mut prefs, &[], false, false);
     assert!(restored.writable);
     assert_eq!(restored.windows.len(), 2);
     for (_, draft) in labels {
@@ -386,7 +580,7 @@ fn quit_rolls_back_every_discard_on_metadata_failure_then_allows_retry() {
             .iter()
             .all(|window| window["documents"] == json!([]))
     );
-    let restarted = Session::start(dir.path(), &prefs, &[], false, false);
+    let restarted = Session::start(dir.path(), &mut prefs, &[], false, false);
     assert!(
         restarted
             .windows
@@ -398,8 +592,8 @@ fn quit_rolls_back_every_discard_on_metadata_failure_then_allows_retry() {
 #[test]
 fn quit_requires_current_permissions_for_every_dirty_version() {
     let dir = tempfile::tempdir().unwrap();
-    let prefs = Settings::load(dir.path(), false, false, false);
-    let mut session = Session::start(dir.path(), &prefs, &[], false, false);
+    let mut prefs = Settings::load(dir.path(), false, false, false);
+    let mut session = Session::start(dir.path(), &mut prefs, &[], false, false);
     let label = session.active.clone().unwrap();
     let first = checkpoint(session.editor(&label).unwrap(), 1, 1, "first");
     session.checkpoint(&label, first).unwrap();
@@ -437,10 +631,10 @@ fn myre_counts_follow_live_text_on_open_and_reinitialization() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("counts.md");
     fs::write(&path, "a文b 📝\n\nc").unwrap();
-    let prefs = Settings::load(dir.path(), false, false, false);
+    let mut prefs = Settings::load(dir.path(), false, false, false);
     let mut session = Session::start(
         dir.path(),
-        &prefs,
+        &mut prefs,
         std::slice::from_ref(&path),
         false,
         false,
@@ -471,10 +665,10 @@ fn remount_resets_renderer_sequence_without_reverting_native_content() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("remount.md");
     fs::write(&path, "saved").unwrap();
-    let prefs = Settings::load(dir.path(), false, false, false);
+    let mut prefs = Settings::load(dir.path(), false, false, false);
     let mut session = Session::start(
         dir.path(),
-        &prefs,
+        &mut prefs,
         std::slice::from_ref(&path),
         false,
         false,

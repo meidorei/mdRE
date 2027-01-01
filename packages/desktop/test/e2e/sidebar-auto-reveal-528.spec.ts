@@ -3,7 +3,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { launchElectron, openProjectFolder, clickMenuById, choosePopupItem } from './helpers'
+import { launchElectron, openProjectFolder, clickMenuById, choosePopupItem, sizeEditor } from './helpers'
 
 // #528 — the fixture overflows the list on purpose: the folder of many files
 // sorts above the folder holding the deep file, pushing that row below the fold.
@@ -136,15 +136,19 @@ test.describe('#528 reveal active file in the side bar', () => {
   })
 
   test('leaves the scroll position alone when the row is already visible', async() => {
+    // Leave room for rows 10 and 11 as well as the outline and the opened files.
+    await sizeEditor(app, page, 1200, 1100)
     await setFolderExpanded(page, fixture.bulk, true)
     await scrollTreeTo(page, 0)
 
-    // Both rows are visible at scrollTop 0, so neither switch may move the list.
+    await expect.poll(() => isRowVisible(page, fixture.bulkFile(10))).toBe(true)
+    await expect.poll(() => isRowVisible(page, fixture.bulkFile(11))).toBe(true)
     await openFileFromTree(page, fixture.bulkFile(10))
     await expect(treeRow(page, fixture.bulkFile(10))).toHaveClass(/current/)
     await page.waitForTimeout(150)
     expect(await treeScrollTop(page)).toBe(0)
 
+    expect(await isRowVisible(page, fixture.bulkFile(11))).toBe(true)
     await openFileFromTree(page, fixture.bulkFile(11))
     await expect(treeRow(page, fixture.bulkFile(11))).toHaveClass(/current/)
     await page.waitForTimeout(150)

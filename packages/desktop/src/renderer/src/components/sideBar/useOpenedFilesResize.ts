@@ -26,6 +26,12 @@ export const useOpenedFilesResize = (
     const view = treeView.value
     const list = openedFilesList.value
     if (!visible.value || !view || !list || list.offsetParent === null) return
+    // A short list sizes the shared panel itself. Feeding its height back
+    // into the limit would shrink the list on each ResizeObserver delivery.
+    if (rowCount.value <= MIN_VISIBLE_ROWS) {
+      availableHeight.value = DEFAULT_HEIGHT
+      return
+    }
     const listTop = list.getBoundingClientRect().top - view.getBoundingClientRect().top
     availableHeight.value = Math.max(
       0,

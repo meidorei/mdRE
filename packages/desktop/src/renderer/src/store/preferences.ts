@@ -1,5 +1,6 @@
 import type { UserPreferences } from '@shared/types/preferences'
 import { DEFAULT_LANGUAGE } from 'common/appIdentity'
+import { resolveApplicationTheme } from 'common/theme'
 import { useEditorStore } from './editor'
 import { defineStore } from 'pinia'
 import bus from '../bus'
@@ -28,7 +29,7 @@ export interface PreferencesState {
   zoom: number
   hideScrollbar: boolean
   wordWrapInToc: boolean
-  tocPosition: 'left' | 'right'
+  tocPosition: UserPreferences['tocPosition']
   fileSortBy: FileSortBy | string
   fileSortOrder: FileSortOrder | string
   defaultOpenMode: 'edit' | 'read'
@@ -153,7 +154,7 @@ export const usePreferencesStore = defineStore('preferences', {
     zoom: 1.0,
     hideScrollbar: false,
     wordWrapInToc: false,
-    tocPosition: 'left',
+    tocPosition: 'sidebar',
     fileSortBy: 'created',
     fileSortOrder: 'asc',
     defaultOpenMode: 'edit',
@@ -261,14 +262,12 @@ export const usePreferencesStore = defineStore('preferences', {
   actions: {
     SET_USER_PREFERENCE(preference: Partial<PreferencesState> | Record<string, unknown>): void {
       const oldLanguage = this.language
+      const target = this as unknown as Record<string, unknown>
 
       Object.keys(preference).forEach((key) => {
         const incoming = (preference as Record<string, unknown>)[key]
-        if (
-          typeof incoming !== 'undefined' &&
-          typeof (this as unknown as Record<string, unknown>)[key] !== 'undefined'
-        ) {
-          ;(this as unknown as Record<string, unknown>)[key] = incoming
+        if (typeof incoming !== 'undefined' && typeof target[key] !== 'undefined') {
+          target[key] = key === 'theme' ? resolveApplicationTheme(incoming) : incoming
         }
       })
 

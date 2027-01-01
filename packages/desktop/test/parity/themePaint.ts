@@ -7,7 +7,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Locator } from 'playwright'
-import { getThemeBackgroundColor, isDarkThemeId, themeBackgroundColors } from '../../src/common/theme'
+import {
+  getApplicationBackgroundColor, isDarkThemeId, resolveApplicationTheme, themeBackgroundColors
+} from '../../src/common/theme'
 import { settle } from './editor'
 import { launchPaintWindow, markWindowsProfile } from './webview'
 
@@ -76,9 +78,11 @@ const capture = async(dir: string, exe: string, mode: string, kind: Fixture, dev
     await page.mouse.move(2, 2)
     await delay(600)
     for (const theme of themes) {
-      const hex = getThemeBackgroundColor(theme)
+      // Compare each legacy preference with its intended light/dark baseline on the old build.
+      const target = mode === 'previous' ? resolveApplicationTheme(theme) : theme
+      const hex = getApplicationBackgroundColor(theme)
       const rgb = [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16))
-      await page.evaluate(theme => window.electron.ipcRenderer.send('mt::set-user-preference', { theme }), theme)
+      await page.evaluate(theme => window.electron.ipcRenderer.send('mt::set-user-preference', { theme }), target)
       await page.waitForFunction(expected => {
         const parent = document.querySelector('.editor-with-tabs')
         // An inactive title has different text colour and no save-dot gutter.
@@ -104,6 +108,7 @@ const capture = async(dir: string, exe: string, mode: string, kind: Fixture, dev
           'Missing cross-paragraph selection: ' + theme)
       }
       assert.equal(state.dark, isDarkThemeId(theme), theme)
+      assert.equal(await page.locator('#ag-theme').getAttribute('data-theme'), resolveApplicationTheme(theme))
       assert.deepEqual(state.viewport, [width, height, ratio])
       assert(state.boxes.length > 40)
       const { data } = await screen.send('Page.captureScreenshot', { format: 'png' })

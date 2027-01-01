@@ -2,7 +2,7 @@
   "updates": {
     "check": "Check for updates",
     "whatsNew": "What’s new",
-    "highlights": "Type / in a paragraph to find insert commands. Hover over a link to see which heading, document or website it points to.\n\nReplace All is faster in long documents. Undo and redo are quicker after a large paste. We also reduced delays when pasting into a list for the first time and undoing a paragraph move.\n\nIn source mode, resizing the window during an outline jump keeps the target line in view.",
+    "highlights": "The left table of contents now shares the file sidebar. You can collapse each section separately. A table of contents on the right stays there. Change its position in Preferences → General.\n\nOpen a new tab or export a document from the top-left menu. Preferences and source mode are at the bottom left, with document statistics at the bottom right.\n\nPreview light and dark themes in Preferences or follow your system’s appearance.",
     "automatic": "Automatically check for and download updates",
     "notify": "Check GitHub for updates automatically",
     "checking": "Checking GitHub releases…",
@@ -485,6 +485,7 @@
         "title": "Sidebar and table of contents",
         "wrapTextInToc": "Wrap text in table of contents",
         "tocPosition": "Default table of contents position",
+        "tocSidebar": "File sidebar",
         "tocLeft": "Left",
         "tocRight": "Right",
         "showOpenedFiles": "Show opened files",

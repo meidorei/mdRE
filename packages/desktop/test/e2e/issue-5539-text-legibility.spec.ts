@@ -41,19 +41,19 @@ test.describe('Issue #5539 editor text legibility', () => {
     if (app) await app.close()
   })
 
-  // Each theme's opaque code foreground, as its Prism theme declares it.
-  const cases: Array<[string, string]> = [
-    ['light', 'rgb(77, 77, 77)'],
-    ['ayu-light', 'rgb(87, 95, 102)'],
-    ['dark', 'rgb(248, 248, 242)'],
-    // graphite's --editorColor is translucent, so the code foreground cannot
-    // simply follow it.
-    ['graphite', 'rgb(80, 85, 88)']
-  ]
-
-  for (const [theme, expected] of cases) {
+  // Legacy light themes must use the same opaque Prism foreground as Light.
+  for (const theme of ['light', 'ayu-light', 'dark', 'graphite']) {
     test(`${theme} renders code block text opaque at full strength`, async() => {
-      await clickMenuById(app, theme)
+      if (theme === 'light' || theme === 'dark') {
+        await clickMenuById(app, theme)
+      } else {
+        await page.evaluate(theme => window.electron.ipcRenderer.send('mt::set-user-preference', { theme }), theme)
+        await page.waitForFunction(async theme =>
+          (await window.electron.ipcRenderer.invoke('mt::preferences::get')).theme === theme, theme)
+      }
+      const active = theme === 'dark' ? 'dark' : 'light'
+      const expected = active === 'dark' ? 'rgb(248, 248, 242)' : 'rgb(77, 77, 77)'
+      await expect(page.locator('#ag-theme')).toHaveAttribute('data-theme', active)
       await expect.poll(async() => (await readColors()).code, { timeout: 10000 }).toBe(expected)
 
       const colors = await readColors()

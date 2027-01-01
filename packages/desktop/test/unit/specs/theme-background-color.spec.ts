@@ -1,5 +1,20 @@
 import { describe, it, expect } from 'vitest'
-import { getThemeBackgroundColor, railscastsThemes, oneDarkThemes } from 'common/theme'
+import {
+  applicationThemes, resolveApplicationTheme, getApplicationBackgroundColor,
+  getThemeBackgroundColor, railscastsThemes, oneDarkThemes, themeBackgroundColors
+} from 'common/theme'
+
+describe('application theme choices', () => {
+  it('only offers light and dark and maps saved themes to the corresponding launch colour', () => {
+    expect(applicationThemes).toEqual(['light', 'dark'])
+    const dark = new Set([...railscastsThemes, ...oneDarkThemes])
+    for (const id of ['light', ...themeBackgroundColors.keys(), 'unknown']) {
+      expect(resolveApplicationTheme(id)).toBe(dark.has(id) ? 'dark' : 'light')
+      expect(getApplicationBackgroundColor(id)).toBe(dark.has(id) ? '#282828' : '#ffffff')
+    }
+    expect(resolveApplicationTheme(undefined)).toBe('light')
+  })
+})
 
 // #3957: a dark theme used to flash white on launch because the main process
 // only mapped a handful of themes to a background colour and every other theme

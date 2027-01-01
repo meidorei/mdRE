@@ -57,9 +57,9 @@
                     :title="item.title"
                   >{{ item.description
                   }}{{ !canRun(item.id) ? ` · ${t('readingMode.unavailable')}` : '' }}<span
-                    v-if="item.detail"
+                    v-if="commandDetail(item)"
                     class="detail"
-                  >{{ item.detail }}</span></span>
+                  >{{ commandDetail(item) }}</span></span>
                   <span class="right">
                     <button
                       v-if="item.removable"
@@ -98,6 +98,9 @@
 
 <script setup lang="ts">
 import { isReadingCommandAllowed } from 'common/commands/readingMode'
+import { themeModeKey } from 'common/theme'
+import { PANDOC_EXPORT_FORMATS } from '@shared/pandocFormats'
+import { usePreferencesStore } from '@/store/preferences'
 import { useProjectStore } from '@/store/project'
 import { useEditorStore } from '@/store/editor'
 import { ref, shallowRef, onMounted, onBeforeUnmount, nextTick, onBeforeUpdate, computed, watch } from 'vue'
@@ -159,6 +162,13 @@ let composingKeydown = false
 
 const commandCenterStore = useCommandCenterStore()
 const editorStore = useEditorStore()
+const preferences = usePreferencesStore()
+const commandDetail = (item: CommandItem): string | undefined => {
+  if (preferences.followSystemTheme && currentCommand.value?.id === 'window.change-theme') {
+    return t(`preferences.theme.${themeModeKey(item.value)}`)
+  }
+  return item.detail
+}
 const canRun = (id: string) => !editorStore.currentFile?.readOnly || isReadingCommandAllowed(id)
 
 const noResultsText = computed(() =>
@@ -350,10 +360,18 @@ const updateCommands = () => {
     return
   }
 
+  const entries = cmd.subcommands ?? []
+  const choices = cmd.id === 'file.export-file' && preferences.showPandocConvert
+    ? [...entries, ...PANDOC_EXPORT_FORMATS.map(({ id, label }) => ({
+      id: 'file.export-file-' + id,
+      description: label,
+      execute: () => editorStore.EXPORT_PANDOC(id)
+    }))]
+    : entries
   if (!queryString) {
-    availableCommands.value = cmd.subcommands ?? []
+    availableCommands.value = choices
   } else {
-    availableCommands.value = (cmd.subcommands ?? []).filter((c) =>
+    availableCommands.value = choices.filter((c) =>
       (c.description ?? '').toLowerCase().includes(queryString.toLowerCase())
     )
   }
@@ -372,7 +390,7 @@ const executeCommand = (commandId: string, event?: MouseEvent) => {
   if (!cmd) return
   const { executeSubcommand } = cmd
   if (executeSubcommand) {
-    if (cmd.id === 'window.change-theme' && event && typeof command.value === 'string') {
+    if (cmd.id === 'window.change-theme' && !preferences.followSystemTheme && event && typeof command.value === 'string') {
       rememberThemeClick(command.value, event)
     }
     showCommandPalette.value = false
@@ -446,6 +464,7 @@ onBeforeUnmount(() => {
   border: 0;
   padding-inline: 14px;
   background: var(--ui-rest);
+  transition: box-shadow var(--ui-feedback), color var(--ui-feedback);
 }
 .input-wrapper::before {
   content: '';
@@ -456,7 +475,8 @@ onBeforeUnmount(() => {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.2' cy='10.2' r='7.3'/%3E%3Cpath d='m16 16 5 5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .input-wrapper:focus-within {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--editorColor) 24%, transparent);
+  color: var(--ui-focus);
+  box-shadow: inset 0 0 0 1px var(--ui-focus), 0 0 0 2px var(--ui-selected);
 }
 input.search {
   background: transparent;
@@ -514,7 +534,7 @@ ul.commands {
   color: var(--editorColor);
 }
 .command-item:not(.active):hover {
-  background: color-mix(in srgb, var(--editorColor) 5%, transparent);
+  background: var(--ui-rest);
 }
 /* Enter follows the keyboard selection, even while the pointer is on another row. */
 .command-item.active {
@@ -587,6 +607,7 @@ ul.commands li span.shortcut > kbd {
   border: none;
   border-radius: 5px;
   background: var(--ui-rest);
+  box-shadow: var(--ui-key-shadow);
   color: var(--editorColor);
   font-size: 12px;
   line-height: 19px;
@@ -595,9 +616,9 @@ ul.commands li span.shortcut > kbd {
 
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity 0.2s;
+  transition: opacity var(--ui-feedback);
 }
-.fade-enter, .fade-leave-to /* .fade-leave-active below version 2.1.8 */ {
+.fade-enter-from, .fade-leave-to {
   opacity: 0;
 }
 </style>

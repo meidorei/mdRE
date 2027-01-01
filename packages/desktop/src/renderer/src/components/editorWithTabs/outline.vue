@@ -5,7 +5,8 @@
     :data-outline-theme="preferencesStore.customCss ? undefined : preferencesStore.theme"
     :class="{
       'is-expanded': docked,
-      'is-floating': !docked,
+      'is-floating': !outlineInSidebar && !docked,
+      'is-sidebar': outlineInSidebar,
       'is-visible': visible,
       'is-right': onRight,
       'is-resizing': resizing
@@ -20,10 +21,11 @@
       :content="toggleLabel"
       :placement="onRight ? 'left' : 'right'"
     >
-      <span class="outline-toggle-anchor">
+      <span :class="outlineInSidebar ? 'sidebar-toggle-anchor' : 'outline-toggle-anchor'">
         <button
           ref="toggleRef"
           class="plain-button outline-toggle"
+          :class="{ 'sidebar-disclosure': outlineInSidebar }"
           type="button"
           :aria-label="toggleLabel"
           :aria-expanded="visible"
@@ -32,7 +34,17 @@
           @mouseleave="leave"
           @click="toggle"
         >
+          <template v-if="outlineInSidebar">
+            <svg
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+            >
+              <path d="m6 3.5 4.5 4.5L6 12.5" />
+            </svg>
+            {{ t('sideBar.toc.title') }}
+          </template>
           <svg
+            v-else
             viewBox="0 0 20 20"
             fill="none"
             stroke="currentColor"
@@ -63,7 +75,7 @@
       @mouseleave="leave"
     >
       <span
-        v-if="docked"
+        v-if="docked && !outlineInSidebar"
         class="outline-title"
         :title="t('sideBar.toc.title')"
       >{{
@@ -106,7 +118,7 @@
       />
     </div>
     <div
-      v-if="docked"
+      v-if="docked && !outlineInSidebar"
       class="outline-resizer"
       role="separator"
       tabindex="0"
@@ -140,7 +152,7 @@ import bus from '@/bus'
 const { t } = useI18n()
 const layoutStore = useLayoutStore()
 const preferencesStore = usePreferencesStore()
-const { showToc } = storeToRefs(layoutStore)
+const { showToc, outlineInSidebar, tocVisible } = storeToRefs(layoutStore)
 const editorStore = useEditorStore()
 const hasHeadings = computed(() => editorStore.listToc.length > 0)
 const outlineRef = ref<HTMLElement | null>(null)
@@ -152,7 +164,7 @@ const bulkLabel = computed(() =>
 const hovering = ref(false)
 const docked = showToc
 const onRight = computed(() => layoutStore.outlinePosition === 'right')
-const visible = computed(() => docked.value || hovering.value)
+const visible = computed(() => tocVisible.value || (!outlineInSidebar.value && hovering.value))
 const toggleLabel = computed(() => t(docked.value ? 'sideBar.toc.collapse' : 'sideBar.toc.expand'))
 const MIN_WIDTH = 180
 const MAX_WIDTH = 600
@@ -176,10 +188,12 @@ watch(showToc, () => {
 })
 
 const enter = (): void => {
+  if (outlineInSidebar.value) return
   clearTimeout(closeTimer)
   hovering.value = true
 }
 const leave = (): void => {
+  if (outlineInSidebar.value) return
   clearTimeout(closeTimer)
   closeTimer = setTimeout(() => {
     hovering.value = false
@@ -199,7 +213,7 @@ const toggle = (): void => {
 
 const setAllExpanded = (expanded: unknown): void => {
   if (typeof expanded !== 'boolean' || !tocRef.value?.canToggleAll) return
-  if (!showToc.value) layoutStore.TOGGLE_LAYOUT_ENTRY('showToc')
+  if (!tocVisible.value) layoutStore.TOGGLE_LAYOUT_ENTRY('showToc')
   enter()
   tocRef.value.setAllExpanded(expanded)
 }
@@ -237,6 +251,7 @@ const resizeWithKeyboard = (event: KeyboardEvent): void => {
 watch(onRight, finishResize)
 onMounted(() => {
   bus.on('outline:set-all-expanded', setAllExpanded)
+  if (outlineInSidebar.value) return
   const container = outlineRef.value?.parentElement
   if (!container) return
   // A docked outline contributes to the editor's first layout. Clamp its
@@ -321,7 +336,7 @@ onBeforeUnmount(() => {
 .is-right .outline-toggle-anchor {
   margin-left: auto;
 }
-.outline-toggle {
+.outline-toggle-anchor .outline-toggle {
   pointer-events: auto;
   position: relative;
   z-index: 1;
@@ -338,7 +353,7 @@ onBeforeUnmount(() => {
   background: var(--ui-rest);
   color: var(--ui-ink);
 }
-.outline-toggle svg {
+.outline-toggle-anchor .outline-toggle svg {
   width: 18px;
   height: 18px;
 }
@@ -466,6 +481,65 @@ onBeforeUnmount(() => {
   border-radius: 13px;
   background: var(--floatBgColor);
   box-shadow: var(--ui-shadow);
+}
+.document-outline.is-sidebar {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  padding-top: 7px;
+  margin-top: 3px;
+  pointer-events: auto;
+}
+.is-sidebar::before {
+  content: '';
+  position: absolute;
+  inset: 0 15px auto;
+  height: 1px;
+  background: var(--ui-edge);
+}
+.is-sidebar.is-expanded {
+  flex: 1;
+  min-height: 106px;
+}
+.sidebar-toggle-anchor {
+  margin: 0 45px 0 9px;
+  flex: none;
+}
+.is-sidebar .outline-toggle {
+  width: 100%;
+}
+.is-sidebar .outline-body {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  padding: 2px 8px 4px;
+  background: transparent;
+  transform: none;
+  transition: none;
+}
+.is-sidebar:not(.is-expanded) .outline-body {
+  display: none;
+}
+.is-sidebar .outline-bulk-anchor {
+  top: 7px;
+  right: 9px;
+}
+.is-sidebar :deep(.el-tree-node__content) {
+  font-size: 13px;
+  min-height: 29px;
+}
+.is-sidebar :deep(.el-tree-node) {
+  margin-top: 1px;
+}
+@media (hover: none) {
+  .is-sidebar .outline-bulk-anchor { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .outline-body {

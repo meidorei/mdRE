@@ -16,7 +16,7 @@ const resize = async(width: number): Promise<void> => {
 
 test.beforeAll(async() => {
   const launched = await launchWithMarkdown(markdown, { windowLayout: { showSideBar: true, showTabBar: true },
-    preferences: { language: 'en',}
+    preferences: { language: 'en', tocPosition: 'left' }
   })
   app = launched.app
   page = launched.page
@@ -25,7 +25,7 @@ test.beforeAll(async() => {
 })
 test.afterAll(async() => { await app?.close() })
 
-test('defaults to an independent fixed-width outline beside the file tree', async() => {
+test('the left placement keeps a fixed-width outline beside the file tree', async() => {
   await expect(page.locator('.document-outline')).toHaveClass(/is-expanded/)
   await expect(page.locator('.side-bar-toc .title')).toHaveCount(0)
   if (!(await page.locator('.side-bar').isVisible())) await clickMenuById(app, 'sideBarMenuItem')

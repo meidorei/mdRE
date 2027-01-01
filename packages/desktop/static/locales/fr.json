@@ -2,7 +2,7 @@
   "updates": {
     "check": "Rechercher des mises à jour",
     "whatsNew": "Nouveautés",
-    "highlights": "Tapez / dans un paragraphe pour rechercher une commande d’insertion. Survolez un lien pour voir le titre, le document ou le site web de destination.\n\nLe remplacement global est plus rapide dans les longs documents, tout comme l’annulation et le rétablissement après le collage de nombreux paragraphes. Le premier collage dans une liste et l’annulation du déplacement d’un paragraphe sont plus fluides.\n\nEn mode source, la ligne choisie dans le plan reste visible même si vous redimensionnez la fenêtre pendant le défilement.",
+    "highlights": "La table des matières de gauche rejoint la barre latérale des fichiers. Chaque section se replie séparément. Si la table était à droite, elle y reste. Modifiez sa position dans Préférences → Général.\n\nLe menu en haut à gauche permet d’ouvrir un onglet ou d’exporter le document. Les préférences et le mode source se trouvent en bas à gauche, les statistiques en bas à droite.\n\nDans les préférences, prévisualisez les thèmes clair et sombre ou suivez l’apparence du système.",
     "automatic": "Rechercher et télécharger les mises à jour automatiquement",
     "notify": "Vérifier automatiquement les versions sur GitHub",
     "checking": "Vérification sur GitHub…",
@@ -485,6 +485,7 @@
         "title": "Barre latérale et table des matières",
         "wrapTextInToc": "Retour à la ligne dans la table des matières",
         "tocPosition": "Position de la table des matières",
+        "tocSidebar": "Barre latérale des fichiers",
         "tocLeft": "À gauche",
         "tocRight": "À droite",
         "showOpenedFiles": "Afficher les fichiers ouverts",

@@ -43,5 +43,5 @@ export default function(): MenuItemConstructorOptions {
     )
   }
 
-  return { label: t('menu.help.help'), role: 'help', submenu }
+  return { id: 'helpMenu', label: t('menu.help.help'), role: 'help', submenu }
 }

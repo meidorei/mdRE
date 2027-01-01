@@ -91,7 +91,7 @@ impl Host {
         }
         let session = Session::start(
             &directory,
-            &settings,
+            &mut settings,
             &cli.paths,
             cli.read_only,
             cli.new_window,
@@ -222,7 +222,10 @@ impl Host {
             }
         }
         lock(&self.events).insert(label.to_owned(), Some(messages));
-        Ok(self.boot_info())
+        // The restored editor can receive input before the first async menu refresh.
+        let mut boot = self.boot_info();
+        boot["keybindings"] = self.settings().bindings.clone();
+        Ok(boot)
     }
 
     pub fn event(&self, label: &str, channel: &str, args: impl serde::Serialize) -> bool {

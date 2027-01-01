@@ -2,7 +2,7 @@ import path from 'path'
 import { app, type BrowserWindow } from 'electron'
 import { TypedEmitter } from '@shared/types/typedEmitter'
 import type Accessor from '../app/accessor'
-import { getThemeBackgroundColor } from '../../common/theme'
+import { getApplicationBackgroundColor } from '../../common/theme'
 
 
 export const WindowType = {
@@ -138,7 +138,7 @@ class BaseWindow extends TypedEmitter<BaseWindowEvents> {
 
   protected _getPreferredBackgroundColor(theme: string | undefined): string {
     // Paint using the active theme immediately to avoid a white startup flash.
-    return getThemeBackgroundColor(theme)
+    return getApplicationBackgroundColor(theme)
   }
 }
 

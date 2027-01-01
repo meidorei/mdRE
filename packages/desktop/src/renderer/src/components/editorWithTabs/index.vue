@@ -6,7 +6,7 @@
   >
     <tabs v-show="showTabBar" />
     <div class="container">
-      <document-outline />
+      <document-outline v-if="!outlineInSidebar" />
       <div class="document-body">
         <editor
           :markdown="markdown"
@@ -47,7 +47,7 @@ defineProps<{
   platform: string
 }>()
 
-const { effectiveSideBarWidth } = storeToRefs(useLayoutStore())
+const { effectiveSideBarWidth, outlineInSidebar } = storeToRefs(useLayoutStore())
 </script>
 
 <style scoped>

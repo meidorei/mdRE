@@ -415,53 +415,60 @@ for (const policy of ['restoreLastWindow', 'blank'] as const) {
   })
 }
 
-test('disabling editor and layout restoration skips ordinary tabs but keeps unsaved content', async() => {
-  const directory = mkdtempSync(join(tmpdir(), 'mt-session-options-'))
-  const firstPath = join(directory, 'first.md')
-  const secondPath = join(directory, 'second.md')
-  writeFileSync(firstPath, 'First disk')
-  writeFileSync(secondPath, 'Second disk')
-  let running: ElectronApplication | null = null
-  try {
-    const first = await launchElectron([firstPath, secondPath], {
-      userDataDir: directory,
-      preferences: { language: 'en' },
-      suppressErrorDialog: true
-    })
-    running = first.app
-    await first.page
-      .getByRole('textbox', { name: 'Document', exact: true })
-      .fill('Unsaved content survives options')
-    await sendIpcToRenderer(first.app, 'mt::set-view-layout', {
-      showSideBar: true,
-      showTabBar: true
-    })
-    await expect
-      .poll(() => state(directory).session.windows[0].documents[0].content.kind)
-      .toBe('recovery')
-    await first.page.evaluate(async() => {
-      await window.electron.ipcRenderer.invoke('mt::preferences::update', {
-        restoreEditors: false,
-        restoreLayoutState: false,
-        restoreViewState: false
+for (const tocPosition of ['left', 'sidebar'] as const) {
+  test(`disabling editor and layout restoration skips ordinary tabs but keeps unsaved content (${tocPosition})`, async() => {
+    const directory = mkdtempSync(join(tmpdir(), 'mt-session-options-'))
+    const firstPath = join(directory, 'first.md')
+    const secondPath = join(directory, 'second.md')
+    writeFileSync(firstPath, 'First disk')
+    writeFileSync(secondPath, 'Second disk')
+    let running: ElectronApplication | null = null
+    try {
+      const first = await launchElectron([firstPath, secondPath], {
+        userDataDir: directory,
+        preferences: { language: 'en', tocPosition },
+        suppressErrorDialog: true
       })
-    })
-    await stop(first.app)
-    running = null
-    const restored = await launchElectron([], { userDataDir: directory, suppressErrorDialog: true })
-    running = restored.app
-    await expect(
-      restored.page.getByRole('textbox', { name: 'Document', exact: true })
-    ).toContainText('Unsaved content survives options')
-    expect(state(directory).session.windows[0].documents).toHaveLength(1)
-    await expect(restored.page.locator('.side-bar')).toBeHidden()
-    await expect(restored.page.locator('.editor-tabs')).toBeHidden()
-    await expectNoRendererErrors(restored.app)
-  } finally {
-    if (running) await stop(running)
-    rmSync(directory, { recursive: true, force: true })
-  }
-})
+      running = first.app
+      await first.page
+        .getByRole('textbox', { name: 'Document', exact: true })
+        .fill('Unsaved content survives options')
+      await sendIpcToRenderer(first.app, 'mt::set-view-layout', {
+        showSideBar: tocPosition === 'left',
+        showTabBar: true
+      })
+      await expect.poll(() => state(directory).session.windows[0].layout.sidebar.visible).toBe(tocPosition === 'left')
+      await expect
+        .poll(() => state(directory).session.windows[0].documents[0].content.kind)
+        .toBe('recovery')
+      await first.page.evaluate(async() => {
+        await window.electron.ipcRenderer.invoke('mt::preferences::update', {
+          restoreEditors: false,
+          restoreLayoutState: false,
+          restoreViewState: false
+        })
+      })
+      await stop(first.app)
+      running = null
+      const restored = await launchElectron([], { userDataDir: directory, suppressErrorDialog: true })
+      running = restored.app
+      await expect(
+        restored.page.getByRole('textbox', { name: 'Document', exact: true })
+      ).toContainText('Unsaved content survives options')
+      expect(state(directory).session.windows[0].documents).toHaveLength(1)
+      if (tocPosition === 'left') {
+        await expect(restored.page.locator('.side-bar')).toBeHidden()
+      } else {
+        await expect(restored.page.locator('.side-bar .outline-toggle')).toBeVisible()
+      }
+      await expect(restored.page.locator('.editor-tabs')).toBeHidden()
+      await expectNoRendererErrors(restored.app)
+    } finally {
+      if (running) await stop(running)
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+}
 
 test('moving a sidebar folder keeps dirty document identity and saves to its new path', async() => {
   const directory = mkdtempSync(join(tmpdir(), 'mt-session-folder-move-'))

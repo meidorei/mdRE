@@ -492,6 +492,7 @@ const replace = (isSingle = true) => {
 .search-bar .left-arrow { margin-right: 3px; }
 .search-bar .button-group { display: flex; align-items: center; }
 .search-bar .left-arrow svg { height: 12px; width: 12px; }
+.search-bar .left-arrow .el-icon { transition: transform var(--ui-feedback); }
 .search-bar .left-arrow .arrow-right { transform: rotate(-90deg); }
 .search-bar .button { box-sizing: border-box; cursor: pointer; }
 .search-bar .button:active { opacity: 0.5; }

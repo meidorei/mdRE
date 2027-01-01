@@ -15,6 +15,7 @@ use std::{
 };
 
 const STATE_FILE: &str = "state/application-state.json";
+const OUTLINE_LAYOUT_VERSION: u64 = 1;
 
 #[cfg(all(debug_assertions, feature = "parity-tests"))]
 pub fn close_fixture(dir: &Path) -> Option<PathBuf> {
@@ -363,7 +364,7 @@ impl Editor {
 fn clean_layout(input: &Value) -> Value {
     let mut layout = DEFAULTS["layout"].clone();
     for (section, fields) in [
-        ("sidebar", &["visible"][..]),
+        ("sidebar", &["visible", "filesExpanded"][..]),
         ("outline", &["visible"][..]),
         ("tabBar", &["visible"][..]),
         ("modes", &["sourceCode", "focus", "typewriter"][..]),
@@ -375,8 +376,8 @@ fn clean_layout(input: &Value) -> Value {
         }
     }
     for (name, field, options) in [
-        ("sidebar", "activeView", ["files", "search"]),
-        ("outline", "position", ["left", "right"]),
+        ("sidebar", "activeView", &["files", "search"][..]),
+        ("outline", "position", &["sidebar", "left", "right"][..]),
     ] {
         if input[name][field]
             .as_str()
@@ -435,6 +436,7 @@ pub struct Session {
     pub layout_dirty: bool,
     pub warning: Option<String>,
     pub revision: u64,
+    outline_layout_version: u64,
     session_id: String,
     last_window: Option<WindowData>,
     pub recent: Vec<Value>,
@@ -448,6 +450,8 @@ pub struct Session {
 #[serde(rename_all = "camelCase")]
 struct Previous {
     schema_version: u32,
+    #[serde(default)]
+    outline_layout_version: Value,
     revision: u64,
     session: PreviousSession,
     recent_workspaces: Vec<Value>,
@@ -468,6 +472,37 @@ struct PreviousSession {
 }
 
 impl Previous {
+    fn migrate_outline(&mut self, settings: &mut Settings) -> Result<()> {
+        if settings.prefs()["tocPosition"] == "right" {
+            return Ok(());
+        }
+        settings.migrate_outline_default()?;
+        // Upgrade inactive layouts too, before startup selects windows or
+        // defers unsaved drafts. Later checkpoints keep explicit placements.
+        let windows = self
+            .session
+            .windows
+            .iter_mut()
+            .chain(&mut self.session.deferred)
+            .chain(&mut self.session.last_window)
+            .map(|window| &mut window.layout);
+        let recent = self
+            .recent_workspaces
+            .iter_mut()
+            .chain(&mut self.recent_empty_window_layout)
+            .filter_map(|entry| entry.get_mut("layout"));
+        for layout in windows.chain(recent) {
+            if layout["outline"]["position"] != "left" {
+                continue;
+            }
+            layout["outline"]["position"] = json!("sidebar");
+            if layout["outline"]["visible"] != false && layout["sidebar"].is_object() {
+                layout["sidebar"]["visible"] = json!(true);
+            }
+        }
+        Ok(())
+    }
+
     fn valid(&self) -> bool {
         let mut ids = HashSet::new();
         self.schema_version == 1
@@ -521,7 +556,7 @@ impl Session {
 
     pub fn start(
         dir: &Path,
-        settings: &Settings,
+        settings: &mut Settings,
         paths: &[PathBuf],
         read_only: bool,
         force_new: bool,
@@ -534,6 +569,7 @@ impl Session {
             layout_dirty: false,
             warning: None,
             revision: 0,
+            outline_layout_version: OUTLINE_LAYOUT_VERSION,
             session_id: id(),
             last_window: None,
             recent: vec![],
@@ -546,7 +582,16 @@ impl Session {
         let mut active = None;
         match read_json::<Previous>(&dir.join(STATE_FILE)) {
             Ok(None) => {}
-            Ok(Some(old)) if old.valid() => {
+            Ok(Some(mut old)) if old.valid() => {
+                let version = old.outline_layout_version.as_u64().unwrap_or_default();
+                if version >= OUTLINE_LAYOUT_VERSION {
+                    session.outline_layout_version = version;
+                } else if let Err(reason) = old.migrate_outline(settings) {
+                    // An unwritable preference file must not block draft
+                    // recovery or mark the upgrade as complete.
+                    session.outline_layout_version = version;
+                    eprintln!("Unable to migrate the outline layout: {reason}");
+                }
                 session.revision = old.revision;
                 session.recent = old.recent_workspaces;
                 session.last_workspace = old.last_active_workspace_id;
@@ -808,11 +853,23 @@ impl Session {
             Ok(Some(workspace)) => self.workspace_editor(settings, workspace),
             _ => {
                 let mut editor = Editor::new(settings);
-                if paths.is_empty()
+                if folders.is_empty()
                     && prefs["restoreLayoutState"] != false
                     && let Some(entry) = &self.empty_layout
                 {
-                    editor.data.layout = clean_layout(&entry["layout"]);
+                    let mut saved = clean_layout(&entry["layout"]);
+                    if paths.is_empty() {
+                        editor.data.layout = saved;
+                    } else if saved["outline"]["position"]
+                        == editor.data.layout["outline"]["position"]
+                    {
+                        // A file opened directly still uses the non-workspace sidebar.
+                        // Keep its visibility and folds without reopening an old search
+                        // or overriding the requested document's editing mode.
+                        saved["sidebar"]["activeView"] = json!("files");
+                        editor.data.layout["sidebar"] = saved["sidebar"].take();
+                        editor.data.layout["outline"] = saved["outline"].take();
+                    }
                 }
                 editor
             }
@@ -990,6 +1047,7 @@ impl Session {
         let revision = self.revision + 1;
         let meta = json!({
             "schemaVersion": 1, "revision": revision, "updatedAtMs": now(),
+            "outlineLayoutVersion": self.outline_layout_version,
             "session": {
                 "id": self.session_id, "lifecycle": if closing { "closed" } else { "running" },
                 "windows": windows, "activeWindowId": active_id, "lastWindow": self.last_window,

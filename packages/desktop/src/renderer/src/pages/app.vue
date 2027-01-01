@@ -8,8 +8,6 @@
         :pathname="pathname"
         :filename="filename"
         :active="windowActive"
-        :word-count="wordCount"
-        :selection-word-count="selectionWordCount"
         :platform="platform"
         :is-saved="isSaved"
       />
@@ -29,6 +27,22 @@
         :text-direction="textDirection"
         :platform="platform"
       />
+      <footer
+        v-if="init"
+        class="editor-footer"
+      >
+        <editor-actions v-if="!showSideBar" />
+        <document-statistics
+          v-if="wordCount"
+          :pathname="pathname"
+          :word-count="wordCount"
+          :selection-word-count="selectionWordCount"
+          :is-saved="isSaved"
+          :read-only="!!currentFile?.readOnly"
+          :mode-changing="!!currentFile?.modeChanging"
+          @toggle-reading="setReadingMode"
+        />
+      </footer>
       <command-palette />
       <about-dialog />
       <export-setting-dialog />
@@ -47,6 +61,8 @@ import { useThemeTransition } from '@/util/themeTransition'
 import Recent from '@/components/recent/index.vue'
 import EditorWithTabs from '@/components/editorWithTabs/index.vue'
 import TitleBar from '@/components/titleBar/index.vue'
+import DocumentStatistics from '@/components/titleBar/documentStatistics.vue'
+import EditorActions from '@/components/editorActions.vue'
 import SideBar from '@/components/sideBar/index.vue'
 import AboutDialog from '@/components/about/index.vue'
 import CommandPalette from '@/components/commandPalette/index.vue'
@@ -76,7 +92,7 @@ const notificationStore = useNotificationStore()
 const timer = ref<ReturnType<typeof setTimeout> | null>(null)
 
 const { windowActive, platform, init } = storeToRefs(mainStore)
-const { showTabBar } = storeToRefs(layoutStore)
+const { showTabBar, showSideBar } = storeToRefs(layoutStore)
 const { sourceCode, theme, customCss, textDirection, zoom } = storeToRefs(preferencesStore)
 const { projectTree } = storeToRefs(projectStore)
 const { currentFile, selectionWordCount } = storeToRefs(editorStore)
@@ -103,6 +119,9 @@ const isSaved = computed(() => currentFile.value?.isSaved)
 const markdown = computed<string>(() => currentFile.value?.markdown ?? '')
 const cursor = computed(() => currentFile.value?.cursor)
 const wordCount = computed(() => currentFile.value?.wordCount)
+const setReadingMode = (readOnly: boolean): void => {
+  if (currentFile.value) void editorStore.SET_READ_ONLY(currentFile.value.id, readOnly)
+}
 // `sourceIndexCursor` is loosely typed as `unknown` on the editor store; the
 // downstream prop expects `Object | undefined`. Cast at the boundary.
 const sourceIndexCursor = computed<Record<string, unknown> | undefined>(
@@ -265,6 +284,7 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-width: 0;
   min-height: 100vh;
   position: relative;
   & > .editor {
@@ -274,25 +294,20 @@ onMounted(async () => {
 </style>
 
 <style>
-/* The statistics popover and Element Plus overlays are mounted outside the editor. */
-:root {
-  --ui-ink: color-mix(in srgb, var(--sideBarTitleColor) 66%, var(--editorColor));
-  --ui-secondary: color-mix(in srgb, var(--editorColor) 86%, var(--editorBgColor));
-  --ui-rest: color-mix(in srgb, var(--editorColor) 6%, transparent);
-  --ui-selected: color-mix(in srgb, var(--sideBarTitleColor) 8%, transparent);
-  --ui-active: color-mix(in srgb, var(--sideBarTitleColor) 13%, transparent);
-  --ui-focus: color-mix(in srgb, var(--themeColor) 55%, var(--editorColor));
-  --ui-shadow: 0 1px 4px rgb(0 0 0 / 5%), 0 12px 38px rgb(0 0 0 / 11%), 0 0 0 1px var(--floatBorderColor);
-  --ui-scrim: rgb(20 22 25 / 18%);
+.editor-footer,
+.sidebar-footer {
+  display: flex;
+  align-items: center;
+  flex: 0 0 40px;
+  box-sizing: border-box;
+  padding: 2px 10px 6px;
+  user-select: none;
+  -webkit-app-region: no-drag;
 }
-body.dark {
-  --ui-rest: color-mix(in srgb, var(--editorColor) 10%, transparent);
-  --ui-selected: color-mix(in srgb, var(--sideBarTitleColor) 14%, transparent);
-  --ui-active: color-mix(in srgb, var(--sideBarTitleColor) 19%, transparent);
-  --ui-scrim: rgb(0 0 0 / 33%);
+.editor-footer {
+  background: var(--editorBgColor);
 }
-
-:is(.command-palette, .print-settings-dialog, .rename, .about-dialog, .import-dialog) .el-overlay {
+:is(.command-palette, .print-settings-dialog, .rename, .about-dialog, .import-dialog, .pref-theme) .el-overlay {
   background-color: var(--ui-scrim);
 }
 .editor-middle :is(.print-settings-dialog, .about-dialog, .rename, .import-dialog) .el-dialog {
@@ -316,6 +331,21 @@ body.dark {
   opacity: 1;
 }
 
+.side-bar :is(.opened-file, .folder-name, .side-bar-file),
+.side-bar-toc .el-tree-node__content {
+  transition: background-color var(--ui-feedback);
+}
+:is(.sidebar-header, .sidebar-footer, .document-outline, .search-bar, .side-bar-search) button,
+.title-bar :is(.frameless-titlebar-menu, .sidebar-toggle),
+.editor-footer .document-statistics-trigger {
+  transition: background-color var(--ui-feedback), color var(--ui-feedback);
+}
+.document-outline .outline-bulk-anchor {
+  transition: opacity var(--ui-feedback);
+}
+:is(.search-bar, .side-bar-search) .input-focus-border {
+  transition: border-color var(--ui-feedback), box-shadow var(--ui-feedback);
+}
 :is(.search-bar, .side-bar-search) .controls button {
   display: grid;
   place-items: center;
@@ -330,6 +360,7 @@ body.dark {
 }
 :is(.search-bar, .side-bar-search) .input-focus-border:has(> input:focus):not(.error) {
   border-color: var(--ui-focus);
+  box-shadow: 0 0 0 2px var(--ui-selected);
 }
 
 .editor-middle .recent-files-projects .centered-group {

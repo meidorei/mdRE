@@ -9,6 +9,15 @@ import { strict as assert } from 'node:assert'
 import type { Session } from './capture'
 import { version } from '../../package.json'
 
+export const chooseTitleMenu = async(page: Page, ...labels: string[]): Promise<void> => {
+  await page.locator('.frameless-titlebar-menu').click()
+  let menu = page.locator('body > .quick-menu')
+  for (const label of labels) {
+    await menu.locator(':scope > .menu-row > button').getByText(label, { exact: true }).click()
+    menu = page.getByRole('menu', { name: label, exact: true })
+  }
+}
+
 // WebView2 applies a single-precision scale relative to the native display.
 // On a 150% desktop a 100% override reports 1.0000000298023224. Predict
 // this exact value without rounding measurements or relaxing PNG checks.
@@ -173,11 +182,8 @@ const startWindows = async(
     page.on('pageerror', error => console.error('WebView2', error.message))
     const action: Session['action'] = async name => {
       if (process.env.MDRE_PARITY_MENU) {
-        await page.locator('.frameless-titlebar-menu').click()
         const label = { source: '源码模式', toc: '显示目录', palette: '命令面板' }[name]
-        await promisify(execFile)('pwsh.exe', [
-          '-NoProfile', '-NonInteractive', '-File', resolve('test/parity/menu.ps1'), String(child.pid), '视图|' + label
-        ], { windowsHide: true, timeout: 20000 })
+        await chooseTitleMenu(page, '视图', label)
         return
       }
       await page.keyboard.press({ source: 'Control+e', toc: 'Control+k', palette: 'Control+Shift+p' }[name])

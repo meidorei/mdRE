@@ -53,10 +53,10 @@ onMounted(() => {
 .pref-container {
   --pref-text-muted: color-mix(in srgb, var(--editorColor) 84%, transparent);
   --pref-inset: clamp(20px, 4vw, 42px);
-  --pref-control-fill: color-mix(in srgb, var(--editorColor) 6%, transparent);
-  --pref-highlight: color-mix(in srgb, var(--sideBarTitleColor) 8%, transparent);
+  --pref-control-fill: var(--ui-rest);
+  --pref-highlight: var(--ui-selected);
   --prefSideBarWidth: clamp(172px, 23vw, 220px);
-  --pref-heading: color-mix(in srgb, var(--sideBarTitleColor) 67%, var(--editorColor));
+  --pref-heading: var(--ui-ink);
 
   width: 100vw;
   height: 100vh;
@@ -159,12 +159,11 @@ onMounted(() => {
 
 .pref-container .pref-sidebar .el-input__wrapper,
 .pref-container .pref-setting .el-select__wrapper,
-.pref-container .pref-setting .el-input__wrapper,
-.theme-picker.el-dialog .el-input__wrapper,
-.theme-picker.el-dialog .el-select__wrapper {
+.pref-container .pref-setting .el-input__wrapper {
   border-radius: 8px;
   background-color: var(--pref-control-fill);
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px var(--ui-edge);
+  transition: background-color var(--ui-feedback), box-shadow var(--ui-feedback);
   color: var(--editorColor);
 }
 .pref-container .pref-sidebar .el-input__wrapper {
@@ -173,32 +172,26 @@ onMounted(() => {
 }
 .pref-container .pref-sidebar .el-input__wrapper .el-input__prefix,
 .pref-container .pref-sidebar .el-input__inner::placeholder,
-.pref-container .pref-setting .el-select__caret,
-.theme-picker.el-dialog input::placeholder,
-.theme-picker.el-dialog .el-select__caret {
+.pref-container .pref-setting .el-select__caret {
   color: var(--pref-text-muted);
 }
 .pref-container .pref-sidebar .el-input__wrapper.is-focus,
 .pref-container .pref-setting .el-input__wrapper.is-focus,
-.pref-container .pref-setting .el-select__wrapper.is-focused,
-.theme-picker.el-dialog .el-input__wrapper.is-focus,
-.theme-picker.el-dialog .el-select__wrapper.is-focused {
-  box-shadow: 0 0 0 2px var(--themeColor);
+.pref-container .pref-setting .el-select__wrapper.is-focused {
+  box-shadow: inset 0 0 0 1px var(--ui-focus), 0 0 0 2px var(--ui-selected);
 }
 .pref-container .pref-setting .el-select__wrapper:not(.is-disabled):hover,
 .pref-container .pref-setting .el-input__wrapper:hover {
-  background-color: var(--editorColor10);
+  background-color: color-mix(in srgb, var(--pref-control-fill), var(--ui-edge));
 }
 
 .pref-container .pref-setting::-webkit-scrollbar,
-.pref-container .pref-sidebar .category::-webkit-scrollbar,
-.theme-picker.el-dialog .theme-picker-grid::-webkit-scrollbar {
+.pref-container .pref-sidebar .category::-webkit-scrollbar {
   width: 10px;
   background: transparent;
 }
 .pref-container .pref-setting::-webkit-scrollbar-thumb,
-.pref-container .pref-sidebar .category::-webkit-scrollbar-thumb,
-.theme-picker.el-dialog .theme-picker-grid::-webkit-scrollbar-thumb {
+.pref-container .pref-sidebar .category::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
   border-radius: 10px;
   background-clip: padding-box;

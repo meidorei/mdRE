@@ -2386,6 +2386,9 @@ onBeforeUnmount(() => {
   .editor-wrapper[data-document-theme="dark"] .mu-container {
     --link-color: #83bcff;
   }
+  .editor-wrapper[data-document-theme] .mu-show-quick-insert-hint .mu-paragraph.mu-active > .mu-paragraph-content[empty-hint]:empty::after {
+    color: var(--ui-secondary);
+  }
   .editor-wrapper[data-document-theme] .mu-container :is(a.mu-inline-rule,span.mu-inline-rule.mu-link) {
     text-decoration-line: underline;
     text-decoration-color: color-mix(in srgb,currentColor 58%,transparent);

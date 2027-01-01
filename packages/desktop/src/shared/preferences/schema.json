@@ -43,9 +43,9 @@
     "default": false
   },
   "tocPosition": {
-    "description": "General--The side of the editor where the table of contents is docked.",
-    "enum": ["left", "right"],
-    "default": "left"
+    "description": "General--Dock the outline in the file sidebar or alongside the editor.",
+    "enum": ["sidebar", "left", "right"],
+    "default": "sidebar"
   },
   "treePathExcludePatterns": {
     "description": "General--Glob patterns excluded from the sidebar file tree.",

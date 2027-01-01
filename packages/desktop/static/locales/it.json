@@ -2,7 +2,7 @@
   "updates": {
     "check": "Cerca aggiornamenti",
     "whatsNew": "Novità",
-    "highlights": "Digita / in un paragrafo per cercare i comandi di inserimento. Passa il puntatore su un collegamento per vedere a quale titolo, documento o sito web rimanda.\n\nSostituisci tutto è più veloce nei documenti lunghi. Anche annullare e ripetere l’inserimento di molti paragrafi richiede meno tempo. Sono stati ridotti i ritardi quando incolli per la prima volta in un elenco e quando annulli lo spostamento di un paragrafo.\n\nIn modalità sorgente, la riga selezionata nella struttura resta visibile anche se ridimensioni la finestra durante lo scorrimento.",
+    "highlights": "Il sommario a sinistra ora si trova nella barra laterale dei file. Puoi comprimere le due sezioni separatamente. Se il sommario era a destra, rimane lì. Puoi spostarlo in Preferenze → Generali.\n\nDal menu in alto a sinistra puoi aprire una scheda o esportare il documento. In basso a sinistra trovi le preferenze e la modalità sorgente, in basso a destra le statistiche.\n\nNelle preferenze puoi vedere un’anteprima dei temi chiaro e scuro o seguire l’aspetto del sistema.",
     "automatic": "Cerca e scarica automaticamente gli aggiornamenti",
     "notify": "Cerca automaticamente aggiornamenti su GitHub",
     "checking": "Verifica su GitHub…",
@@ -485,6 +485,7 @@
         "title": "Barra laterale e Sommario",
         "wrapTextInToc": "Vai a capo nel sommario",
         "tocPosition": "Posizione del sommario",
+        "tocSidebar": "Barra laterale dei file",
         "tocLeft": "Sinistra",
         "tocRight": "Destra",
         "showOpenedFiles": "Mostra i file aperti",

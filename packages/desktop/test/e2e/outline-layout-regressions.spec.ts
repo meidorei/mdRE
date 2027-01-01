@@ -11,7 +11,7 @@ let page: Page
 
 test.beforeEach(async() => {
   ;({ app, page } = await launchWithMarkdown(MARKDOWN, { windowLayout: { showSideBar: true },
-    preferences: { language: 'en', editorLineWidth: '100%' }
+    preferences: { language: 'en', tocPosition: 'left', editorLineWidth: '100%' }
   }))
   await sizeEditor(app, page, 1280, 800)
   await sendIpcToRenderer(app, 'mt::set-view-layout', { sideBarWidth: 280 })

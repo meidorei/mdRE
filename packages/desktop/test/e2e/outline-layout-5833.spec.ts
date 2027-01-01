@@ -31,7 +31,7 @@ const dragDivider = async(offset: number): Promise<void> => {
 
 test.beforeEach(async() => {
   ;({ app, page } = await launchWithMarkdown('# Document\n\n## Section\n\nBody text.\n', { windowLayout: { showSideBar: true },
-    preferences: { language: 'en', editorLineWidth: '70%' }
+    preferences: { language: 'en', tocPosition: 'left', editorLineWidth: '70%' }
   }))
   await sizeEditor(app, page, 1280, 800)
   await expect(page.locator('.document-outline')).toHaveClass(/is-expanded/)

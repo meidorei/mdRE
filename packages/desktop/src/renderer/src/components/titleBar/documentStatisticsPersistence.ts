@@ -10,12 +10,13 @@ const STAT_METRICS: readonly StatMetric[] = ['word', 'character', 'paragraph', '
 export const isStatMetric = (value: unknown): value is StatMetric =>
   typeof value === 'string' && (STAT_METRICS as readonly string[]).includes(value)
 
-export const loadStatMetric = (): StatMetric => {
+export const loadStatMetric = (locale?: string): StatMetric => {
+  const fallback = locale?.startsWith('zh') ? 'character' : DEFAULT_STAT_METRIC
   try {
     const value = localStorage.getItem(DOCUMENT_STATISTICS_METRIC_STORAGE_KEY)
-    return isStatMetric(value) ? value : DEFAULT_STAT_METRIC
+    return isStatMetric(value) ? value : fallback
   } catch {
-    return DEFAULT_STAT_METRIC
+    return fallback
   }
 }
 

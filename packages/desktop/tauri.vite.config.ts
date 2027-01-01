@@ -11,7 +11,7 @@ import { RECOVERY_DEFAULTS } from './src/shared/types/preferences'
 import { DANGEROUS_EXECUTABLE_EXTENSIONS } from './src/common/filesystem/paths'
 import { PANDOC_EXTENSIONS, PANDOC_EXPORT_FORMATS } from './src/shared/pandocFormats'
 import { ENCODING_NAME_MAP } from './src/common/encoding'
-import { getThemeBackgroundColor, oneDarkThemes, railscastsThemes, themeBackgroundColors } from './src/common/theme'
+import { getApplicationBackgroundColor, oneDarkThemes, railscastsThemes, themeBackgroundColors } from './src/common/theme'
 
 // Mermaid has its own version of KaTeX. Keep that copy lazy so only the
 // editor's typesetter and mhchem extension are preloaded.
@@ -60,14 +60,14 @@ const hostEntry: Plugin = {
       fileName: 'windows-defaults.json',
       source: JSON.stringify({
         keybindings: Object.fromEntries(keybindings),
-        layout: createDefaultLayout(),
+        layout: createDefaultLayout(JSON.parse(readFileSync(resolve(__dirname, 'static/preference.json'), 'utf8'))),
         recovery: RECOVERY_DEFAULTS,
         executables: DANGEROUS_EXECUTABLE_EXTENSIONS,
         encodings: ENCODING_NAME_MAP,
         darkThemes: [...railscastsThemes, ...oneDarkThemes],
         backgrounds: Object.fromEntries(
           [...new Set(['light', ...themeBackgroundColors.keys(), ...railscastsThemes, ...oneDarkThemes])]
-            .map(theme => [theme, getThemeBackgroundColor(theme)])
+            .map(theme => [theme, getApplicationBackgroundColor(theme)])
         ),
         pandocImport: PANDOC_EXTENSIONS,
         pandocExport: PANDOC_EXPORT_FORMATS

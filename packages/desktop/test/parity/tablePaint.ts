@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Locator, Page } from 'playwright'
-import { getThemeBackgroundColor } from '../../src/common/theme'
+import { getApplicationBackgroundColor, resolveApplicationTheme } from '../../src/common/theme'
 import { settle, tableDocument } from './editor'
 import { launchPaintWindow, markWindowsProfile } from './webview'
 
@@ -114,19 +114,18 @@ const compare = async(root: string, exe: string, theme: string, deviceScaleFacto
     await viewport.getByText('Plain text', { exact: true }).first().waitFor()
     assert.deepEqual(await paint(), { ...screenPaint, tables: [] })
     if (theme === 'light') {
-      // Check the themes with translucent tracks and then switch back in
-      // the same window. Only the isolated test profile gets updated.
+      // Saved themes with translucent tracks now use the standard light/dark scroll layer.
       for (const target of ['graphite', 'material-dark', 'ulysses', 'light']) {
         await page.evaluate(theme => window.electron.ipcRenderer.send('mt::set-user-preference', { theme }), target)
-        const hex = getThemeBackgroundColor(target)
+        const hex = getApplicationBackgroundColor(target)
         const channels = [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16))
         await page.waitForFunction(expected => {
           const editor = document.querySelector('.editor-with-tabs')
           return editor && getComputedStyle(editor).backgroundColor === expected
         }, 'rgb(' + channels.join(', ') + ')')
         await settle(page)
-        const expected = target === 'light' ? screenPaint : { ...originalPaint, layerAllowed: false }
-        assert.deepEqual(await paint(), { ...expected, tables: [] }, target)
+        assert.equal(await page.locator('#ag-theme').getAttribute('data-theme'), resolveApplicationTheme(target))
+        assert.deepEqual(await paint(), { ...screenPaint, tables: [] }, target)
       }
     }
     assert.equal(await isolation(), 'auto')
