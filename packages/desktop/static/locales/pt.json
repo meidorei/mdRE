@@ -2,7 +2,7 @@
   "updates": {
     "check": "Verificar atualizações",
     "whatsNew": "Novidades",
-    "highlights": "O índice à esquerda agora fica na barra lateral de arquivos. Você pode recolher cada seção separadamente. Se o índice estava à direita, ele permanece lá. Altere a posição em Preferências → Geral.\n\nUse o menu superior esquerdo para abrir uma nova aba ou exportar o documento. As preferências e o modo de código-fonte ficam no canto inferior esquerdo e as estatísticas, no canto inferior direito.\n\nNas preferências, visualize os temas claro e escuro ou siga a aparência do sistema.",
+    "highlights": "Agora é mais rápido desfazer uma substituição global em vários parágrafos. Também ficou mais fluido colar vários parágrafos em uma lista de um documento longo.\n\nO índice à esquerda agora fica na barra lateral de arquivos. Você pode recolher cada seção separadamente. Se o índice estava à direita, ele permanece lá. Altere a posição em Preferências → Geral.\n\nUse o menu superior esquerdo para abrir uma nova aba ou exportar o documento. As preferências e o modo de código-fonte ficam no canto inferior esquerdo e as estatísticas, no canto inferior direito.\n\nNas preferências, visualize os temas claro e escuro ou siga a aparência do sistema.",
     "automatic": "Verificar e baixar atualizações automaticamente",
     "notify": "Verificar automaticamente atualizações no GitHub",
     "checking": "Consultando o GitHub…",

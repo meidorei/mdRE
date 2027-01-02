@@ -34,6 +34,83 @@ function checkTree(myRE: MyRE, markdown: string) {
 }
 
 describe('pasting consecutive paragraphs', () => {
+    it('does not preview the anchor alone when pasting plain paragraphs into a list', async () => {
+        const myRE = open('- 前后\n- 尾\n');
+        myRE.editor.scrollPage!.firstContentInDescendant()!.setCursor(1, 1, true);
+        const preview = vi.spyOn(myRE.editor.jsonState, 'preview');
+        const lines = Array.from({ length: 64 }, (_, i) => `中文 📝 ${i}`);
+        await pastePlainText(myRE.editor.clipboard, lines.join('\n\n'));
+        expect(preview.mock.calls.length).toBeLessThanOrEqual(2);
+        const pasted = `- 前${lines.join('\n\n  ')}后\n\n- 尾\n`;
+        checkTree(myRE, pasted);
+        myRE.undo();
+        checkTree(myRE, '- 前后\n- 尾\n');
+        myRE.redo();
+        checkTree(myRE, pasted);
+    });
+
+    it.each(['- ', '- [x] '])('places the caret in a %j item only after the list has its final spacing', async (marker) => {
+        const original = `${marker}前后\n${marker}尾\n`;
+        const myRE = open(original);
+        const { selection, scrollPage } = myRE.editor;
+        scrollPage!.firstContentInDescendant()!.setCursor(1, 1, true);
+        const before = myRE.getSelectionState();
+        const seen: boolean[] = [];
+        const set = selection.setSelection.bind(selection);
+        vi.spyOn(selection, 'setSelection').mockImplementation((state) => {
+            seen.push(!!myRE.domNode.querySelector('.mu-tight-list'));
+            return set(state);
+        });
+        await pastePlainText(myRE.editor.clipboard, '一\n\n二📝');
+        expect(seen).toEqual([false]);
+        const point = { path: [0, 'children', 0, 'children', 1, 'text'], offset: 3 };
+        const after = { kind: SelectionType.TEXT, anchor: point, focus: point };
+        expect(myRE.getSelectionState()).toEqual(after);
+        myRE.undo();
+        expect(myRE.getSelectionState()).toEqual(before);
+        checkTree(myRE, original);
+        myRE.redo();
+        expect(myRE.getSelectionState()).toEqual(after);
+        expect(myRE.domNode.querySelector('.mu-tight-list')).toBeNull();
+    });
+
+    it('publishes the final caret when an already loose list needs no correction', async () => {
+        const myRE = open('- 前后\n\n- 尾\n');
+        myRE.editor.scrollPage!.firstContentInDescendant()!.setCursor(1, 1, true);
+        const positions: ReturnType<MyRE['getSelectionState']>[] = [];
+        myRE.on('json-change', () => positions.push(myRE.getSelectionState()));
+        await pastePlainText(myRE.editor.clipboard, '一\n\n二📝');
+        const point = { path: [0, 'children', 0, 'children', 1, 'text'], offset: 3 };
+        expect(positions).toEqual([{ kind: SelectionType.TEXT, anchor: point, focus: point }]);
+        checkTree(myRE, '- 前一\n\n  二📝后\n\n- 尾\n');
+    });
+
+    it('keeps the right-hand group intact when pasting a long run at a group boundary', async () => {
+        const lines = Array.from({ length: 1050 }, (_, i) => `line ${i}`);
+        const myRE = open(lines.join('\n\n'));
+        const [left, right] = myRE.domNode.querySelectorAll('.mu-paragraph-group');
+        const edge = left.childElementCount;
+        const original = [...right.children];
+        const anchor = myRE.editor.scrollPage!.find(edge - 1);
+        if (!anchor?.isParent())
+            throw new Error('Missing paste anchor');
+        const offset = lines[edge - 1].length;
+        anchor.lastContentInDescendant()!.setCursor(offset, offset, true);
+        const input = Array.from({ length: 512 }, (_, i) => `粘贴 ${i}`);
+        const verify = () => {
+            expect(right.childElementCount).toBe(original.length);
+            expect(original.every((node, i) => right.children[i] === node)).toBe(true);
+            const actual = [...myRE.domNode.querySelectorAll('.mu-paragraph-content')].map(node => node.textContent);
+            expect(actual).toEqual([...lines.slice(0, edge - 1), lines[edge - 1] + input[0], ...input.slice(1), ...lines.slice(edge)]);
+        };
+        await pastePlainText(myRE.editor.clipboard, input.join('\n\n'));
+        verify();
+        myRE.undo();
+        checkTree(myRE, `${lines.join('\n\n')}\n`);
+        myRE.redo();
+        verify();
+    });
+
     it.each([3, 512])('enqueues one text edit and one insertion for a %i-paragraph paste', async (count) => {
         const tail = '\n\n## 收起\n\n正文\n';
         const myRE = open(`AB${tail}`);

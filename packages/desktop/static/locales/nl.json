@@ -2,7 +2,7 @@
   "updates": {
     "check": "Zoeken naar updates",
     "whatsNew": "Wat is er nieuw",
-    "highlights": "De inhoudsopgave aan de linkerkant staat nu in de zijbalk met bestanden. Je kunt beide onderdelen apart inklappen. Een inhoudsopgave aan de rechterkant blijft daar staan. Wijzig de positie via Voorkeuren → Algemeen.\n\nOpen een nieuw tabblad of exporteer een document via het menu linksboven. Linksonder vind je de voorkeuren en de broncodemodus, rechtsonder de documentstatistieken.\n\nBekijk in de voorkeuren een voorbeeld van het lichte en donkere thema of volg de systeeminstellingen.",
+    "highlights": "Na het vervangen van tekst in meerdere alinea’s gaat de eerste keer ongedaan maken sneller. Ook het plakken van meerdere alinea’s in een lijst verloopt soepeler in lange documenten.\n\nDe inhoudsopgave aan de linkerkant staat nu in de zijbalk met bestanden. Je kunt beide onderdelen apart inklappen. Een inhoudsopgave aan de rechterkant blijft daar staan. Wijzig de positie via Voorkeuren → Algemeen.\n\nOpen een nieuw tabblad of exporteer een document via het menu linksboven. Linksonder vind je de voorkeuren en de broncodemodus, rechtsonder de documentstatistieken.\n\nBekijk in de voorkeuren een voorbeeld van het lichte en donkere thema of volg de systeeminstellingen.",
     "automatic": "Automatisch naar updates zoeken en deze downloaden",
     "notify": "Automatisch op GitHub naar updates zoeken",
     "checking": "GitHub controleren…",

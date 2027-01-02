@@ -2,7 +2,7 @@
   "updates": {
     "check": "Güncellemeleri denetle",
     "whatsNew": "Yenilikler",
-    "highlights": "Soldaki içindekiler artık dosya kenar çubuğunda. İki bölümü ayrı ayrı daraltabilirsiniz. Sağdaki içindekiler yerinde kalır. Konumu Tercihler → Genel bölümünden değiştirebilirsiniz.\n\nSol üstteki menüden yeni bir sekme açabilir veya belgeyi dışa aktarabilirsiniz. Sol altta tercihler ve kaynak kodu modu, sağ altta belge istatistikleri yer alır.\n\nTercihlerde açık ve koyu temaları önizleyebilir veya sistem görünümünü takip edebilirsiniz.",
+    "highlights": "Birden çok paragrafta tümünü değiştirdikten sonra ilk geri alma işlemi artık daha hızlı. Uzun belgelerde bir listeye birden çok paragraf yapıştırmak da daha akıcı.\n\nSoldaki içindekiler artık dosya kenar çubuğunda. İki bölümü ayrı ayrı daraltabilirsiniz. Sağdaki içindekiler yerinde kalır. Konumu Tercihler → Genel bölümünden değiştirebilirsiniz.\n\nSol üstteki menüden yeni bir sekme açabilir veya belgeyi dışa aktarabilirsiniz. Sol altta tercihler ve kaynak kodu modu, sağ altta belge istatistikleri yer alır.\n\nTercihlerde açık ve koyu temaları önizleyebilir veya sistem görünümünü takip edebilirsiniz.",
     "automatic": "Güncellemeleri otomatik olarak denetle ve indir",
     "notify": "GitHub güncellemelerini otomatik denetle",
     "checking": "GitHub denetleniyor…",

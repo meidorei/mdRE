@@ -2,7 +2,7 @@
   "updates": {
     "check": "Cerca aggiornamenti",
     "whatsNew": "Novità",
-    "highlights": "Il sommario a sinistra ora si trova nella barra laterale dei file. Puoi comprimere le due sezioni separatamente. Se il sommario era a destra, rimane lì. Puoi spostarlo in Preferenze → Generali.\n\nDal menu in alto a sinistra puoi aprire una scheda o esportare il documento. In basso a sinistra trovi le preferenze e la modalità sorgente, in basso a destra le statistiche.\n\nNelle preferenze puoi vedere un’anteprima dei temi chiaro e scuro o seguire l’aspetto del sistema.",
+    "highlights": "Ora è più rapido annullare una sostituzione globale su più paragrafi. Anche incollare più paragrafi in un elenco risulta più fluido nei documenti lunghi.\n\nIl sommario a sinistra ora si trova nella barra laterale dei file. Puoi comprimere le due sezioni separatamente. Se il sommario era a destra, rimane lì. Puoi spostarlo in Preferenze → Generali.\n\nDal menu in alto a sinistra puoi aprire una scheda o esportare il documento. In basso a sinistra trovi le preferenze e la modalità sorgente, in basso a destra le statistiche.\n\nNelle preferenze puoi vedere un’anteprima dei temi chiaro e scuro o seguire l’aspetto del sistema.",
     "automatic": "Cerca e scarica automaticamente gli aggiornamenti",
     "notify": "Cerca automaticamente aggiornamenti su GitHub",
     "checking": "Verifica su GitHub…",

@@ -23,6 +23,7 @@ import { createTextSelectionState, resolveTextSelectionEndpoints } from '../sele
 import { SelectionType } from '../selection/types';
 import JSONState from '../state';
 import { createChangePayload } from '../state/changePayload';
+import { paragraphTextEdits } from '../state/paragraphBatch';
 import { isState, stateAtPath } from '../state/paths';
 import { ChangeSource } from '../types';
 import { deepClone, hasPick, isCompositionEndEvent, isHTMLElement } from '../utils';
@@ -663,7 +664,7 @@ export class Editor {
                 this.jsonState.apply(operation);
                 if (view === 'rebuild')
                     this._documentGeneration++;
-                this._updateBlocks(blockOperation, view, selection, this.jsonState.rawState, replay ? undefined : before);
+                this._updateBlocks(blockOperation, view, selection, this.jsonState.rawState, before, replay);
                 if (view !== 'rebuild' && this.scrollPage) {
                     const labels = previousDefinitionLabels(before, operation);
                     if (labels?.size) {
@@ -707,12 +708,27 @@ export class Editor {
         this.selection.notify(operation !== null);
     }
 
+    // Text follows the native range. Image and table selections cache
+    // a path, which becomes stale when siblings shift under an API edit.
+    private _projectBlockSelection(operation: JSONOp, previous?: readonly TState[]) {
+        if (!previous || !operation || !Array.isArray(operation.at(-1))
+            || !this.selection.type || this.selection.type === SelectionType.TEXT) {
+            return;
+        }
+        const current = this.selection.getSelectionState();
+        if (!current)
+            return;
+        const projected = selectionAfterBatch(current, previous, operation);
+        return projected === current ? undefined : projected;
+    }
+
     private _updateBlocks(
         operation: JSONOp,
         view: ICompletedTransaction['view'],
         selection: Nullable<TSelectionState>,
         state: readonly TState[],
         previous?: readonly TState[],
+        replay = false,
     ) {
         if (view === 'rebuild') {
             const copy = deepClone(state) as TState[];
@@ -721,21 +737,23 @@ export class Editor {
             this._restoreSelection(selection);
             return;
         }
-        if (operation === null)
+        // A live paste can have a final cursor even when the list was
+        // already loose and no additional block operation was needed.
+        if (!operation && (view !== 'mutated' || !selection))
             return;
-        // Text follows the native range. Image and table selections cache
-        // a path, which becomes stale when siblings shift under an API edit.
-        const current = previous && view === 'incremental' && !selection && Array.isArray(operation.at(-1))
-            && this.selection.type && this.selection.type !== SelectionType.TEXT
-            ? this.selection.getSelectionState()
-            : null;
-        const projected = previous && current ? selectionAfterBatch(current, previous, operation) : undefined;
-        const destination = projected && projected !== current ? projected : selection;
+        const projected = !replay && view === 'incremental' && !selection
+            ? this._projectBlockSelection(operation, previous)
+            : undefined;
+        const destination = projected ?? selection;
         try {
-            batchFoldVisibility(this.scrollPage!, () => {
-                const snapshot = pick(this.scrollPage as BlockNode, operation);
-                drop(snapshot, operation, this._myRE, state);
-            });
+            if (operation) {
+                batchFoldVisibility(this.scrollPage!, () => {
+                    if (replay && previous && this._replayParagraphText(previous, state, operation))
+                        return;
+                    const snapshot = pick(this.scrollPage as BlockNode, operation);
+                    drop(snapshot, operation, this._myRE, state);
+                });
+            }
             this._restoreSelection(destination);
         }
         catch (error) {
@@ -747,6 +765,22 @@ export class Editor {
         }
         if (projected === null)
             this.selection.clear();
+    }
+
+    // Independent text edits cannot move a block. Replay the committed
+    // strings without applying the Unicode operations a second time.
+    private _replayParagraphText(previous: readonly TState[], state: readonly TState[], operation: JSONOpList): boolean {
+        const edits = paragraphTextEdits(previous, operation);
+        if (!edits)
+            return false;
+        for (const { index } of edits) {
+            const content = this.scrollPage!.queryBlock([index, 'text']);
+            const next = state[index];
+            if (!content?.isContent() || content.blockName !== 'paragraph.content' || next?.name !== 'paragraph')
+                throw new Error('Missing paragraph during text replay');
+            content.syncCommittedText(next.text);
+        }
+        return true;
     }
 
     // Source mode often changes only one paragraph. In-place rendering avoids

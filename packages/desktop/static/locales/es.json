@@ -2,7 +2,7 @@
   "updates": {
     "check": "Buscar actualizaciones",
     "whatsNew": "Novedades",
-    "highlights": "El índice de la izquierda se integra en la barra lateral de archivos. Puedes contraer cada sección por separado. Si el índice estaba a la derecha, se queda ahí. Cambia su posición en Preferencias → General.\n\nAbre una pestaña nueva o exporta el documento desde el menú superior izquierdo. Las preferencias y el modo de código fuente están abajo a la izquierda y las estadísticas, abajo a la derecha.\n\nEn Preferencias puedes previsualizar los temas claro y oscuro o seguir la apariencia del sistema.",
+    "highlights": "Ahora es más rápido deshacer un reemplazo global que afecta a varios párrafos. También es más fluido pegar varios párrafos en una lista de un documento largo.\n\nEl índice de la izquierda se integra en la barra lateral de archivos. Puedes contraer cada sección por separado. Si el índice estaba a la derecha, se queda ahí. Cambia su posición en Preferencias → General.\n\nAbre una pestaña nueva o exporta el documento desde el menú superior izquierdo. Las preferencias y el modo de código fuente están abajo a la izquierda y las estadísticas, abajo a la derecha.\n\nEn Preferencias puedes previsualizar los temas claro y oscuro o seguir la apariencia del sistema.",
     "automatic": "Buscar y descargar actualizaciones automáticamente",
     "notify": "Buscar actualizaciones en GitHub automáticamente",
     "checking": "Consultando GitHub…",

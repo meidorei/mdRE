@@ -12,7 +12,7 @@ import LangInputContent from '../block/content/langInputContent';
 import { batchFoldVisibility } from '../block/folding';
 import { ScrollPage } from '../block/scrollPage';
 import { parseInline } from '../inline/parser/lexer';
-import { SelectionDirection } from '../selection/types';
+import { SelectionDirection, SelectionType } from '../selection/types';
 import { atxHeadingBody, splitAtxHeading } from '../state/headings';
 import HtmlToMarkdown from '../state/htmlToMarkdown';
 import { MarkdownToState } from '../state/markdownToState';
@@ -159,7 +159,18 @@ function shouldPreserveBareUrlLinkForPaste(
 }
 
 function seatCursorAtSeam(last: Nullable<Parent>, offset: number): void {
-    last?.lastContentInDescendant()?.setCursor(offset, offset, true);
+    const block = last?.lastContentInDescendant();
+    if (!block)
+        return;
+    // A multi-paragraph paste can loosen the list. Setting the browser
+    // range before that correction forces layout with the old spacing.
+    const parent = last?.blockName === 'paragraph' ? last.parent : null;
+    if (block.blockName === 'paragraph.content' && (parent?.blockName === 'list-item' || parent?.blockName === 'task-list-item')) {
+        const point = { path: block.path, offset: Math.min(offset, block.text.length) };
+        if (block.transactions.selectOnCommit({ kind: SelectionType.TEXT, anchor: point, focus: point }))
+            return;
+    }
+    block.setCursor(offset, offset, true);
 }
 
 // Paragraphs merge inline; headings merge only into non-empty anchors.

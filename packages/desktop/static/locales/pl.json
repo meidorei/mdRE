@@ -2,7 +2,7 @@
   "updates": {
     "check": "Sprawdź aktualizacje",
     "whatsNew": "Co nowego",
-    "highlights": "Spis treści po lewej stronie znajduje się teraz na pasku bocznym plików. Obie sekcje można zwijać osobno. Spis treści po prawej pozostaje na miejscu. Pozycję zmienisz w sekcji Preferencje → Ogólne.\n\nW menu u góry po lewej otworzysz nową kartę lub wyeksportujesz dokument. Na dole po lewej znajdziesz preferencje i tryb kodu źródłowego, a po prawej statystyki dokumentu.\n\nW preferencjach możesz podejrzeć jasny i ciemny motyw lub dostosować wygląd do ustawień systemu.",
+    "highlights": "Pierwsze cofnięcie operacji „Zamień wszystko” obejmującej wiele akapitów działa szybciej. Wklejanie wielu akapitów do listy w długim dokumencie również przebiega płynniej.\n\nSpis treści po lewej stronie znajduje się teraz na pasku bocznym plików. Obie sekcje można zwijać osobno. Spis treści po prawej pozostaje na miejscu. Pozycję zmienisz w sekcji Preferencje → Ogólne.\n\nW menu u góry po lewej otworzysz nową kartę lub wyeksportujesz dokument. Na dole po lewej znajdziesz preferencje i tryb kodu źródłowego, a po prawej statystyki dokumentu.\n\nW preferencjach możesz podejrzeć jasny i ciemny motyw lub dostosować wygląd do ustawień systemu.",
     "automatic": "Automatycznie sprawdzaj i pobieraj aktualizacje",
     "notify": "Automatycznie sprawdzaj aktualizacje na GitHubie",
     "checking": "Sprawdzanie wydań…",

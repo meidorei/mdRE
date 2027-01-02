@@ -1,6 +1,6 @@
 {
   "name": "mdre-monorepo",
-  "version": "0.24.4",
+  "version": "0.24.5",
   "description": "mdRE monorepo root",
   "private": true,
   "packageManager": "pnpm@10.33.4",

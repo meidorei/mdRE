@@ -141,11 +141,15 @@ Windows 版的 [`JSONState.preview()`](../packages/myre/src/state/index.ts) 通�
 
 两类逆操作遇到未支持的结构、旧模块或调用中断时，从提交前的根执行 `invertWithDoc`。两条路径均只读提交前的根，撤销和重做无需复制整篇文档。历史分组、保存点和回放由 TypeScript 管理。回放在写入版本前失败则恢复原栈，提交后监听器抛错时保留已生效的历史位置。
 
+回放有序且互相独立的顶层段落文本操作时，[编辑树](../packages/myre/src/editor/index.ts)从已提交的快照读取最终文字，避免对同一段再次应用 Unicode 操作。无论快照由 WASM 还是 JSON1 生成，都要重新判断行内语法。更新期间若没有输入法合成，且新旧两侧都是无高亮的纯文本，[渲染器](../packages/myre/src/inline/renderer/text.ts)可以复用结构完整的文本节点。内容相同时保留原光标所在节点。
+
+多段粘贴到列表项时，最外层事务同时记录粘贴前的选区和粘贴后的落点。[列表规则](../packages/myre/src/editor/transactions/listLooseness.ts)在同一候选快照中复用相邻操作共有的祖先检查。列表间距确定后、发出 `json-change` 前恢复落点，避免按旧间距额外布局。已有松散列表无需修正时也要恢复落点。嵌套命令保留即时设选区的行为，后续编辑或取消事务会清除待恢复的落点。
+
 撤销、重做和跨段替换都可能移除引用定义。提交时从[操作涉及的旧块](../packages/myre/src/editor/transactions/previousDefinitionLabels.ts)取出原标签，用新文档刷新关联的链接和图片。`[文档][ref]: 说明` 里的冒号属于正文。[刷新逻辑](../packages/myre/src/block/scrollPage/index.ts)只对段首的定义标记做特殊处理。定义的地址或标题里也可能有方括号，刷新时跳过定义本身，防止递归。连续插入和历史回放都合并[折叠可见性检查](../packages/myre/src/block/folding.ts)，在恢复选区前完成。见[多段粘贴回归](TESTING.md#多段粘贴)。
 
 [ScrollPage](../packages/myre/src/block/scrollPage/index.ts) 整篇重建时，[清空旧块](../packages/myre/src/block/base/parent.ts)按快照逐个执行移除钩子。浏览器可能继续持有编辑过的段落，旧块脱离父节点后要清掉 `prev` 和 `next`，以免连带保留数千个相邻块。钩子抛错时同样只清理已脱离的块。普通编辑移除单块时仍沿用原有的相邻块访问方式。见[卸载回归](../packages/myre/src/block/scrollPage/__tests__/documentRebuild.spec.ts)。
 
-WebView2 正文没有自定义 CSS、整篇挂载至少 1,024 个顶层块时，[段落分组](../packages/myre/src/block/scrollPage/paragraphGroups.ts)将连续普通段落每 96 段放进一个布局容器。少于 16 段的尾组直接挂载。所有段落仍在同一可编辑区域，标题、列表和表格仍是根节点的直接子项。分组不进入文档树、路径和历史。变成标题时按位置拆组，启用自定义样式时展开分组并恢复选区。组合输入期间移动 DOM 节点可能中断合成，须等提交或取消后再展开。源码回切只接受引擎创建且结构完好的容器。
+WebView2 正文没有自定义 CSS、整篇挂载至少 1,024 个顶层块时，[段落分组](../packages/myre/src/block/scrollPage/paragraphGroups.ts)将连续普通段落每 96 段放进一个布局容器。短于 16 段的尾组直接挂载，达到 2,048 个顶层块时门槛降为 8 段。连续向同一段前插入时，在分组边界优先追加到左组，满 192 段后另起一组，避免反复移动刚插入的段落。所有段落仍在同一可编辑区域，标题、列表和表格仍是根节点的直接子项。分组不进入文档树、路径和历史。变成标题时按位置拆组，启用自定义样式时展开分组并恢复选区。组合输入期间移动 DOM 节点可能中断合成，须等提交或取消后再展开。源码回切只接受引擎创建且结构完好的容器。
 
 [跨段合成](../packages/myre/src/editor/crossBlockComposition.ts)将浏览器的临时输入点放在选区起点。提交前保留原文，确认文档和输入块仍有效后，在一次事务中替换原选区。取消时恢复选区，整篇重绘、替换或进入只读模式时终止未完成的跨段合成。可打印按键在支持 `beforeinput` 的浏览器中等到实际收到文本再替换。[跨段粘贴](../packages/myre/src/clipboard/paste.ts)先读取图片或转换 HTML，再核对原选区、两端文字及选区覆盖的顶层块。事务候选树复用未改动的块，因此能识别文字不变的任务勾选，也允许无关顶层段落的修改。删除和插入共用一次事务，空转换回滚，旧文档的异步结果直接丢弃。
 

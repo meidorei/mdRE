@@ -52,6 +52,58 @@ function expectConsistent(myRE: MyRE, loose: boolean) {
 }
 
 describe('completed edit transactions', () => {
+    it('restores inline syntax and a backward range on text replay, discarding modified markup', () => {
+        const lines = Array.from({ length: 32 }, (_, i) => `段落 ${i}`);
+        const myRE = boot(`${lines.join('\n\n')}\n`);
+        const before = {
+            kind: SelectionType.TEXT,
+            anchor: { path: [31, 'text'], offset: 2 },
+            focus: { path: [0, 'text'], offset: 1 },
+        } as const;
+        expect(myRE.setSelection(before)).toBe(true);
+        const writer = json1.type.writeCursor();
+        for (let i = 0; i < lines.length; i++)
+            writer.writeAtPath([i, 'text'], 'es', [2, i % 2 ? '**粗体**' : '📝']);
+        myRE.editor.updateContents(writer.get(), before, ChangeSource.User);
+        const elements = myRE.domNode.querySelectorAll('.mu-paragraph-content');
+        expect(elements[1].querySelector('strong')).not.toBeNull();
+        elements[2].firstElementChild!.setAttribute('style', 'color:red');
+        myRE.undo();
+        expect(myRE.getSelectionState()).toEqual(before);
+        expect(myRE.domNode.querySelector('strong')).toBeNull();
+        expect(elements[2].firstElementChild!.hasAttribute('style')).toBe(false);
+        expect([...elements].map(node => node.textContent)).toEqual(lines);
+        myRE.redo();
+        expect(myRE.getSelectionState()).toEqual(before);
+        expect(myRE.domNode.querySelectorAll('strong')).toHaveLength(16);
+        expect(liveState(myRE)).toEqual(myRE.getState());
+    });
+
+    it('replays a replace-all from the committed paragraphs without replacing plain text nodes', () => {
+        const lines = ['光标📝', ...Array.from({ length: 32 }, (_, i) => `旧词 ${i} 👩‍💻 旧词`)];
+        const markdown = `${lines.join('\n\n')}\n`;
+        const myRE = boot(markdown);
+        const before = myRE.getSelectionState();
+        myRE.setSearchVisible(true);
+        myRE.search('旧词', { selectHighlight: false });
+        myRE.replace('新📝', { isSingle: false, isRegexp: false, fromSelection: true });
+        myRE.flush();
+        myRE.search('', { selectHighlight: false });
+        const elements = [...myRE.domNode.querySelectorAll('.mu-paragraph-content')];
+        const nodes = elements.map(node => node.querySelector('.mu-plain-text')!.firstChild);
+        const verify = (expected: string) => {
+            expect(myRE.getMarkdown()).toBe(expected);
+            expect(myRE.getSelectionState()).toEqual(before);
+            expect(liveState(myRE)).toEqual(myRE.getState());
+            expect(elements.map(node => node.textContent)).toEqual(expected.trimEnd().split('\n\n'));
+            elements.forEach((node, i) => expect(node.firstChild!.firstChild).toBe(nodes[i]));
+        };
+        myRE.undo();
+        verify(markdown);
+        myRE.redo();
+        verify(markdown.replaceAll('旧词', '新📝'));
+    });
+
     it('appends only independent ordered text edits and composes intervening operations', () => {
         const { transactions, jsonState } = boot('甲\n\n乙\n\n丙\n\n丁\n').editor;
         const original = jsonState.rawState;

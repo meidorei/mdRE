@@ -2303,7 +2303,7 @@ dependencies = [
 
 [[package]]
 name = "mdre"
-version = "0.24.4"
+version = "0.24.5"
 dependencies = [
  "base64 0.22.1",
  "chardetng",

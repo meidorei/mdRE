@@ -42,6 +42,7 @@ export class EditTransactions {
     private _candidate: readonly TState[] | null = null;
     private _pendingHistory: 'merge' | 'isolated' = 'merge';
     private _recordSelection: Nullable<TSelectionState> | undefined;
+    private _pendingSelection?: TSelectionState;
     private _rafId: number | null = null;
     private _depth = 0;
     private _failed = false;
@@ -70,6 +71,15 @@ export class EditTransactions {
     captureSelection() {
         if (this._recordSelection === undefined)
             this._recordSelection = this._getSelection();
+    }
+
+    // A terminal cursor can wait for the layout rules. Nested commands
+    // must expose their selection immediately to the enclosing command.
+    selectOnCommit(selection: TSelectionState): boolean {
+        if (this._depth !== 1 || !this._pending)
+            return false;
+        this._pendingSelection = selection;
+        return true;
     }
 
     /** Synchronous Block commands form one commit, including nested commands. */
@@ -114,6 +124,7 @@ export class EditTransactions {
         if (operation === null)
             return;
         this.captureSelection();
+        this._pendingSelection = undefined;
         this._lastTextIndex = -1;
         this._pending = json1.type.compose(this._pending, deepClone(operation));
         this._candidate = null;
@@ -162,6 +173,7 @@ export class EditTransactions {
         // Only append to a run we started, never across a structural edit.
         if (this._pending && this._lastTextIndex >= 0 && index > this._lastTextIndex) {
             const next = deepClone(operation);
+            this._pendingSelection = undefined;
             if (Array.isArray(this._pending[0]))
                 this._pending.push(next);
             else
@@ -212,12 +224,13 @@ export class EditTransactions {
         const source = this._pendingSource;
         const history = this._pendingHistory;
         const recordSelection = this._recordSelection;
+        const selection = this._pendingSelection;
         this.cancel();
         if (operation === null)
             return;
         let transaction: ICompletedTransaction;
         try {
-            transaction = this._complete(operation, { source, history, recordSelection }, { candidate });
+            transaction = this._complete(operation, { source, history, recordSelection, selection }, { candidate });
         }
         catch (error) {
             this._rollback();
@@ -237,6 +250,7 @@ export class EditTransactions {
         this._candidate = null;
         this._pendingHistory = 'merge';
         this._recordSelection = undefined;
+        this._pendingSelection = undefined;
     }
 
     /** History and document replacement are standalone transaction boundaries. */

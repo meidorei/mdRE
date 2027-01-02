@@ -57,21 +57,33 @@ function collectCandidates(previous: readonly TState[], root: readonly TState[],
         }
     };
     const cursor = json1.readCursor(op);
+    let lastPath: Path = [];
     cursor.traverse(null, (component: JSONOpComponent) => {
         const path = cursor.getPath();
         if (!changesLayout(previous, root, path))
             return;
-        for (let depth = 0; depth < path.length; depth++) {
+        // All paths refer to the same candidate snapshot. Consecutive
+        // siblings share every ancestor and its two list neighbours.
+        let depth = 0;
+        while (depth < path.length && path[depth] === lastPath[depth])
+            depth++;
+        lastPath = path;
+        for (; depth < path.length; depth++) {
+            const index = path[depth];
+            if (typeof index !== 'number')
+                continue;
             const parentPath = path.slice(0, depth);
             const siblings = atPath(root, parentPath);
-            const index = path[depth];
-            if (Array.isArray(siblings) && typeof index === 'number') {
+            if (Array.isArray(siblings)) {
                 for (const offset of [-1, 0, 1])
                     add(siblings, index + offset, parentPath);
             }
         }
-        if (typeof component.i === 'object' || component.d !== undefined)
-            subtree(atPath(root, path), path);
+        if (typeof component.i === 'object' || component.d !== undefined) {
+            const inserted = atPath(root, path);
+            if (Array.isArray(inserted) || (isState(inserted) && 'children' in inserted))
+                subtree(inserted, path);
+        }
     });
     return [...candidates.values()];
 }

@@ -16,6 +16,7 @@ import { renderPlainText } from './renderer/text';
 import { ImageMounts } from './resources/imageMounts';
 
 const debug = logger('inlineEngine:');
+const noReferences: Labels = new Map();
 
 // Defer Markdown decisions to the lexer. Trimmed whitespace uses a second
 // span, and the HTML parser normalizes CR and NUL characters.
@@ -68,7 +69,9 @@ class InlineEngine {
     private _tokenizer(block: Format, highlights: IHighlight[]) {
         const { options } = this.myRE;
         const { text } = block;
-        const { labels } = this;
+        // Only a bracket opener can consult the reference index. Reading it
+        // while pasting plain text would preview each unfinished edit.
+        const labels = text.includes('[') ? this.labels : noReferences;
 
         return tokenizer(text, { profile: profileForBlock(block.blockName), labels, options, highlights });
     }
@@ -122,6 +125,11 @@ class InlineEngine {
         }
     }
 
+    private get _canKeepTextNode() {
+        const { editor } = this.myRE;
+        return editor.isUpdating && !editor.isComposing;
+    }
+
     patch(block: Format, cursor?: IRenderCursor, highlights: IHighlight[] = []) {
         const { domNode, text } = block;
         if (block.isParent())
@@ -142,7 +150,7 @@ class InlineEngine {
         if (isPlainText(tokens, text, highlights)) {
             if (canCache)
                 cache.set(key, null);
-            return renderPlainText(domNode!, text);
+            return renderPlainText(domNode!, text, this._canKeepTextNode);
         }
         const renderCursor = !this.myRE.isReadOnly && cursor?.block === block ? cursor : {};
         const html = this.renderer.output(tokens, block, renderCursor);

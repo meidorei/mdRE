@@ -42,16 +42,31 @@ export function insertTopLevelBlock(root: HTMLElement, block: Parent, ref: HTMLE
         root.insertBefore(node, ref);
         return;
     }
-    if (block.blockName === 'paragraph' && group.childElementCount < groupSize * 2) {
-        group.insertBefore(node, ref);
-        return;
+    const paragraph = block.blockName === 'paragraph';
+    if (paragraph) {
+        // A paste keeps inserting before the same right-hand sibling. Once
+        // split, fill the group on its left without moving the run again.
+        const left = group.previousSibling;
+        if (group.firstChild === ref && left instanceof HTMLElement && groups.has(left)) {
+            const target = left.childElementCount < groupSize * 2 ? left : root.insertBefore(createGroup(root), group);
+            target.appendChild(node);
+            return;
+        }
+        if (group.childElementCount < groupSize * 2) {
+            group.insertBefore(node, ref);
+            return;
+        }
     }
     // A paragraph can turn into a heading, list, etc. Split before its
     // reference, leaving the reference and its live caret in place.
-    if (group.firstChild !== ref) {
+    if (paragraph || group.firstChild !== ref) {
         const prefix = root.insertBefore(createGroup(root), group);
         while (group.firstChild && group.firstChild !== ref)
             prefix.appendChild(group.firstChild);
+        if (paragraph) {
+            prefix.appendChild(node);
+            return;
+        }
     }
     root.insertBefore(node, group);
 }

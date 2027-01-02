@@ -2,7 +2,7 @@
   "updates": {
     "check": "Nach Updates suchen",
     "whatsNew": "Neu in dieser Version",
-    "highlights": "Das linke Inhaltsverzeichnis ist jetzt in der Dateiseitenleiste. Beide Bereiche lassen sich einzeln einklappen. Ein rechts platziertes Inhaltsverzeichnis bleibt dort. Die Position lässt sich unter Einstellungen → Allgemein ändern.\n\nIm Menü oben links können Sie neue Tabs öffnen und Dokumente exportieren. Einstellungen und Quelltextmodus finden Sie unten links, die Dokumentstatistik unten rechts.\n\nIn den Einstellungen können Sie helle und dunkle Designs vorab ansehen oder das Systemdesign übernehmen.",
+    "highlights": "Nach „Alle ersetzen“ über mehrere Absätze hinweg geht das erste Rückgängigmachen schneller. Auch das Einfügen mehrerer Absätze in eine Liste läuft in langen Dokumenten flüssiger.\n\nDas linke Inhaltsverzeichnis ist jetzt in der Dateiseitenleiste. Beide Bereiche lassen sich einzeln einklappen. Ein rechts platziertes Inhaltsverzeichnis bleibt dort. Die Position lässt sich unter Einstellungen → Allgemein ändern.\n\nIm Menü oben links können Sie neue Tabs öffnen und Dokumente exportieren. Einstellungen und Quelltextmodus finden Sie unten links, die Dokumentstatistik unten rechts.\n\nIn den Einstellungen können Sie helle und dunkle Designs vorab ansehen oder das Systemdesign übernehmen.",
     "automatic": "Automatisch nach Updates suchen und sie herunterladen",
     "notify": "Automatisch auf GitHub nach Updates suchen",
     "checking": "GitHub wird geprüft…",
